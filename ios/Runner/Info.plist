@@ -10,14 +10,21 @@
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-	<key>CFBundleURLTypes</key>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Reem a besoin d'accéder à tes vidéos pour que tu puisses les publier.</string>
-	<key>LSApplicationQueriesSchemes</key>
-	<array>
-		<string>instagram</string>
-	</array>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>reem_front</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(FLUTTER_BUILD_NAME)</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
+	<key>CFBundleVersion</key>
+	<string>$(FLUTTER_BUILD_NUMBER)</string>
 
+	<!-- Connexion Google : remplace YOUR_REVERSED_CLIENT_ID par ta vraie valeur -->
+	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleTypeRole</key>
@@ -28,22 +35,22 @@
 			</array>
 		</dict>
 	</array>
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
-	<key>CFBundleName</key>
-	<string>reem_front</string>
+
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>instagram</string>
+	</array>
+
+	<!-- Autorisations demandées une seule fois, au lancement -->
 	<key>NSCameraUsageDescription</key>
 	<string>La caméra permet d’enregistrer des vidéos à publier sur Reem.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Le microphone permet d’enregistrer le son de vos vidéos.</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
-	<key>CFBundleShortVersionString</key>
-	<string>$(FLUTTER_BUILD_NAME)</string>
-	<key>CFBundleSignature</key>
-	<string>????</string>
-	<key>CFBundleVersion</key>
-	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Reem a besoin d'accéder à tes photos et vidéos pour que tu puisses les publier.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Reem peut enregistrer tes créations dans ta galerie.</string>
+
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>
