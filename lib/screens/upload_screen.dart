@@ -6,6 +6,8 @@ import 'package:camera/camera.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../services/media_access_stub.dart'
+    if (dart.library.js_interop) '../services/media_access_web.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import 'publish_launcher.dart';
@@ -126,6 +128,8 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
 
   Future<void> _initializeCamera() async {
     try {
+      // Navigateur : caméra + micro en une seule demande (au lieu de deux fenêtres)
+      await requestCameraAndMic();
       if (_cameras.isEmpty) _cameras = await availableCameras();
       if (!mounted) return;
       if (_cameras.isEmpty) {
