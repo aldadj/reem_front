@@ -21,9 +21,13 @@ import '../widgets/publish_form.dart';
 class PublishScreen extends StatefulWidget {
   final String videoPath;
 
+  /// true : la vidéo vient déjà d'être montée dans l'éditeur → on ouvre directement le formulaire final.
+  final bool finalReady;
+
   const PublishScreen({
     super.key,
     required this.videoPath,
+    this.finalReady = false,
   });
 
   @override
@@ -242,6 +246,15 @@ class _PublishScreenState extends State<PublishScreen> {
         _isTrimmerLoading = false;
       });
 
+      if (widget.finalReady) {
+        setState(() {
+          _preparedVideoPath = _currentVideoPath;
+          _isFinalPreview = true;
+          _videoPosition = Duration.zero;
+        });
+        return;
+      }
+
       // La vidéo importée / filmée démarre tout de suite pour l'éditer.
       await _player.play();
     } catch (e) {
@@ -330,6 +343,11 @@ class _PublishScreenState extends State<PublishScreen> {
   }
 
   Future<void> _returnToEditor() async {
+    if (widget.finalReady) {
+      // On revient à l'éditeur à clips
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     await _player.pause();
     await _player.open(Media(Uri.file(_currentVideoPath).toString()), play: false);
     await _player.setVolume(100);
@@ -697,7 +715,7 @@ class _PublishScreenState extends State<PublishScreen> {
 
   Widget _buildBody(BuildContext context) {
     // Sur téléphone, l'écran d'édition est plein écran, façon TikTok (sans barre de titre)
-    final mobileEditor = MediaQuery.sizeOf(context).width < 760 && !_isFinalPreview && !_isSending;
+    final mobileEditor = MediaQuery.sizeOf(context).width < 760 && !_isFinalPreview && !_isSending && !widget.finalReady;
 
     return Scaffold(
       backgroundColor: const Color(0xFF06030F),

@@ -2,23 +2,23 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import 'publish_screen.dart';
+import 'media_editor_screen.dart';
 
+/// Téléphone / ordinateur : toujours l'éditeur à ligne de clips (une ou plusieurs vidéos / photos).
 void launchPublishScreen({
   required dynamic context,
   String? videoPath,
+  List<String>? mediaPaths,
   Uint8List? videoBytes,
   String? fileName,
 }) {
-  if (videoPath == null || videoPath.isEmpty) {
-    return;
-  }
+  final paths = <String>[
+    if (mediaPaths != null) ...mediaPaths.where((p) => p.isNotEmpty),
+    if ((mediaPaths == null || mediaPaths.isEmpty) && videoPath != null && videoPath.isNotEmpty) videoPath,
+  ];
+  if (paths.isEmpty) return;
 
   Navigator.of(context).pushReplacement(
-    MaterialPageRoute(
-      builder: (_) => PublishScreen(
-        videoPath: videoPath,
-      ),
-    ),
+    MaterialPageRoute(builder: (_) => MediaEditorScreen(mediaPaths: paths)),
   );
 }

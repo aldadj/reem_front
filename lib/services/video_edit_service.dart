@@ -5,6 +5,21 @@ import 'package:ffmpeg_kit_flutter_new_min/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'reem_filters.dart';
+
+/// Un morceau de la ligne de montage : une vidéo (coupée entre [startMs] et [endMs])
+/// ou une photo affichée pendant [endMs] - [startMs].
+class ClipSpec {
+  const ClipSpec({required this.path, required this.isImage, required this.startMs, required this.endMs});
+
+  final String path;
+  final bool isImage;
+  final double startMs;
+  final double endMs;
+
+  double get durationMs => endMs - startMs;
+}
+
 class VideoEditService {
   static const int _width = 720;
   static const int _height = 1280;
@@ -359,6 +374,193 @@ class VideoEditService {
     arguments.addAll(['-movflags', '+faststart', outputPath]);
     await _run(arguments, outputPath);
     return outputPath;
+  }
+
+  // ---------------------------------------------------------------------------
+  // LIGNE DE MONTAGE : plusieurs vidéos / photos, chacune coupée à sa durée
+  // ---------------------------------------------------------------------------
+
+  static bool isImagePath(String path) {
+    final dot = path.lastIndexOf('.');
+    if (dot < 0) return false;
+    return _imageExtensions.contains(path.substring(dot + 1).toLowerCase());
+  }
+
+  /// Largeur / hauteur d'un média (null si on ne peut pas la lire).
+  Future<double?> aspectRatio(String path) async {
+    try {
+      final session = await FFprobeKit.getMediaInformation(path);
+      final streams = session.getMediaInformation()?.getStreams() ?? const [];
+      for (final stream in streams) {
+        if (stream.getType() == 'video') {
+          final w = stream.getWidth();
+          final h = stream.getHeight();
+          if (w != null && h != null && w > 0 && h > 0) return w / h;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Petite image de la vidéo (pour la ligne de montage). Une photo est sa propre vignette.
+  Future<String?> thumbnail(String path) async {
+    if (isImagePath(path)) return path;
+    try {
+      final directory = await getTemporaryDirectory();
+      final out =
+          '${directory.path}${Platform.pathSeparator}reem_thumb_${DateTime.now().microsecondsSinceEpoch}.jpg';
+      await _run(['-y', '-ss', '0.3', '-i', path, '-frames:v', '1', '-vf', 'scale=-2:200', out], out);
+      return out;
+    } catch (_) {
+      try {
+        final directory = await getTemporaryDirectory();
+        final out =
+            '${directory.path}${Platform.pathSeparator}reem_thumb_${DateTime.now().microsecondsSinceEpoch}.jpg';
+        await _run(['-y', '-i', path, '-frames:v', '1', '-vf', 'scale=-2:200', out], out);
+        return out;
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
+  /// Assemble les morceaux dans l'ordre : chacun est coupé, recadré et filtré,
+  /// puis tout est collé bout à bout. La musique (facultative) remplace le son.
+  Future<String> renderTimeline({
+    required List<ClipSpec> clips,
+    required bool muteOriginal,
+    ReemFilter? filter,
+    String? musicPath,
+    bool cropFill = false,
+    double zoom = 1.0,
+    double panX = 0.0,
+    double panY = 0.0,
+  }) async {
+    if (clips.isEmpty) throw ArgumentError('Ajoute au moins une vidéo ou une photo.');
+    for (final clip in clips) {
+      if (!File(clip.path).existsSync()) throw FileSystemException('Fichier introuvable.', clip.path);
+      if (clip.durationMs <= 0) throw ArgumentError('Une durée sélectionnée est invalide.');
+    }
+    if (musicPath != null && !File(musicPath).existsSync()) {
+      throw FileSystemException('Fichier audio introuvable.', musicPath);
+    }
+
+    final directory = await getTemporaryDirectory();
+    final separator = Platform.pathSeparator;
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final temporary = <String>[];
+    final segments = <String>[];
+
+    final videoFilters = <String>[];
+    if (cropFill) {
+      final z = zoom.clamp(1.0, 4.0).toStringAsFixed(3);
+      final px = panX.clamp(-1.0, 1.0).toStringAsFixed(3);
+      final py = panY.clamp(-1.0, 1.0).toStringAsFixed(3);
+      videoFilters.addAll([
+        'scale=$_width:$_height:force_original_aspect_ratio=increase',
+        'scale=trunc(iw*$z/2)*2:trunc(ih*$z/2)*2',
+        'crop=$_width:$_height:(iw-$_width)/2*(1+($px)):(ih-$_height)/2*(1+($py))',
+      ]);
+    } else {
+      videoFilters.addAll([
+        'scale=$_width:$_height:force_original_aspect_ratio=decrease',
+        'pad=$_width:$_height:(ow-iw)/2:(oh-ih)/2',
+      ]);
+    }
+    videoFilters.add('setsar=1');
+    final look = filter?.ffmpeg;
+    if (look != null) videoFilters.add(look);
+    videoFilters.addAll(['fps=30', 'format=yuv420p']);
+    final vf = videoFilters.join(',');
+
+    const audioFormat = 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo';
+    const silence = 'anullsrc=r=44100:cl=stereo';
+
+    String? result;
+    try {
+      for (var i = 0; i < clips.length; i++) {
+        final clip = clips[i];
+        final seconds = (clip.durationMs / 1000).toStringAsFixed(3);
+        final segment = '${directory.path}${separator}reem_clip_${stamp}_$i.mp4';
+        temporary.add(segment);
+
+        final args = <String>['-y'];
+        late final String graph;
+        if (clip.isImage) {
+          args.addAll(['-loop', '1', '-t', seconds, '-i', clip.path]);
+          graph = '[0:v]$vf[v];$silence,atrim=duration=$seconds[a]';
+        } else {
+          args.addAll(['-ss', (clip.startMs / 1000).toStringAsFixed(3), '-t', seconds, '-i', clip.path]);
+          final useOriginal = !muteOriginal && await _hasAudio(clip.path);
+          graph = useOriginal
+              ? '[0:v:0]$vf[v];[0:a:0]$audioFormat[a]'
+              : '[0:v:0]$vf[v];$silence,atrim=duration=$seconds[a]';
+        }
+        args.addAll([
+          '-filter_complex', graph,
+          '-map', '[v]',
+          '-map', '[a]',
+          '-t', seconds,
+          '-c:v', 'mpeg4',
+          '-b:v', '1000k',
+          '-maxrate', '1200k',
+          '-bufsize', '2400k',
+          '-c:a', 'aac',
+          '-b:a', '96k',
+          '-ar', '44100',
+          '-ac', '2',
+          '-movflags', '+faststart',
+          segment,
+        ]);
+        await _run(args, segment);
+        segments.add(segment);
+      }
+
+      String merged;
+      if (segments.length == 1) {
+        merged = segments.first;
+        temporary.remove(merged);
+      } else {
+        final listPath = '${directory.path}${separator}reem_list_$stamp.txt';
+        temporary.add(listPath);
+        final buffer = StringBuffer();
+        for (final segment in segments) {
+          buffer.writeln("file '${segment.replaceAll("'", r"'\''")}'");
+        }
+        await File(listPath).writeAsString(buffer.toString(), flush: true);
+        merged = '${directory.path}${separator}reem_timeline_$stamp.mp4';
+        await _run([
+          '-y', '-f', 'concat', '-safe', '0', '-i', listPath,
+          '-c', 'copy', '-movflags', '+faststart', merged,
+        ], merged);
+      }
+
+      if (musicPath == null) {
+        result = merged;
+        return merged;
+      }
+
+      final withMusic = '${directory.path}${separator}reem_final_$stamp.mp4';
+      await _run([
+        '-y', '-i', merged,
+        '-stream_loop', '-1', '-i', musicPath,
+        '-map', '0:v:0', '-map', '1:a:0',
+        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k',
+        '-shortest', '-movflags', '+faststart', withMusic,
+      ], withMusic);
+      try {
+        File(merged).deleteSync();
+      } catch (_) {}
+      result = withMusic;
+      return withMusic;
+    } finally {
+      for (final path in temporary) {
+        try {
+          final file = File(path);
+          if (file.existsSync() && path != result) file.deleteSync();
+        } catch (_) {}
+      }
+    }
   }
 
   Future<void> _run(List<String> arguments, String outputPath) async {

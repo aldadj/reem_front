@@ -105,14 +105,14 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
     }
   }
 
-void _openNext({String? videoPath, Uint8List? videoBytes, String? fileName, bool isImage = false}) {
+void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoBytes, String? fileName, bool isImage = false}) {
   if (widget.storyMode) {
     Navigator.push(context, MaterialPageRoute(
       builder: (_) => StoryPreviewScreen(path: videoPath, bytes: videoBytes, fileName: fileName, isVideo: !isImage),
     )).then((posted) { if (posted == true && mounted) Navigator.pop(context, true); });
     return;
   }
-  openPublishScreen(context: context, videoPath: videoPath, videoBytes: videoBytes, fileName: fileName);
+  openPublishScreen(context: context, videoPath: videoPath, mediaPaths: mediaPaths, videoBytes: videoBytes, fileName: fileName);
 }
 
   void _showMessage(String message) {
@@ -281,13 +281,8 @@ void _openNext({String? videoPath, Uint8List? videoBytes, String? fileName, bool
       final picture = await controller.takePicture();
       if (!mounted) return;
       if (widget.storyMode) { _openNext(videoPath: picture.path, isImage: true); return; }
-      setState(() {
-        _processingLabel = 'Préparation de la photo…';
-        _isProcessing = true;
-      });
-      final path = await _videoEditService.createSlideshow([picture.path]);
-      if (!mounted) return;
-      _openNext( videoPath: path);
+      // La photo arrive telle quelle dans l'éditeur (durée réglable, on peut en ajouter d'autres)
+      _openNext(mediaPaths: [picture.path]);
     } catch (e) {
       _showMessage('Photo impossible : $e');
     } finally {
@@ -385,27 +380,11 @@ void _openNext({String? videoPath, Uint8List? videoBytes, String? fileName, bool
       }
       if (!mounted) return;
 
-      // Une seule vidéo : directement dans l'éditeur
-      if (paths.length == 1 && videoCount == 1) {
-        _openNext( videoPath: paths.first);
-        return;
-      }
       if (widget.storyMode && videoCount == 0) { _openNext(videoPath: paths.first, isImage: true); return; }
+      if (widget.storyMode) { _openNext(videoPath: paths.first); return; }
 
-      // Que des photos : diaporama
-      if (videoCount == 0) {
-        setState(() => _processingLabel = 'Création du diaporama…');
-        final slideshow = await _videoEditService.createSlideshow(paths);
-        if (!mounted) return;
-        _openNext( videoPath: slideshow);
-        return;
-      }
-
-      // Plusieurs vidéos, ou vidéos et photos : une seule vidéo, dans l'ordre choisi
-      setState(() => _processingLabel = 'Fusion des médias…');
-      final merged = await _videoEditService.mergeMedia(paths);
-      if (!mounted) return;
-      _openNext( videoPath: merged);
+      // Tout arrive dans l'éditeur : une ligne de clips, chacun réglable, à compléter ensuite
+      _openNext(mediaPaths: paths);
     } catch (e) {
       _showMessage('Import impossible : $e');
     } finally {
@@ -488,33 +467,13 @@ void _openNext({String? videoPath, Uint8List? videoBytes, String? fileName, bool
         return;
       }
 
-      if (videos.length == 1 && images.isEmpty) {
-        _openNext( videoPath: videos.first.path!);
-        return;
-      }
-
-      final String mergedPath;
-      if (videos.isEmpty) {
-        setState(() {
-          _processingLabel = 'Création du diaporama…';
-          _isProcessing = true;
-        });
-        mergedPath = await _videoEditService.createSlideshow(images.map((f) => f.path!).toList());
-      } else {
-        setState(() {
-          _processingLabel = 'Fusion des médias…';
-          _isProcessing = true;
-        });
-        final ordered = [
-          for (final file in result.files)
-            if (file.path != null &&
-                (_videoExtensions.contains(_extensionOf(file)) || _imageExtensions.contains(_extensionOf(file))))
-              file.path!,
-        ];
-        mergedPath = await _videoEditService.mergeMedia(ordered);
-      }
-      if (!mounted) return;
-      _openNext( videoPath: mergedPath);
+      final ordered = [
+        for (final file in result.files)
+          if (file.path != null &&
+              (_videoExtensions.contains(_extensionOf(file)) || _imageExtensions.contains(_extensionOf(file))))
+            file.path!,
+      ];
+      _openNext(mediaPaths: ordered);
     } catch (e) {
       _showMessage('Import impossible : $e');
     } finally {
