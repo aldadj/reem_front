@@ -517,8 +517,8 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0x99000000), Color(0x00000000), Color(0x00000000), Color(0xCC000000)],
-                  stops: [0, 0.18, 0.55, 1],
+                  colors: [Color(0xB3000000), Color(0x00000000), Color(0x00000000), Color(0xE6000000)],
+                  stops: [0, 0.2, 0.58, 1],
                 ),
               ),
             ),
@@ -542,7 +542,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const CircularProgressIndicator(color: Colors.white),
+                      const CircularProgressIndicator(color: ReemColors.primary),
                       const SizedBox(height: 16),
                       Text(_processingLabel, style: const TextStyle(color: Colors.white)),
                     ],
@@ -559,7 +559,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     final controller = _controller;
 
     if (_isInitializing) {
-      return const Center(child: CircularProgressIndicator(color: Colors.white));
+      return const Center(child: CircularProgressIndicator(color: ReemColors.primary));
     }
 
     if (_supportsCamera && controller != null && controller.value.isInitialized) {
@@ -583,39 +583,76 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF1A0F33), Color(0xFF06030F)],
+          colors: [ReemColors.violetDeep, Color(0xFF06030F)],
         ),
       ),
-      child: Center(child: Icon(Icons.video_library_outlined, color: Colors.white54, size: 72)),
+      child: Center(child: Icon(Icons.videocam_rounded, color: Colors.white38, size: 80)),
+    );
+  }
+
+  // Pastille « verre » semi-transparente, base de tous les boutons de la caméra
+  Widget _glass({Key? key, required Widget child, double size = 44, VoidCallback? onTap, EdgeInsets? padding, bool circle = true}) {
+    return GestureDetector(
+      key: key,
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        width: circle ? size : null,
+        height: size,
+        padding: padding,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.38),
+          shape: circle ? BoxShape.circle : BoxShape.rectangle,
+          borderRadius: circle ? null : BorderRadius.circular(size / 2),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+        ),
+        child: child,
+      ),
     );
   }
 
   Widget _buildTopBar() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
       child: Row(
         children: [
-          IconButton(
-            icon: const Icon(Icons.close, color: Colors.white, size: 28),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
+          _glass(onTap: () => Navigator.of(context).pop(), child: const Icon(Icons.close_rounded, color: Colors.white, size: 24)),
           Expanded(
             child: Center(
-              child: AnimatedOpacity(
+              child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 200),
-                opacity: _isRecording ? 1 : 0,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(16)),
-                  child: Text(
-                    _clock(_seconds),
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-                  ),
-                ),
+                child: _isRecording
+                    ? Container(
+                        key: const ValueKey('rec'),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                        decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(20)),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.fiber_manual_record, color: Colors.white, size: 12),
+                            const SizedBox(width: 6),
+                            Text(
+                              '${_clock(_seconds)} / ${_clock(_maxSeconds)}',
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      )
+                    : _glass(
+                        key: const ValueKey('hint'),
+                        circle: false,
+                        size: 34,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Text(
+                          widget.storyMode ? 'Story · 30 s max' : 'Max ${_maxSeconds} s',
+                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
               ),
             ),
           ),
-          const SizedBox(width: 48),
+          const SizedBox(width: 44),
         ],
       ),
     );
@@ -626,35 +663,39 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
 
     Widget tool(IconData icon, String label, VoidCallback? onTap, {bool active = false}) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: 8),
         child: GestureDetector(
           onTap: onTap,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: active ? ReemColors.gold : Colors.white, size: 30, shadows: reemTextShadow),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  shadows: reemTextShadow,
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  gradient: active ? ReemColors.gradient : null,
+                  color: active ? null : Colors.black.withValues(alpha: 0.38),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
                 ),
+                child: Icon(icon, color: onTap == null ? Colors.white30 : Colors.white, size: 24),
               ),
+              const SizedBox(height: 3),
+              Text(label, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600, shadows: reemTextShadow)),
             ],
           ),
         ),
       );
     }
 
+    final canFlip = !_isRecording && _cameras.length > 1;
     return Padding(
       padding: const EdgeInsets.only(right: 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          tool(_torchOn ? Icons.flash_on : Icons.flash_off, 'Flash', _toggleTorch, active: _torchOn),
+          tool(Icons.flip_camera_ios_rounded, 'Retourner', canFlip ? _flipCamera : null),
+          tool(_torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded, 'Flash', _toggleTorch, active: _torchOn),
         ],
       ),
     );
@@ -662,23 +703,22 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
 
   Widget _buildBottomArea() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Le mode photo n'existe pas sur le web (pas de montage possible)
           if (_supportsCamera && !kIsWeb) ...[
             _buildModeSwitch(),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
           ],
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28),
+            padding: const EdgeInsets.symmetric(horizontal: 30),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 _buildGalleryButton(),
-                if (_supportsCamera) _buildShutter() else const SizedBox(width: 88),
-                _buildFlipButton(),
+                if (_supportsCamera) _buildShutter() else const SizedBox(width: 92),
+                const SizedBox(width: 64),
               ],
             ),
           ),
@@ -693,37 +733,37 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _isRecording ? null : () => setState(() => _mode = mode),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected ? Colors.white : Colors.white60,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                  fontSize: 14,
-                  letterSpacing: 1,
-                  shadows: reemTextShadow,
-                ),
-              ),
-              const SizedBox(height: 4),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: selected ? 18 : 0,
-                height: 3,
-                decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(2)),
-              ),
-            ],
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          decoration: BoxDecoration(
+            gradient: selected ? ReemColors.gradient : null,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? Colors.white : Colors.white70,
+              fontWeight: FontWeight.w800,
+              fontSize: 12.5,
+              letterSpacing: 1,
+            ),
           ),
         ),
       );
     }
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [option(_CaptureMode.video, 'VIDÉO'), option(_CaptureMode.photo, 'PHOTO')],
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [option(_CaptureMode.video, 'VIDÉO'), option(_CaptureMode.photo, 'PHOTO')],
+      ),
     );
   }
 
@@ -732,29 +772,44 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     return GestureDetector(
       onTap: _onShutterTap,
       child: SizedBox(
-        width: 88,
-        height: 88,
+        width: 92,
+        height: 92,
         child: Stack(
           alignment: Alignment.center,
           children: [
-            SizedBox(
-              width: 88,
-              height: 88,
-              child: CircularProgressIndicator(
-                value: _isRecording ? _seconds / _maxSeconds : 1,
-                strokeWidth: 5,
-                color: _isRecording ? Colors.redAccent : Colors.white,
-                backgroundColor: Colors.white24,
-              ),
+            // anneau dégradé violet → orange (progression pendant l'enregistrement)
+            Container(
+              width: 92,
+              height: 92,
+              decoration: const BoxDecoration(shape: BoxShape.circle, gradient: ReemColors.gradient),
             ),
+            Container(
+              width: 84,
+              height: 84,
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.black),
+            ),
+            if (_isRecording)
+              SizedBox(
+                width: 88,
+                height: 88,
+                child: CircularProgressIndicator(
+                  value: (_seconds / _maxSeconds).clamp(0.0, 1.0),
+                  strokeWidth: 5,
+                  color: ReemColors.gold,
+                  backgroundColor: Colors.white12,
+                ),
+              ),
             AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              width: _isRecording ? 36 : 66,
-              height: _isRecording ? 36 : 66,
+              width: _isRecording ? 34 : 70,
+              height: _isRecording ? 34 : 70,
               decoration: BoxDecoration(
-                color: isPhoto ? Colors.white : Colors.redAccent,
-                borderRadius: BorderRadius.circular(_isRecording ? 8 : 33),
+                color: isPhoto ? Colors.white : ReemColors.like,
+                borderRadius: BorderRadius.circular(_isRecording ? 9 : 35),
               ),
+              child: !_isRecording && !isPhoto
+                  ? const Icon(Icons.videocam_rounded, color: Colors.white, size: 28)
+                  : null,
             ),
           ],
         ),
@@ -762,25 +817,25 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     );
   }
 
-  // À gauche du déclencheur : miniature de la dernière photo / vidéo, ouvre la galerie
+  // À gauche du déclencheur : ouvre directement la galerie (sélection multiple)
   Widget _buildGalleryButton() {
     return GestureDetector(
-      onTap: _openGallery,
+      onTap: _isRecording ? null : _openGallery,
       child: SizedBox(
         width: 64,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 52,
-              height: 52,
+              width: 54,
+              height: 54,
               decoration: BoxDecoration(
                 color: Colors.black45,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: Colors.white, width: 2),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 child: _latestAsset != null
                     ? _AssetThumb(asset: _latestAsset!, showDuration: false)
                     : const Icon(Icons.photo_library_rounded, color: Colors.white, size: 26),
@@ -789,40 +844,10 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
             const SizedBox(height: 4),
             const Text(
               'Galerie',
-              style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600, shadows: reemTextShadow),
+              style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: reemTextShadow),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildFlipButton() {
-    final enabled = _supportsCamera && _controller != null && !_isRecording && _cameras.length > 1;
-    return SizedBox(
-      width: 64,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          GestureDetector(
-            onTap: enabled ? _flipCamera : null,
-            child: Container(
-              width: 52,
-              height: 52,
-              decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
-              child: Icon(
-                Icons.flip_camera_ios_outlined,
-                color: enabled ? Colors.white : Colors.white30,
-                size: 26,
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Retourner',
-            style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600, shadows: reemTextShadow),
-          ),
-        ],
       ),
     );
   }
