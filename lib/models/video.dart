@@ -14,6 +14,9 @@ class Video {
   final bool isLiked;
   final bool isFavorited;
   final bool isAuthorFollowed; // l'utilisateur connecté suit-il l'auteur ?
+  final int viewsCount;
+  final int repostsCount;
+  final bool isReposted;
 
   Video({
     required this.id,
@@ -28,6 +31,9 @@ class Video {
     required this.isLiked,
     required this.isFavorited,
     this.isAuthorFollowed = false,
+    this.viewsCount = 0,
+    this.repostsCount = 0,
+    this.isReposted = false,
   });
 
   // Convertit le JSON de Laravel en objet Dart
@@ -54,6 +60,9 @@ class Video {
       isLiked: json['liked_by_user'] ?? false,
       isFavorited: json['favorited_by_user'] ?? false,
       isAuthorFollowed: json['author_is_followed'] == true,
+      viewsCount: (json['views_count'] as num?)?.toInt() ?? 0,
+      repostsCount: (json['reposts_count'] as num?)?.toInt() ?? 0,
+      isReposted: json['reposted_by_user'] == true,
     );
   }
 }

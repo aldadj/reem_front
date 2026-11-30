@@ -82,6 +82,9 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   Duration _duration = Duration.zero;
   late int _likesCount;
   late int _commentsCount;
+  bool _isReposted = false;
+  late int _repostsCount;
+  bool _viewSent = false; // la vue de cette vidéo est déjà comptée
   final SessionManager _sessionManager = SessionManager();
 
   // Animation du coeur au centre
@@ -106,6 +109,11 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
     widget.visibleVideoIndex?.addListener(_handleFeedVisibleChanged);
     _positionSubscription = player.stream.position.listen((position) {
       if (mounted) setState(() => _position = position);
+      // Une vue est comptée après 2 secondes de lecture réelle
+      if (!_viewSent && _isPlaying && position >= const Duration(seconds: 2)) {
+        _viewSent = true;
+        _recordView();
+      }
     });
     _durationSubscription = player.stream.duration.listen((duration) {
       if (!mounted) return;
@@ -128,6 +136,8 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
     _isFavorited = widget.video.isFavorited;
     _likesCount = widget.video.likesCount;
     _commentsCount = widget.video.commentsCount;
+    _isReposted = widget.video.isReposted;
+    _repostsCount = widget.video.repostsCount;
     _applyStoredInteraction();
 
     _openVideo(widget.video.videoUrl);
@@ -159,6 +169,9 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
       _isFavorited = widget.video.isFavorited;
       _likesCount = widget.video.likesCount;
       _commentsCount = widget.video.commentsCount;
+      _isReposted = widget.video.isReposted;
+      _repostsCount = widget.video.repostsCount;
+      _viewSent = false;
       _applyStoredInteraction();
       _openVideo(widget.video.videoUrl);
     } else if (oldWidget.feedVisible != widget.feedVisible ||
@@ -488,6 +501,75 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
         flip();
       }
       _saveInteraction(videoId);
+    }
+  }
+
+  // Envoie la vue au serveur (une fois par vidéo ; le serveur évite aussi les doublons)
+  Future<void> _recordView() async {
+    try {
+      await http.post(
+        Uri.parse("${AuthService.baseUrl}/videos/${widget.video.id}/view"),
+        headers: {
+          'Accept': 'application/json',
+          if (_sessionManager.isAuthenticated) 'Authorization': 'Bearer ${_sessionManager.authToken}',
+        },
+      );
+    } catch (e) {
+      debugPrint('Vue non envoyée : $e');
+    }
+  }
+
+  Future<void> _toggleRepost() async {
+    if (!_sessionManager.isAuthenticated) {
+      _goToAuth();
+      return;
+    }
+    if (widget.video.authorId == _sessionManager.currentUser?['id']) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Tu ne peux pas reposter ta propre vidéo.')),
+      );
+      return;
+    }
+
+    void flip() {
+      _isReposted = !_isReposted;
+      _repostsCount += _isReposted ? 1 : -1;
+      if (_repostsCount < 0) _repostsCount = 0;
+    }
+
+    setState(flip);
+    var success = false;
+    try {
+      final response = await http.post(
+        Uri.parse("${AuthService.baseUrl}/videos/${widget.video.id}/repost"),
+        headers: {
+          'Authorization': 'Bearer ${_sessionManager.authToken}',
+          'Accept': 'application/json',
+        },
+      );
+      success = response.statusCode == 200;
+      if (success) {
+        final data = jsonDecode(response.body);
+        if (data is Map) {
+          if (data['reposted'] != null) _isReposted = data['reposted'] == true;
+          if (data['reposts_count'] is num) _repostsCount = (data['reposts_count'] as num).toInt();
+          if (mounted) setState(() {});
+          if (_isReposted && mounted) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              const SnackBar(content: Text('Vidéo repostée ✓'), duration: Duration(seconds: 2)),
+            );
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('Erreur Repost: $e');
+    }
+    if (!success) {
+      if (mounted) {
+        setState(flip);
+      } else {
+        flip();
+      }
     }
   }
 
@@ -956,6 +1038,12 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
                 'Favoris',
                 _isFavorited ? ReemColors.gold : Colors.white,
                 onTap: _toggleFavorite,
+              ),
+              _buildActionButton(
+                Icons.repeat_rounded,
+                _formatCount(_repostsCount),
+                _isReposted ? ReemColors.accent : Colors.white,
+                onTap: _toggleRepost,
               ),
               _buildActionButton(
                 Icons.share_rounded,

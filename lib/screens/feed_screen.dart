@@ -84,22 +84,34 @@ class _FeedScreenState extends State<FeedScreen> {
     if (_sessionManager.isAuthenticated) _fetchStories();
   }
 
+  // « Pour toi » : le serveur classe les vidéos par pertinence et les envoie page par page.
+  // Le seed change à chaque actualisation (nouveau mélange) mais reste le même
+  // pendant le défilement, pour qu'une vidéo n'apparaisse jamais deux fois.
+  static const int _forYouPageSize = 10;
+  String _forYouSeed = '';
+  int _forYouPage = 1;
+  int _forYouLastPage = 1;
+  bool _isLoadingMore = false;
+
+  Map<String, String> get _forYouHeaders => {
+        'Accept': 'application/json',
+        if (_sessionManager.isAuthenticated) 'Authorization': 'Bearer ${_sessionManager.authToken}',
+      };
+
   Future<void> _fetchVideos() async {
     setState(() => _isLoading = true);
-    final String apiUrl = "${AuthService.baseUrl}/videos?per_page=20";
+    _forYouSeed = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
+    _forYouPage = 1;
     try {
       final response = await http.get(
-        Uri.parse(apiUrl),
-        headers: _sessionManager.isAuthenticated
-            ? {'Authorization': 'Bearer ${_sessionManager.authToken}'}
-            : null,
+        Uri.parse("${AuthService.baseUrl}/videos/for-you?page=1&per_page=$_forYouPageSize&seed=$_forYouSeed"),
+        headers: _forYouHeaders,
       );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        final videos = List<dynamic>.from(data['data'] ?? []);
-        videos.shuffle();
         setState(() {
-          _videos = videos;
+          _videos = List<dynamic>.from(data['data'] ?? []);
+          _forYouLastPage = (data['last_page'] as num?)?.toInt() ?? 1;
           _isLoading = false;
         });
         _resetFeedPosition(2);
@@ -107,8 +119,35 @@ class _FeedScreenState extends State<FeedScreen> {
         setState(() => _isLoading = false);
       }
     } catch (e) {
-      print("Erreur lors de la récupération des vidéos : $e");
-      setState(() { _isLoading = false; });
+      debugPrint("Erreur lors de la récupération des vidéos : $e");
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  // Charge la page suivante quand on approche de la fin (défilement infini)
+  Future<void> _loadMoreVideos() async {
+    if (_isLoadingMore || _isLoading || _forYouPage >= _forYouLastPage) return;
+    _isLoadingMore = true;
+    final next = _forYouPage + 1;
+    try {
+      final response = await http.get(
+        Uri.parse("${AuthService.baseUrl}/videos/for-you?page=$next&per_page=$_forYouPageSize&seed=$_forYouSeed"),
+        headers: _forYouHeaders,
+      );
+      if (response.statusCode == 200 && mounted) {
+        final data = jsonDecode(response.body);
+        final known = _videos.map((v) => (v as Map)['id']).toSet();
+        final fresh = List<dynamic>.from(data['data'] ?? []).where((v) => !known.contains((v as Map)['id'])).toList();
+        setState(() {
+          _videos = [..._videos, ...fresh];
+          _forYouPage = next;
+          _forYouLastPage = (data['last_page'] as num?)?.toInt() ?? _forYouLastPage;
+        });
+      }
+    } catch (e) {
+      debugPrint('Erreur chargement de la suite du fil : $e');
+    } finally {
+      _isLoadingMore = false;
     }
   }
 
@@ -847,9 +886,12 @@ class _FeedScreenState extends State<FeedScreen> {
       controller: _mobileVideoControllers[tab],
       scrollDirection: Axis.vertical,
       itemCount: videos.length,
+      // Prépare la vidéo suivante (elle se charge avant qu'on arrive dessus)
+      allowImplicitScrolling: true,
       onPageChanged: (index) {
         _mobileVideoIndices[tab] = index;
         if (tab == _mobileFeedTabIndex) _visibleVideoIndex.value = index;
+        if (tab == 2 && index >= videos.length - 3) _loadMoreVideos();
       },
       itemBuilder: (context, index) => VideoPlayerItem(
         isFeedItem: true,
@@ -862,6 +904,8 @@ class _FeedScreenState extends State<FeedScreen> {
           if (!pageController.hasClients) return;
           if (index + 1 < videos.length) {
             pageController.nextPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOut);
+          } else if (tab == 2 && _forYouPage < _forYouLastPage) {
+            _loadMoreVideos();
           } else {
             pageController.animateToPage(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOut);
           }
@@ -933,11 +977,15 @@ class _FeedScreenState extends State<FeedScreen> {
         controller: _feedPageController,
         scrollDirection: Axis.vertical,
         itemCount: shuffledVideos.length,
+        allowImplicitScrolling: true,
         onPageChanged: (index) {
           setState(() {
             _currentIndex = index;
             _visibleVideoIndex.value = index;
           });
+          if (!forceExplore && _currentBottomIndex == 0 && index >= shuffledVideos.length - 3) {
+            _loadMoreVideos();
+          }
         },
         itemBuilder: (context, index) {
           final video = shuffledVideos[index];
@@ -991,6 +1039,9 @@ class _FeedScreenState extends State<FeedScreen> {
       commentsCount: video['comments_count'] ?? 0,
       isLiked: video['liked_by_user'] ?? false,
       isFavorited: video['favorited_by_user'] ?? false,
+      viewsCount: (video['views_count'] as num?)?.toInt() ?? 0,
+      repostsCount: (video['reposts_count'] as num?)?.toInt() ?? 0,
+      isReposted: video['reposted_by_user'] == true,
     );
   }
 
