@@ -1,20 +1,26 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../services/blob_url_stub.dart' if (dart.library.js_interop) '../services/blob_url_web.dart';
+import '../services/compose_client.dart';
 import '../services/reem_filters.dart';
 import '../services/session_manager.dart';
 import '../services/story_service.dart';
 import '../services/video_edit_service.dart';
+import '../services/web_media.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
 import 'publish_screen.dart';
+import 'web_publish_screen.dart';
 
 /// Un morceau de la ligne de montage (vidéo ou photo).
 class _Clip {
@@ -27,16 +33,20 @@ class _Clip {
     required this.endMs,
     this.thumb,
     this.aspect,
+    this.bytes,
+    this.url,
   });
 
   final int id;
   final String path;
   final bool isImage;
-  final double sourceMs; // durée du fichier d'origine (photo : durée maximale)
+  double sourceMs; // durée du fichier d'origine (photo : durée maximale)
   double startMs;
   double endMs;
   String? thumb;
   double? aspect;
+  final Uint8List? bytes; // navigateur : contenu du fichier
+  final String? url; // navigateur : adresse blob: pour la lecture
 
   double get lengthMs => endMs - startMs;
 }
@@ -44,9 +54,10 @@ class _Clip {
 /// Éditeur façon TikTok / CapCut : aperçu, ligne de clips (couper, déplacer, supprimer, ajouter),
 /// filtres, recadrage, musique. « Suivant » mène au formulaire de publication.
 class MediaEditorScreen extends StatefulWidget {
-  const MediaEditorScreen({super.key, required this.mediaPaths});
+  const MediaEditorScreen({super.key, this.mediaPaths = const [], this.webMedia = const []});
 
-  final List<String> mediaPaths;
+  final List<String> mediaPaths; // application : chemins de fichiers
+  final List<WebMedia> webMedia; // navigateur : fichiers en mémoire
 
   @override
   State<MediaEditorScreen> createState() => _MediaEditorScreenState();
@@ -83,6 +94,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
   double _gestureZoom = 1.0;
   bool _muted = false;
   String? _musicPath;
+  WebMedia? _musicWeb; // navigateur : fichier audio en mémoire
+  final List<String> _blobUrls = [];
 
   ReemFilter get _filter => ReemFilters.all[_filterIndex];
   _Clip? get _clip => _clips.isEmpty ? null : _clips[_sel.clamp(0, _clips.length - 1)];
@@ -99,6 +112,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     _subs.add(_player.stream.position.listen(_onPosition));
     _subs.add(_player.stream.width.listen((_) => _syncAspectFromPlayer()));
     _subs.add(_player.stream.height.listen((_) => _syncAspectFromPlayer()));
+    if (kIsWeb) _subs.add(_player.stream.duration.listen(_onDuration));
     _loadInitial();
   }
 
@@ -108,6 +122,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
       s.cancel();
     }
     _player.dispose();
+    for (final url in _blobUrls) {
+      revokeBlobUrl(url);
+    }
     super.dispose();
   }
 
@@ -140,8 +157,83 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     );
   }
 
+  // Navigateur : durée et format lus depuis un lecteur temporaire
+  Future<(double, double?)> _probeWeb(String url) async {
+    final probe = Player();
+    try {
+      await probe.open(Media(url), play: false);
+      final d = await probe.stream.duration
+          .firstWhere((d) => d > Duration.zero)
+          .timeout(const Duration(seconds: 10));
+      try {
+        await probe.stream.width.firstWhere((w) => (w ?? 0) > 0).timeout(const Duration(seconds: 2));
+      } catch (_) {}
+      final w = probe.state.width;
+      final h = probe.state.height;
+      final aspect = (w != null && h != null && w > 0 && h > 0) ? w / h : null;
+      return (d.inMilliseconds.toDouble(), aspect);
+    } catch (_) {
+      // Durée corrigée dès que le clip est lu dans l'aperçu
+      return (30000.0, null);
+    } finally {
+      await probe.dispose();
+    }
+  }
+
+  Future<_Clip?> _makeWebClip(WebMedia media) async {
+    final isImage = media.isImage;
+    final url = createBlobUrl(media.bytes, media.mime);
+    if (url.isEmpty) return null;
+    _blobUrls.add(url);
+
+    var sourceMs = _photoMaxMs;
+    double? aspect;
+    if (isImage) {
+      try {
+        final image = await decodeImageFromList(media.bytes);
+        aspect = image.width / image.height;
+        image.dispose();
+      } catch (_) {
+        return null;
+      }
+    } else {
+      final info = await _probeWeb(url);
+      sourceMs = info.$1;
+      aspect = info.$2;
+    }
+    return _Clip(
+      id: _nextId++,
+      path: media.name,
+      isImage: isImage,
+      sourceMs: sourceMs,
+      startMs: 0,
+      endMs: isImage ? _photoDefaultMs : sourceMs,
+      aspect: aspect,
+      bytes: media.bytes,
+      url: url,
+    );
+  }
+
+  // Navigateur : la vraie durée n'est connue qu'à la lecture, on corrige alors le clip
+  void _onDuration(Duration d) {
+    final clip = _clip;
+    if (!mounted || clip == null || clip.isImage || d <= Duration.zero) return;
+    final ms = d.inMilliseconds.toDouble();
+    if ((clip.sourceMs - ms).abs() < 400) return;
+    setState(() {
+      final wasFull = clip.endMs >= clip.sourceMs - 1;
+      clip.sourceMs = ms;
+      if (wasFull || clip.endMs > ms) clip.endMs = ms;
+      if (clip.startMs >= clip.endMs) clip.startMs = 0;
+    });
+  }
+
   Future<void> _loadInitial() async {
     final made = <_Clip>[];
+    for (final media in widget.webMedia) {
+      final clip = await _makeWebClip(media);
+      if (clip != null) made.add(clip);
+    }
     for (final path in widget.mediaPaths) {
       final clip = await _makeClip(path);
       if (clip != null) made.add(clip);
@@ -161,18 +253,26 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
 
   Future<void> _addMedia() async {
     if (_adding || _saving) return;
-    final result = await FilePicker.platform.pickFiles(type: FileType.media, allowMultiple: true);
+    final result = await FilePicker.platform.pickFiles(type: FileType.media, allowMultiple: true, withData: kIsWeb);
     if (!mounted || result == null) return;
 
     setState(() => _adding = true);
     final firstNew = _clips.length;
     var added = 0;
     for (final file in result.files) {
-      final path = file.path;
-      if (path == null) continue;
-      final clip = await _makeClip(path);
-      if (clip != null && mounted) {
-        setState(() => _clips.add(clip));
+      _Clip? clip;
+      if (kIsWeb) {
+        final bytes = file.bytes;
+        if (bytes == null || bytes.isEmpty) continue;
+        clip = await _makeWebClip(WebMedia(bytes, file.name));
+      } else {
+        final path = file.path;
+        if (path == null) continue;
+        clip = await _makeClip(path);
+      }
+      final ready = clip;
+      if (ready != null && mounted) {
+        setState(() => _clips.add(ready));
         added++;
       }
     }
@@ -193,7 +293,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
       await _player.pause();
       return;
     }
-    await _player.open(Media(Uri.file(clip.path).toString()), play: false);
+    final source = (kIsWeb && clip.url != null) ? clip.url! : Uri.file(clip.path).toString();
+    await _player.open(Media(source), play: false);
     await _player.setPlaylistMode(PlaylistMode.single);
     await _player.setVolume(_muted ? 0 : 100);
     await _player.seek(Duration(milliseconds: clip.startMs.round()));
@@ -265,6 +366,18 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     final result = await FilePicker.platform.pickFiles(type: FileType.audio, withData: true);
     if (!mounted || result == null) return;
     final file = result.files.single;
+    if (kIsWeb) {
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        _toast('Impossible de lire ce fichier audio.');
+        return;
+      }
+      setState(() {
+        _musicWeb = WebMedia(bytes, file.name);
+        _musicPath = file.name;
+      });
+      return;
+    }
     var path = file.path;
     if (path == null || !File(path).existsSync()) {
       final bytes = file.bytes;
@@ -281,7 +394,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     setState(() => _musicPath = path);
   }
 
-  String _baseName(String path) => path.split(Platform.pathSeparator).last.split('/').last;
+  String _baseName(String path) => path.split('\\').last.split('/').last;
 
   // ---------------------------------------------------------------------------
   // RENDU
@@ -312,8 +425,55 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     }
   }
 
+  // Navigateur : le serveur fait le montage (ffmpeg) et renvoie la vidéo finale
+  Future<Uint8List?> _renderWeb() async {
+    setState(() => _saving = true);
+    _toast('Montage en cours sur le serveur… ça peut prendre un peu de temps.');
+    try {
+      await _player.pause();
+      return await ComposeClient().compose(
+        clips: [
+          for (final c in _clips)
+            ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs),
+        ],
+        mute: _muted,
+        filter: _filter,
+        cropFill: _cropFill,
+        zoom: _zoom,
+        panX: _panX,
+        panY: _panY,
+        music: _musicWeb,
+      );
+    } catch (e) {
+      _toast(e.toString().replaceFirst('Exception: ', ''));
+      return null;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   Future<void> _next() async {
     if (_saving || _loading) return;
+    if (kIsWeb) {
+      final bytes = await _renderWeb();
+      if (bytes == null || !mounted) return;
+      final posted = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => WebPublishScreen(
+            videoBytes: bytes,
+            fileName: 'reem_${DateTime.now().millisecondsSinceEpoch}.mp4',
+            startAtForm: true,
+          ),
+        ),
+      );
+      if (!mounted) return;
+      if (posted == true) {
+        Navigator.of(context).pop(true);
+      } else {
+        _selectClip(_sel);
+      }
+      return;
+    }
     final out = await _render();
     if (out == null || !mounted) return;
     final posted = await Navigator.of(context).push<bool>(
@@ -333,10 +493,18 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
       _toast('Une story dure 30 s maximum : raccourcis tes clips (durée actuelle ${_fmt(_totalMs)}).');
       return;
     }
-    final out = await _render();
-    if (out == null || !mounted) return;
-    setState(() => _saving = true);
-    final error = await StoryService().create(path: out);
+    String? error;
+    if (kIsWeb) {
+      final bytes = await _renderWeb();
+      if (bytes == null || !mounted) return;
+      setState(() => _saving = true);
+      error = await StoryService().create(bytes: bytes, fileName: 'story_${DateTime.now().millisecondsSinceEpoch}.mp4');
+    } else {
+      final out = await _render();
+      if (out == null || !mounted) return;
+      setState(() => _saving = true);
+      error = await StoryService().create(path: out);
+    }
     if (!mounted) return;
     setState(() => _saving = false);
     if (error == null) {
@@ -423,7 +591,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
                       if (_musicPath != null) ...[
                         const SizedBox(width: 6),
                         GestureDetector(
-                          onTap: () => setState(() => _musicPath = null),
+                          onTap: () => setState(() {
+                            _musicPath = null;
+                            _musicWeb = null;
+                          }),
                           child: const Icon(Icons.close_rounded, color: Colors.white70, size: 17),
                         ),
                       ],
@@ -537,7 +708,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     if (clip == null) return const SizedBox.shrink();
 
     final Widget media = clip.isImage
-        ? Image.file(File(clip.path), fit: BoxFit.fill, errorBuilder: (_, __, ___) => const SizedBox.shrink())
+        ? (clip.bytes != null
+            ? Image.memory(clip.bytes!, fit: BoxFit.fill, errorBuilder: (_, __, ___) => const SizedBox.shrink())
+            : Image.file(File(clip.path), fit: BoxFit.fill, errorBuilder: (_, __, ___) => const SizedBox.shrink()))
         : Video(controller: _controller, controls: NoVideoControls, fit: BoxFit.fill);
 
     final aspect = clip.aspect ?? (9 / 16);
@@ -689,8 +862,13 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
             children: [
               if (clip.thumb != null)
                 Image.file(File(clip.thumb!), fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: ReemColors.surfaceHigh))
+              else if (clip.isImage && clip.bytes != null)
+                Image.memory(clip.bytes!, fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, __, ___) => Container(color: ReemColors.surfaceHigh))
               else
-                Container(color: ReemColors.surfaceHigh),
+                Container(
+                  color: ReemColors.surfaceHigh,
+                  child: const Icon(Icons.videocam_rounded, color: Colors.white38, size: 26),
+                ),
               Positioned(
                 left: 0,
                 right: 0,
@@ -1003,6 +1181,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
 
   Future<void> _showFiltersSheet() {
     final thumb = _clip?.thumb;
+    final webSample = (_clip?.isImage ?? false) ? _clip?.bytes : null;
     final groups = ['Tous', ...ReemFilters.groups];
 
     return _showSheet(
@@ -1081,6 +1260,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
                                 child: thumb != null
                                     ? Image.file(File(thumb), fit: BoxFit.cover, width: 74, height: 86,
                                         errorBuilder: (_, __, ___) => Container(color: ReemColors.surfaceHigh))
+                                    : webSample != null
+                                    ? Image.memory(webSample, fit: BoxFit.cover, width: 74, height: 86, cacheWidth: 150)
                                     : Container(
                                         decoration: const BoxDecoration(gradient: ReemColors.gradient),
                                       ),

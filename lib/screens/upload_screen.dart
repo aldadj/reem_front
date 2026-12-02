@@ -10,6 +10,7 @@ import '../services/media_access_stub.dart'
     if (dart.library.js_interop) '../services/media_access_web.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import '../services/web_media.dart';
 import 'publish_launcher.dart';
 import '../services/video_edit_service.dart';
 import '../theme/reem_theme.dart';
@@ -255,11 +256,13 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       if (kIsWeb) {
         final bytes = await file.readAsBytes();
         if (!mounted) return;
-        openPublishScreen(
-          context: context,
-          videoBytes: bytes,
-          fileName: 'reem_${DateTime.now().millisecondsSinceEpoch}.webm',
-        );
+        final name = 'reem_${DateTime.now().millisecondsSinceEpoch}.webm';
+        if (widget.storyMode) {
+          _openNext(videoBytes: bytes, fileName: name);
+        } else {
+          // Après le tournage : même éditeur que pour la galerie
+          openPublishScreen(context: context, webMedia: [WebMedia(bytes, name)]);
+        }
       } else {
         _openNext( videoPath: file.path);
       }
@@ -411,28 +414,32 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
 
     try {
           final result = await FilePicker.platform.pickFiles(
-          type: kIsWeb && !widget.storyMode
-              ? FileType.video
-              : FileType.media,
-          allowMultiple: !kIsWeb && !widget.storyMode,
+          type: FileType.media,
+          allowMultiple: !widget.storyMode,
           withData: kIsWeb,
         );
       if (!mounted || result == null || result.files.isEmpty) return;
 
       if (kIsWeb) {
-        final file = result.files.first;
-        final bytes = file.bytes;
-
-        if (bytes == null || bytes.isEmpty) {
+        final picked = <WebMedia>[
+          for (final f in result.files)
+            if (f.bytes != null && f.bytes!.isNotEmpty) WebMedia(f.bytes!, f.name),
+        ];
+        if (picked.isEmpty) {
           _showMessage('Impossible de lire le média sélectionné.');
           return;
         }
 
-        _openNext(
-          videoBytes: bytes,
-          fileName: file.name,
-          isImage: _imageExtensions.contains(_extensionOf(file)),
-        );
+        if (widget.storyMode) {
+          _openNext(
+            videoBytes: picked.first.bytes,
+            fileName: picked.first.name,
+            isImage: picked.first.isImage,
+          );
+        } else {
+          // Plusieurs vidéos / photos : tout arrive dans l'éditeur (ligne de clips)
+          openPublishScreen(context: context, webMedia: picked);
+        }
         return;
       }
 

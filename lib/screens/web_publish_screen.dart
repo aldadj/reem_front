@@ -18,11 +18,13 @@ import '../widgets/publish_form.dart';
 class WebPublishScreen extends StatefulWidget {
   final Uint8List videoBytes;
   final String fileName;
+  final bool startAtForm; // vient de l'éditeur : on saute l'aperçu et on va au formulaire
 
   const WebPublishScreen({
     super.key,
     required this.videoBytes,
     required this.fileName,
+    this.startAtForm = false,
   });
 
   @override
@@ -35,7 +37,7 @@ class _WebPublishScreenState extends State<WebPublishScreen> {
 
   String _visibility = AppSettings.instance.defaultVisibility;
   bool _isSending = false;
-  bool _formStep = false; // false : aperçu façon TikTok · true : formulaire final
+  late bool _formStep = widget.startAtForm; // false : aperçu façon TikTok · true : formulaire final
   bool _storyBusy = false;
 
   Player? _player;
@@ -68,6 +70,15 @@ class _WebPublishScreenState extends State<WebPublishScreen> {
       if (mounted) setState(() {});
     } catch (e) {
       debugPrint('Aperçu indisponible : $e');
+    }
+  }
+
+  // Retour depuis le formulaire : vers l'aperçu, ou vers l'éditeur s'il nous a ouverts
+  void _backFromForm() {
+    if (widget.startAtForm) {
+      Navigator.of(context).pop(false);
+    } else {
+      setState(() => _formStep = false);
     }
   }
 
@@ -418,7 +429,7 @@ class _WebPublishScreenState extends State<WebPublishScreen> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_isSending) setState(() => _formStep = false);
+        if (!didPop && !_isSending) _backFromForm();
       },
       child: Scaffold(
         backgroundColor: const Color(0xFF06030F),
@@ -429,7 +440,7 @@ class _WebPublishScreenState extends State<WebPublishScreen> {
           centerTitle: true,
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white),
-            onPressed: _isSending ? null : () => setState(() => _formStep = false),
+            onPressed: _isSending ? null : _backFromForm,
           ),
         ),
         body: SafeArea(
@@ -490,7 +501,7 @@ class _WebPublishScreenState extends State<WebPublishScreen> {
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: _isSending ? null : () => setState(() => _formStep = false),
+                            onPressed: _isSending ? null : _backFromForm,
                             icon: const Icon(Icons.arrow_back_rounded, size: 20),
                             label: const Text('Retour'),
                           ),
