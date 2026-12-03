@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../services/upload_tasks.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -701,32 +702,77 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     }
   }
 
+  /// Story : on part tout de suite à l'accueil, le montage et l'envoi se font en arrière-plan.
   Future<void> _postAsStory() async {
     if (_saving || _loading) return;
     if (_totalMs > 30000) {
       _toast('Une story dure 30 s maximum : raccourcis tes clips (durée actuelle ${_fmt(_totalMs)}).');
       return;
     }
-    String? error;
+
+    // On copie tout ce qu'il faut maintenant : l'écran sera fermé pendant le montage
+    final muted = _muted;
+    final filter = _filter;
+    final musicPath = _musicPath;
+    final cropFill = _cropFill;
+    final zoom = _zoom;
+    final panX = _panX;
+    final panY = _panY;
+    final origVol = _origVol;
+    final musicVol = _musicVol;
+    final service = _service;
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+
+    await _player.pause();
+    await _musicPlayer?.pause();
+
     if (kIsWeb) {
-      final bytes = await _renderWeb();
-      if (bytes == null || !mounted) return;
-      setState(() => _saving = true);
-      error = await StoryService().create(bytes: bytes, fileName: 'story_${DateTime.now().millisecondsSinceEpoch}.mp4');
+      final clips = [
+        for (final c in _clips) ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs),
+      ];
+      final music = _musicWeb;
+      UploadTasks.publishStory(
+        prepare: () async {
+          final bytes = await ComposeClient().compose(
+            clips: clips,
+            mute: muted,
+            filter: filter,
+            cropFill: cropFill,
+            zoom: zoom,
+            panX: panX,
+            panY: panY,
+            music: music,
+            originalVolume: origVol,
+            musicVolume: musicVol,
+          );
+          return PreparedMedia(bytes: bytes, fileName: 'story_$stamp.mp4');
+        },
+      );
     } else {
-      final out = await _render();
-      if (out == null || !mounted) return;
-      setState(() => _saving = true);
-      error = await StoryService().create(path: out);
+      final specs = [
+        for (final c in _clips) ClipSpec(path: c.path, isImage: c.isImage, startMs: c.startMs, endMs: c.endMs),
+      ];
+      UploadTasks.publishStory(
+        prepare: () async {
+          final out = await service.renderTimeline(
+            clips: specs,
+            muteOriginal: muted,
+            filter: filter,
+            musicPath: musicPath,
+            cropFill: cropFill,
+            zoom: zoom,
+            panX: panX,
+            panY: panY,
+            originalVolume: origVol,
+            musicVolume: musicVol,
+          );
+          return out == null ? null : PreparedMedia(path: out);
+        },
+      );
     }
+
     if (!mounted) return;
-    setState(() => _saving = false);
-    if (error == null) {
-      _toast('Story publiée !');
-      Navigator.of(context).pop(true);
-    } else {
-      _toast(error);
-    }
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   // ---------------------------------------------------------------------------

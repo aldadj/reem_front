@@ -6,6 +6,7 @@ import 'package:camera/camera.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show DeviceOrientation;
 import '../services/media_access_stub.dart'
     if (dart.library.js_interop) '../services/media_access_web.dart';
 import 'package:photo_manager/photo_manager.dart';
@@ -46,6 +47,7 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   _CaptureMode _mode = _CaptureMode.video;
   bool _isInitializing = true;
   bool _isRecording = false;
+  Size? _previewSize; // taille de l'aperçu mesurée une fois : elle ne bouge plus pendant l'enregistrement
   bool _isBusy = false;
   bool _torchOn = false;
   int _seconds = 0;
@@ -152,6 +154,17 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       try {
         await controller.setFlashMode(FlashMode.off);
       } catch (_) {}
+      // Orientation verrouillée en portrait : l'image ne change plus de taille quand on filme
+      try {
+        await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);
+      } catch (_) {}
+      final raw = controller.value.previewSize;
+      if (raw != null && raw.width > 0 && raw.height > 0) {
+        _previewSize = Size(
+          math.min(raw.width, raw.height).toDouble(),
+          math.max(raw.width, raw.height).toDouble(),
+        );
+      }
 
       setState(() {
         _controller = controller;
@@ -570,16 +583,20 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     }
 
     if (_supportsCamera && controller != null && controller.value.isInitialized) {
-      final preview = controller.value.previewSize;
-      if (preview == null) return CameraPreview(controller);
+      final fixed = _previewSize;
+      if (fixed == null) return SizedBox.expand(child: CameraPreview(controller));
 
-      final w = math.min(preview.width, preview.height);
-      final h = math.max(preview.width, preview.height);
+      // Remplit toujours tout l'écran (comme TikTok), avant et pendant l'enregistrement
       return ClipRect(
         child: SizedBox.expand(
           child: FittedBox(
             fit: BoxFit.cover,
-            child: SizedBox(width: w, height: h, child: CameraPreview(controller)),
+            alignment: Alignment.center,
+            child: SizedBox(
+              width: fixed.width,
+              height: fixed.height,
+              child: CameraPreview(controller),
+            ),
           ),
         ),
       );

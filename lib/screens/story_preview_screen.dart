@@ -7,6 +7,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../services/story_service.dart';
+import '../services/upload_tasks.dart';
 import '../theme/reem_theme.dart';
 
 /// Aperçu d'une photo ou d'une vidéo avant de la publier en story (légende facultative).
@@ -58,22 +59,17 @@ class _StoryPreviewScreenState extends State<StoryPreviewScreen> {
 
   Future<void> _publish() async {
     if (_posting) return;
-    setState(() => _posting = true);
-
-    final error = await _service.create(
+    _posting = true;
+    await _player?.pause();
+    UploadTasks.publishStory(
       path: widget.bytes == null ? widget.path : null,
       bytes: widget.bytes,
       fileName: widget.fileName,
       caption: _caption.text,
     );
-
     if (!mounted) return;
-    if (error == null) {
-      Navigator.of(context).pop(true);
-    } else {
-      setState(() => _posting = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
-    }
+    // Retour direct à l'accueil : l'envoi continue en arrière-plan
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   Widget _preview() {

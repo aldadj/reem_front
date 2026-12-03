@@ -1,0 +1,288 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+
+import '../widgets/publish_form.dart';
+import 'auth_service.dart';
+import 'session_manager.dart';
+
+/// Fichier prêt à envoyer (chemin sur mobile, octets sur le web).
+class PreparedMedia {
+  const PreparedMedia({this.path, this.bytes, this.fileName});
+
+  final String? path;
+  final Uint8List? bytes;
+  final String? fileName;
+}
+
+enum UploadPhase { uploading, success, error }
+
+/// Une publication en cours (vidéo ou story), suivie par la petite pastille de l'accueil.
+class UploadJob {
+  UploadJob({
+    required this.label,
+    this.progress = 0,
+    this.phase = UploadPhase.uploading,
+    this.message,
+  });
+
+  final String label;
+  final double progress;
+  final UploadPhase phase;
+  final String? message;
+
+  UploadJob copyWith({double? progress, UploadPhase? phase, String? message}) => UploadJob(
+        label: label,
+        progress: progress ?? this.progress,
+        phase: phase ?? this.phase,
+        message: message ?? this.message,
+      );
+}
+
+/// Publication en arrière-plan : l'écran de publication se ferme tout de suite,
+/// l'envoi continue ici et l'accueil affiche un petit cercle de progression,
+/// puis « Publication réussie ».
+class UploadTasks {
+  UploadTasks._();
+
+  /// Publication affichée par la pastille (null = rien à montrer).
+  static final ValueNotifier<UploadJob?> current = ValueNotifier<UploadJob?>(null);
+
+  /// Augmente à chaque publication réussie (l'accueil s'en sert pour se rafraîchir).
+  static final ValueNotifier<int> publishedTick = ValueNotifier<int>(0);
+
+  static Future<void> _queue = Future<void>.value();
+  static Timer? _hideTimer;
+  static Future<void> Function()? _retry;
+
+  static bool get busy => current.value?.phase == UploadPhase.uploading;
+
+  static void dismiss() {
+    _hideTimer?.cancel();
+    _retry = null;
+    current.value = null;
+  }
+
+  static void retry() {
+    final again = _retry;
+    if (again == null) return;
+    _hideTimer?.cancel();
+    _enqueue(again);
+  }
+
+  // ---------------------------------------------------------------------------
+  // VIDÉO
+  // ---------------------------------------------------------------------------
+
+  static void publishVideo({
+    String? path,
+    Uint8List? bytes,
+    String? fileName,
+    String description = '',
+    String visibility = 'public',
+    Future<PreparedMedia?> Function()? prepare,
+  }) {
+    _enqueue(() => _run(
+          label: 'Publication de la vidéo…',
+          successMessage: 'Publication réussie ✓',
+          job: (onProgress) async {
+            final token = SessionManager().authToken;
+            if (token == null || token.isEmpty) return 'Tu dois être connecté pour publier.';
+
+            var mPath = path;
+            var mBytes = bytes;
+            var mName = fileName;
+            if (prepare != null) {
+              final made = await prepare();
+              if (made == null) return 'Impossible de préparer la vidéo.';
+              mPath = made.path;
+              mBytes = made.bytes;
+              mName = made.fileName ?? mName;
+            }
+
+            final request = _ProgressRequest('POST', Uri.parse('${AuthService.baseUrl}/videos'), onProgress)
+              ..headers['Authorization'] = 'Bearer $token'
+              ..headers['Accept'] = 'application/json';
+
+            final text = description.trim();
+            if (text.isNotEmpty) {
+              request.fields['title'] = titleFromCaption(text);
+              request.fields['description'] = text;
+            }
+            request.fields['visibility'] = visibility;
+
+            final name = mName ?? _nameOf(mPath ?? 'video.mp4');
+            final type = MediaType.parse(_mime(name));
+            if (mBytes != null) {
+              request.files.add(http.MultipartFile.fromBytes('video', mBytes, filename: name, contentType: type));
+            } else if (mPath != null) {
+              request.files.add(await http.MultipartFile.fromPath('video', mPath, contentType: type));
+            } else {
+              return 'Aucune vidéo à envoyer.';
+            }
+
+            final response = await http.Response.fromStream(await request.send());
+            if (response.statusCode == 200 || response.statusCode == 201) return null;
+            return parsePublishError(response.body);
+          },
+        ));
+  }
+
+  // ---------------------------------------------------------------------------
+  // STORY
+  // ---------------------------------------------------------------------------
+
+  static void publishStory({
+    String? path,
+    Uint8List? bytes,
+    String? fileName,
+    String? caption,
+    Future<PreparedMedia?> Function()? prepare,
+  }) {
+    _enqueue(() => _run(
+          label: 'Publication de la story…',
+          successMessage: 'Story publiée ✓',
+          job: (onProgress) async {
+            final token = SessionManager().authToken;
+            if (token == null || token.isEmpty) return 'Tu dois être connecté pour publier.';
+
+            var mPath = path;
+            var mBytes = bytes;
+            var mName = fileName;
+            if (prepare != null) {
+              final made = await prepare();
+              if (made == null) return 'Impossible de préparer la story.';
+              mPath = made.path;
+              mBytes = made.bytes;
+              mName = made.fileName ?? mName;
+            }
+
+            final request = _ProgressRequest('POST', Uri.parse('${AuthService.baseUrl}/stories'), onProgress)
+              ..headers['Authorization'] = 'Bearer $token'
+              ..headers['Accept'] = 'application/json';
+            if (caption != null && caption.trim().isNotEmpty) request.fields['caption'] = caption.trim();
+
+            if (mBytes != null) {
+              request.files.add(http.MultipartFile.fromBytes('media', mBytes, filename: mName ?? 'story.mp4'));
+            } else if (mPath != null) {
+              request.files.add(await http.MultipartFile.fromPath('media', mPath));
+            } else {
+              return 'Aucun fichier à envoyer.';
+            }
+
+            final response = await http.Response.fromStream(await request.send());
+            if (response.statusCode == 201 || response.statusCode == 200) return null;
+            try {
+              final body = jsonDecode(response.body);
+              if (body is Map) {
+                final errors = body['errors'];
+                if (errors is Map && errors.isNotEmpty) {
+                  final first = errors.values.first;
+                  if (first is List && first.isNotEmpty) return first.first.toString();
+                }
+                if (body['message'] != null) return body['message'].toString();
+              }
+            } catch (_) {}
+            return 'Impossible de publier la story.';
+          },
+        ));
+  }
+
+  // ---------------------------------------------------------------------------
+  // MÉCANIQUE
+  // ---------------------------------------------------------------------------
+
+  static void _enqueue(Future<void> Function() task) {
+    _retry = task;
+    _queue = _queue.then((_) => task()).catchError((_) {});
+  }
+
+  static Future<void> _run({
+    required String label,
+    required String successMessage,
+    required Future<String?> Function(void Function(double) onProgress) job,
+  }) async {
+    _hideTimer?.cancel();
+    current.value = UploadJob(label: label);
+
+    String? error;
+    try {
+      error = await job((value) {
+        final shown = value.clamp(0.0, 0.97).toDouble();
+        final now = current.value;
+        if (now != null && now.phase == UploadPhase.uploading && shown > now.progress) {
+          current.value = now.copyWith(progress: shown);
+        }
+      });
+    } catch (e) {
+      debugPrint('Erreur publication : $e');
+      final text = e.toString().replaceFirst('Exception: ', '');
+      error = text.length > 4 && text.length < 160 ? text : 'Échec de l\'envoi. Vérifie ta connexion.';
+    }
+
+    if (error == null) {
+      _retry = null;
+      current.value = UploadJob(
+        label: label,
+        progress: 1,
+        phase: UploadPhase.success,
+        message: successMessage,
+      );
+      publishedTick.value++;
+      _hideTimer = Timer(const Duration(seconds: 4), () {
+        if (current.value?.phase == UploadPhase.success) current.value = null;
+      });
+    } else {
+      current.value = UploadJob(label: label, phase: UploadPhase.error, message: error);
+    }
+  }
+
+  static String _nameOf(String path) {
+    final parts = path.split(RegExp(r'[\\/]+'));
+    return parts.isNotEmpty ? parts.last : path;
+  }
+
+  static String _mime(String name) {
+    final ext = name.toLowerCase().split('.').last;
+    switch (ext) {
+      case 'mov':
+        return 'video/quicktime';
+      case 'webm':
+        return 'video/webm';
+      case 'avi':
+        return 'video/x-msvideo';
+      case 'mkv':
+        return 'video/x-matroska';
+      case '3gp':
+        return 'video/3gpp';
+      default:
+        return 'video/mp4';
+    }
+  }
+}
+
+class _ProgressRequest extends http.MultipartRequest {
+  _ProgressRequest(super.method, super.url, this.onProgress);
+
+  final void Function(double) onProgress;
+
+  @override
+  http.ByteStream finalize() {
+    final stream = super.finalize();
+    final total = contentLength;
+    var sent = 0;
+    return http.ByteStream(stream.transform(
+      StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (data, sink) {
+          sent += data.length;
+          if (total > 0) onProgress(sent / total);
+          sink.add(data);
+        },
+      ),
+    ));
+  }
+}

@@ -14,6 +14,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../services/auth_service.dart';
 import '../services/session_manager.dart';
 import '../services/story_service.dart';
+import '../services/upload_tasks.dart';
 import '../utils/media_url.dart';
 import '../services/video_edit_service.dart';
 import '../widgets/publish_form.dart';
@@ -436,183 +437,37 @@ class _PublishScreenState extends State<PublishScreen> {
 
   Future<void> _performUpload(String videoPath) async {
     FocusScope.of(context).unfocus();
-
     if (!mounted) return;
 
-    setState(() {
-      _isSending = true;
-      _uploadProgress = 0;
-    });
-
-    final String apiUrl =
-        '${AuthService.baseUrl}/videos';
-
-    final String? token =
-        _sessionManager.authToken;
-
+    final token = _sessionManager.authToken;
     if (token == null || token.isEmpty) {
-      if (mounted) {
-        _showErrorSnackBar(
-          'Vous devez être connecté pour publier une vidéo.',
-        );
-
-        setState(() {
-          _isSending = false;
-        });
-      }
-
+      _showErrorSnackBar('Vous devez être connecté pour publier une vidéo.');
       return;
     }
 
-    _client = http.Client();
-
-    try {
-      final videoFile = File(videoPath);
-
-      if (!videoFile.existsSync()) {
-        throw Exception(
-          'Fichier vidéo introuvable : $videoPath',
-        );
-      }
-
-      final videoSize = videoFile.lengthSync();
-
-      if (videoSize > _maxVideoBytes) {
-        throw Exception(
-          'La vidéo dépasse la taille maximale de 100 Mo.',
-        );
-      }
-
-      final mimeType =
-          _getVideoMimeType(videoPath);
-
-      final request = ProgressMultipartRequest(
-        'POST',
-        Uri.parse(apiUrl),
-        onProgress: (bytes, total) {
-          if (!mounted) return;
-
-          setState(() {
-            _uploadProgress =
-                total > 0 ? bytes / total : 0;
-          });
-        },
-      );
-
-      request.headers['Authorization'] =
-          'Bearer $token';
-
-      request.headers['Accept'] =
-          'application/json';
-
-      // Une seule description, comme sur TikTok : le titre en est tiré automatiquement
-      final description = _descriptionController.text.trim();
-      if (description.isNotEmpty) {
-        request.fields['title'] = titleFromCaption(description);
-        request.fields['description'] = description;
-      }
-
-      request.fields['visibility'] = _visibility;
-
-      _videoFileName =
-          _getFileName(videoPath);
-
-      _videoFileSize = videoSize;
-
-      request.files.add(
-        await http.MultipartFile.fromPath(
-          'video',
-          videoPath,
-          contentType: MediaType.parse(
-            mimeType,
-          ),
-        ),
-      );
-
-      debugPrint(
-        '🚀 Envoi de la vidéo vers Laravel...',
-      );
-
-      debugPrint(
-        '🌐 API : $apiUrl',
-      );
-
-      final streamedResponse =
-          await _client!.send(request);
-
-      final response =
-          await http.Response.fromStream(
-        streamedResponse,
-      );
-
-      debugPrint(
-        '🔧 PublishResponse status=${response.statusCode}',
-      );
-
-      debugPrint(
-        '🔧 PublishResponse body=${response.body}',
-      );
-
-      if (response.statusCode == 200 ||
-          response.statusCode == 201) {
-        debugPrint(
-          '✅ Vidéo publiée avec succès !',
-        );
-
-        if (!mounted) return;
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Reel publié avec succès ! 🔥',
-            ),
-          ),
-        );
-
-        // Retourne true au FeedScreen
-        // pour demander un rafraîchissement.
-        Navigator.pop(context, true);
-      } else {
-        debugPrint(
-          '❌ Erreur Laravel : ${response.statusCode}',
-        );
-
-        final message =
-            parsePublishError(response.body);
-
-        if (mounted) {
-          _showErrorSnackBar(message);
-        }
-      }
-    } catch (e) {
-      if (e is http.ClientException ||
-          e.toString().contains(
-            'Connection closed',
-          )) {
-        debugPrint(
-          'ℹ️ Téléversement annulé.',
-        );
-      } else {
-        debugPrint(
-          '❌ Erreur réseau lors de la publication : $e',
-        );
-
-        if (mounted) {
-          _showErrorSnackBar(
-            'Erreur réseau lors de la publication : $e',
-          );
-        }
-      }
-    } finally {
-      _client?.close();
-      _client = null;
-
-      if (mounted) {
-        setState(() {
-          _isSending = false;
-        });
-      }
+    final videoFile = File(videoPath);
+    if (!videoFile.existsSync()) {
+      _showErrorSnackBar('Fichier vidéo introuvable.');
+      return;
     }
+    if (videoFile.lengthSync() > _maxVideoBytes) {
+      _showErrorSnackBar('La vidéo dépasse la taille maximale de 100 Mo.');
+      return;
+    }
+
+    // L'envoi continue en arrière-plan : retour tout de suite à l'accueil,
+    // où une petite pastille montre la progression puis « Publication réussie ».
+    try {
+      await _player.pause();
+    } catch (_) {}
+    UploadTasks.publishVideo(
+      path: videoPath,
+      fileName: _getFileName(videoPath),
+      description: _descriptionController.text,
+      visibility: _visibility,
+    );
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   void _cancelUpload() {
@@ -1103,15 +958,10 @@ class _PublishScreenState extends State<PublishScreen> {
         panX: _cropPanX,
         panY: _cropPanY,
       );
-      final error = await StoryService().create(path: outputPath);
       if (!mounted) return;
       setState(() => _isSaving = false);
-      if (error == null) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Story publiée !')));
-        Navigator.of(context).pop(true);
-      } else {
-        _showErrorSnackBar(error);
-      }
+      UploadTasks.publishStory(path: outputPath);
+      Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSaving = false);

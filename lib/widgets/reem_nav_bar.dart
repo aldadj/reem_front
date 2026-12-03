@@ -7,8 +7,8 @@ import 'package:flutter/services.dart';
 import '../theme/reem_theme.dart';
 
 /// Hauteur de la barre flottante et espace sous elle.
-const double kReemNavHeight = 68;
-const double kReemNavBottomGap = 12;
+const double kReemNavHeight = 76;
+const double kReemNavBottomGap = 10;
 
 /// Espace à laisser en bas d'un écran pour que son contenu ne passe pas sous la barre.
 double reemNavInset(BuildContext context) {
@@ -48,8 +48,8 @@ class ReemNavBar extends StatelessWidget {
   final ValueChanged<int> onTap;
   final int messagesBadge;
 
-  static const double _radius = 36;
-  static const double _sidePadding = 8;
+  static const double _radius = 40;
+  static const double _sidePadding = 6;
 
   static const List<_NavSpec> _specs = [
     _NavSpec(0, Icons.home_outlined, Icons.home_rounded, 'Accueil'),
@@ -64,14 +64,14 @@ class ReemNavBar extends StatelessWidget {
     final isDark = context.isDarkMode;
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final barWidth = math.min(screenWidth - 64, 320.0);
+    final barWidth = math.min(screenWidth - 20, 480.0);
     final slotWidth = (barWidth - _sidePadding * 2) / _specs.length;
 
-    final activeColor = isDark ? Colors.white : const Color(0xFF6A2FE0);
-    final idleColor = isDark ? const Color(0xB3FFFFFF) : const Color(0x990F1424);
+    final activeColor = Colors.white;
+    final idleColor = isDark ? const Color(0xCCFFFFFF) : const Color(0xB30F1424);
 
     final showIndicator = currentIndex != 2;
-    final pillWidth = slotWidth - 8;
+    final pillWidth = slotWidth - 6;
     final pillLeft = _sidePadding + currentIndex * slotWidth + (slotWidth - pillWidth) / 2;
 
     final glass = Container(
@@ -100,27 +100,33 @@ class ReemNavBar extends StatelessWidget {
             duration: const Duration(milliseconds: 520),
             curve: Curves.easeOutBack,
             left: pillLeft,
-            top: 8,
+            top: 7,
             width: pillWidth,
-            height: kReemNavHeight - 16,
+            height: kReemNavHeight - 14,
             child: AnimatedOpacity(
               duration: const Duration(milliseconds: 200),
               opacity: showIndicator ? 1 : 0,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(26),
-                  gradient: LinearGradient(
-                    colors: [
-                      ReemColors.primary.withValues(alpha: isDark ? 0.42 : 0.30),
-                      ReemColors.accent.withValues(alpha: isDark ? 0.42 : 0.30),
-                    ],
+                  borderRadius: BorderRadius.circular(30),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [ReemColors.primary, Color(0xFFC46BC9), ReemColors.accent],
                   ),
-                  border: Border.all(color: Colors.white.withValues(alpha: isDark ? 0.30 : 0.60)),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.55)),
                   boxShadow: [
                     BoxShadow(
-                      color: ReemColors.accent.withValues(alpha: 0.30),
-                      blurRadius: 16,
+                      color: ReemColors.primary.withValues(alpha: 0.45),
+                      blurRadius: 18,
                       spreadRadius: -2,
+                      offset: const Offset(0, 5),
+                    ),
+                    BoxShadow(
+                      color: ReemColors.accent.withValues(alpha: 0.30),
+                      blurRadius: 14,
+                      spreadRadius: -4,
+                      offset: const Offset(4, 4),
                     ),
                   ],
                 ),
@@ -313,21 +319,37 @@ class _NavItemState extends State<_NavItem> with SingleTickerProviderStateMixin 
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    transitionBuilder: (child, animation) =>
-                        ScaleTransition(scale: animation, child: child),
-                    child: Icon(
-                      widget.selected ? widget.spec.activeIcon : widget.spec.icon,
-                      key: ValueKey<bool>(widget.selected),
-                      size: 27,
-                      color: color,
-                    ),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        transitionBuilder: (child, animation) =>
+                            ScaleTransition(scale: animation, child: child),
+                        child: Icon(
+                          widget.selected ? widget.spec.activeIcon : widget.spec.icon,
+                          key: ValueKey<bool>(widget.selected),
+                          size: 26,
+                          color: color,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        widget.spec.label,
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 10.5,
+                          letterSpacing: 0.1,
+                          fontWeight: widget.selected ? FontWeight.w800 : FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                   if (widget.badge > 0)
                     Positioned(
-                      right: -10,
-                      top: -6,
+                      right: -8,
+                      top: -5,
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                         constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
@@ -414,14 +436,15 @@ class _PublishButtonState extends State<_PublishButton> with SingleTickerProvide
                 return Transform.scale(
                   scale: grow,
                   child: Container(
-                    width: 52,
-                    height: 40,
+                    width: 58,
+                    height: 46,
                     decoration: BoxDecoration(
                       gradient: ReemColors.gradient,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 1.2),
                       boxShadow: [
                         BoxShadow(
-                          color: ReemColors.accent.withValues(alpha: 0.45),
+                          color: ReemColors.accent.withValues(alpha: 0.5),
                           blurRadius: 14,
                           offset: const Offset(0, 4),
                         ),
@@ -431,7 +454,7 @@ class _PublishButtonState extends State<_PublishButton> with SingleTickerProvide
                   ),
                 );
               },
-              child: const Icon(Icons.add_rounded, color: Colors.white, size: 30),
+              child: const Icon(Icons.add_rounded, color: Colors.white, size: 34),
             ),
           ),
         ),

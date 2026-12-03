@@ -25,6 +25,7 @@ import 'story_viewer_screen.dart';
 import '../services/story_service.dart';
 import '../widgets/story_bar.dart';
 import '../widgets/reem_nav_bar.dart';
+import '../widgets/upload_status_chip.dart';
 
 
 class FeedScreen extends StatefulWidget {
@@ -662,7 +663,9 @@ class _FeedScreenState extends State<FeedScreen> {
 
       appBar: null,
 
-      body: isDesktop
+      body: UploadStatusHost(
+        onPublished: _fetchVideos,
+        child: isDesktop
           ? Row(
               children: [
                 _buildDesktopSidebar(),
@@ -704,6 +707,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 ),
               ],
             ),
+      ),
       ),
     );
   }

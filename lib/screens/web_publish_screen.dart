@@ -10,6 +10,7 @@ import '../services/app_settings.dart';
 import '../services/auth_service.dart';
 import '../services/session_manager.dart';
 import '../services/story_service.dart';
+import '../services/upload_tasks.dart';
 import '../utils/media_url.dart';
 import '../theme/reem_theme.dart';
 import '../widgets/publish_form.dart';
@@ -126,50 +127,18 @@ class _WebPublishScreenState extends State<WebPublishScreen> {
     }
 
     FocusScope.of(context).unfocus();
-    setState(() => _isSending = true);
-
     try {
-      final request = http.MultipartRequest('POST', Uri.parse('${AuthService.baseUrl}/videos'));
-      request.headers['Authorization'] = 'Bearer $token';
-      request.headers['Accept'] = 'application/json';
-
-      if (description.isNotEmpty) {
-        request.fields['title'] = titleFromCaption(description);
-        request.fields['description'] = description;
-      }
-      request.fields['visibility'] = _visibility;
-
-      request.files.add(
-        http.MultipartFile.fromBytes(
-          'video',
-          widget.videoBytes,
-          filename: widget.fileName,
-          contentType: MediaType.parse(_getMimeType(widget.fileName)),
-        ),
-      );
-
-      final streamed = await request.send();
-      final response = await http.Response.fromStream(streamed);
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        if (!mounted) return;
-        setState(() => _isSending = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Vidéo publiée avec succès !')),
-        );
-        Navigator.pop(context, true);
-        return;
-      }
-
-      if (!mounted) return;
-      setState(() => _isSending = false);
-      _showMessage(parsePublishError(response.body));
-    } catch (e) {
-      debugPrint('Erreur publication web : $e');
-      if (!mounted) return;
-      setState(() => _isSending = false);
-      _showMessage('Erreur lors de la publication. Vérifie ta connexion.');
-    }
+      await _player?.pause();
+    } catch (_) {}
+    // Envoi en arrière-plan : retour immédiat à l'accueil (pastille de progression)
+    UploadTasks.publishVideo(
+      bytes: widget.videoBytes,
+      fileName: widget.fileName,
+      description: description,
+      visibility: _visibility,
+    );
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   void _showMessage(String message) {
@@ -194,17 +163,10 @@ class _WebPublishScreenState extends State<WebPublishScreen> {
       _showMessage('Cette vidéo est trop lourde pour une story (50 Mo maximum).');
       return;
     }
-    setState(() => _storyBusy = true);
     await _player?.pause();
-    final error = await StoryService().create(bytes: widget.videoBytes, fileName: widget.fileName);
+    UploadTasks.publishStory(bytes: widget.videoBytes, fileName: widget.fileName);
     if (!mounted) return;
-    setState(() => _storyBusy = false);
-    if (error == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Story publiée !')));
-      Navigator.pop(context, true);
-    } else {
-      _showMessage(error);
-    }
+    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   // ---------------------------------------------------------------------------
