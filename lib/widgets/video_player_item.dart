@@ -180,7 +180,21 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
     }
   }
 
+  // Faux dès que cet écran est recouvert par un autre (caméra, profil, éditeur…) ou masqué par un autre onglet :
+  // la vidéo se met alors en pause et aucun son ne sort.
+  bool _routeActive = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TickerMode.of(context);
+    if (active == _routeActive) return;
+    _routeActive = active;
+    _handleFeedVisibleChanged();
+  }
+
   bool get _shouldPlay =>
+      _routeActive &&
       widget.feedVisible.value &&
       (!widget.isFeedItem || AppSettings.instance.autoplay) &&
       (widget.visibleVideoIndex == null || widget.itemIndex == widget.visibleVideoIndex!.value);

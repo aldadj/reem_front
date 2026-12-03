@@ -424,6 +424,30 @@ class VideoEditService {
     }
   }
 
+  /// Images réparties sur toute la durée de la vidéo, pour la ligne de montage large.
+  Future<List<String>> filmstrip(String path, double durationMs, int count) async {
+    if (isImagePath(path) || durationMs <= 0 || count <= 0) return const [];
+    try {
+      final directory = await getTemporaryDirectory();
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      final sep = Platform.pathSeparator;
+      final pattern = '${directory.path}${sep}reem_strip_${stamp}_%02d.jpg';
+      final fps = (count / (durationMs / 1000)).toStringAsFixed(4);
+      final session = await FFmpegKit.executeWithArguments([
+        '-y', '-i', path, '-vf', 'fps=$fps,scale=-2:120', '-frames:v', '$count', '-q:v', '6', pattern,
+      ]);
+      await session.getReturnCode();
+      final files = <String>[];
+      for (var i = 1; i <= count; i++) {
+        final f = '${directory.path}${sep}reem_strip_${stamp}_${i.toString().padLeft(2, '0')}.jpg';
+        if (File(f).existsSync() && File(f).lengthSync() > 0) files.add(f);
+      }
+      return files;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   /// Assemble les morceaux dans l'ordre : chacun est coupé, recadré et filtré,
   /// puis tout est collé bout à bout. La musique (facultative) remplace le son.
   Future<String> renderTimeline({
@@ -435,8 +459,13 @@ class VideoEditService {
     double zoom = 1.0,
     double panX = 0.0,
     double panY = 0.0,
+    double originalVolume = 1.0,
+    double musicVolume = 1.0,
   }) async {
     if (clips.isEmpty) throw ArgumentError('Ajoute au moins une vidéo ou une photo.');
+    final ov = originalVolume.clamp(0.0, 1.0).toDouble();
+    final mv = musicVolume.clamp(0.0, 1.0).toDouble();
+    muteOriginal = muteOriginal || ov <= 0;
     for (final clip in clips) {
       if (!File(clip.path).existsSync()) throw FileSystemException('Fichier introuvable.', clip.path);
       if (clip.durationMs <= 0) throw ArgumentError('Une durée sélectionnée est invalide.');
@@ -473,7 +502,9 @@ class VideoEditService {
     videoFilters.addAll(['fps=30', 'format=yuv420p']);
     final vf = videoFilters.join(',');
 
-    const audioFormat = 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo';
+    // Sans musique, le volume du son d'origine s'applique directement ; avec musique, il est réglé au mixage
+    final audioFormat = 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo'
+        '${musicPath == null && ov < 1.0 ? ',volume=${ov.toStringAsFixed(3)}' : ''}';
     const silence = 'anullsrc=r=44100:cl=stereo';
 
     String? result;
@@ -541,11 +572,19 @@ class VideoEditService {
       }
 
       final withMusic = '${directory.path}${separator}reem_final_$stamp.mp4';
+      final mvText = mv.toStringAsFixed(3);
+      final mixGraph = muteOriginal
+          // Seule la musique est audible
+          ? '[1:a]aresample=44100,volume=$mvText[a]'
+          // Son d'origine + musique, chacun à son volume
+          : '[0:a]volume=${ov.toStringAsFixed(3)}[a0];[1:a]aresample=44100,volume=$mvText[a1];'
+              '[a0][a1]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[a]';
       await _run([
         '-y', '-i', merged,
         '-stream_loop', '-1', '-i', musicPath,
-        '-map', '0:v:0', '-map', '1:a:0',
-        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k',
+        '-filter_complex', mixGraph,
+        '-map', '0:v:0', '-map', '[a]',
+        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k',
         '-shortest', '-movflags', '+faststart', withMusic,
       ], withMusic);
       try {

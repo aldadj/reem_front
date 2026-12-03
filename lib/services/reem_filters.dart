@@ -32,9 +32,10 @@ class ReemFilter {
   bool get isNone =>
       sat == 1 && contrast == 1 && brightness == 0 && r == 1 && g == 1 && b == 1 && fade == 0 && !sepia && !vignette && grain == 0;
 
-  /// Matrice 4x5 pour `ColorFilter.matrix` (aperçu en direct).
-  ColorFilter get colorFilter {
-    if (isNone) return const ColorFilter.mode(Colors.transparent, BlendMode.dst);
+  /// Matrice 4x5 (20 valeurs, décalages sur 0..255) ; null si aucun filtre.
+  /// Sert à l'aperçu natif (`ColorFilter.matrix`) et à l'aperçu web (filtre SVG sur la vidéo).
+  List<double>? get matrix {
+    if (isNone) return null;
 
     const lr = 0.2126, lg = 0.7152, lb = 0.0722;
     final s = sat;
@@ -56,12 +57,19 @@ class ReemFilter {
     final bb = scaled(row1, g);
     final c = scaled(row2, b);
 
-    return ColorFilter.matrix([
+    return [
       a[0], a[1], a[2], 0, offset,
       bb[0], bb[1], bb[2], 0, offset,
       c[0], c[1], c[2], 0, offset,
       0, 0, 0, 1, 0,
-    ]);
+    ];
+  }
+
+  /// Matrice pour `ColorFilter.matrix` (aperçu en direct).
+  ColorFilter get colorFilter {
+    final m = matrix;
+    if (m == null) return const ColorFilter.mode(Colors.transparent, BlendMode.dst);
+    return ColorFilter.matrix(m);
   }
 
   /// Chaîne de filtres ffmpeg (null = aucun).

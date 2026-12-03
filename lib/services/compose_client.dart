@@ -29,6 +29,8 @@ class ComposeClient {
     required double panX,
     required double panY,
     WebMedia? music,
+    double originalVolume = 1.0,
+    double musicVolume = 1.0,
   }) async {
     final token = SessionManager().authToken;
     if (token == null || token.isEmpty) {
@@ -40,6 +42,8 @@ class ComposeClient {
         for (final c in clips) {'start_ms': c.startMs.round(), 'end_ms': c.endMs.round()},
       ],
       'mute': mute,
+      'original_volume': originalVolume,
+      'music_volume': musicVolume,
       'crop_fill': cropFill,
       'zoom': zoom,
       'pan_x': panX,

@@ -12,6 +12,8 @@ import 'package:path_provider/path_provider.dart';
 
 import '../services/blob_url_stub.dart' if (dart.library.js_interop) '../services/blob_url_web.dart';
 import '../services/compose_client.dart';
+import '../services/frame_strip_stub.dart' if (dart.library.js_interop) '../services/frame_strip_web.dart';
+import '../services/web_video_look_stub.dart' if (dart.library.js_interop) '../services/web_video_look_web.dart';
 import '../services/reem_filters.dart';
 import '../services/session_manager.dart';
 import '../services/story_service.dart';
@@ -19,6 +21,8 @@ import '../services/video_edit_service.dart';
 import '../services/web_media.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
+import '../widgets/clip_timeline.dart';
+import '../widgets/music_library_sheet.dart';
 import 'publish_screen.dart';
 import 'web_publish_screen.dart';
 
@@ -35,7 +39,8 @@ class _Clip {
     this.aspect,
     this.bytes,
     this.url,
-  });
+    List<ImageProvider>? frames,
+  }) : frames = frames ?? const [];
 
   final int id;
   final String path;
@@ -47,6 +52,7 @@ class _Clip {
   double? aspect;
   final Uint8List? bytes; // navigateur : contenu du fichier
   final String? url; // navigateur : adresse blob: pour la lecture
+  List<ImageProvider> frames; // images de la bande de la ligne de montage
 
   double get lengthMs => endMs - startMs;
 }
@@ -92,9 +98,17 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
   double _panX = 0.0;
   double _panY = 0.0;
   double _gestureZoom = 1.0;
-  bool _muted = false;
-  String? _musicPath;
+  double _origVol = 1.0; // volume du son d'origine (0 = coupé)
+  double _musicVol = 1.0;
+  String? _musicPath; // application : fichier audio · navigateur : nom du fichier
   WebMedia? _musicWeb; // navigateur : fichier audio en mémoire
+  String _musicTitle = '';
+  Player? _musicPlayer; // écoute de la musique choisie pendant l'aperçu
+  String? _appliedLookKey;
+  final ValueNotifier<double> _playhead = ValueNotifier<double>(0);
+
+  bool get _muted => _origVol <= 0;
+  bool get _hasMusic => _musicPath != null;
   final List<String> _blobUrls = [];
 
   ReemFilter get _filter => ReemFilters.all[_filterIndex];
@@ -108,6 +122,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     _controller = VideoController(_player);
     _subs.add(_player.stream.playing.listen((v) {
       if (mounted) setState(() => _playing = v);
+      _syncMusic(v);
     }));
     _subs.add(_player.stream.position.listen(_onPosition));
     _subs.add(_player.stream.width.listen((_) => _syncAspectFromPlayer()));
@@ -122,10 +137,33 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
       s.cancel();
     }
     _player.dispose();
+    _musicPlayer?.dispose();
+    _playhead.dispose();
+    if (kIsWeb) applyVideoLook(null); // retire le filtre des autres vidéos de la page
     for (final url in _blobUrls) {
       revokeBlobUrl(url);
     }
     super.dispose();
+  }
+
+  // Dès que cet écran est recouvert par un autre (publication…), plus aucun son ne doit sortir
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!TickerMode.of(context)) {
+      _player.pause();
+      _musicPlayer?.pause();
+    }
+  }
+
+  void _syncMusic(bool videoPlaying) {
+    final music = _musicPlayer;
+    if (music == null) return;
+    if (videoPlaying) {
+      music.play();
+    } else {
+      music.pause();
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -248,7 +286,57 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
       _clips.addAll(made);
       _loading = false;
     });
+    _generateAllFrames();
     await _selectClip(0);
+  }
+
+  // Images de la bande « large » : prises en arrière-plan, la ligne de montage est utilisable tout de suite
+  bool _framesRunning = false;
+  Future<void> _generateAllFrames() async {
+    if (_framesRunning) return;
+    _framesRunning = true;
+    try {
+      for (final clip in List<_Clip>.of(_clips)) {
+        if (!mounted) return;
+        await _generateFrames(clip);
+      }
+    } finally {
+      _framesRunning = false;
+    }
+  }
+
+  Future<void> _generateFrames(_Clip clip) async {
+    if (clip.frames.isNotEmpty) return;
+    var frames = <ImageProvider>[];
+    try {
+      if (clip.isImage) {
+        final count = (clip.sourceMs / 1000).round().clamp(2, 12).toInt();
+        final ImageProvider image = clip.bytes != null
+            ? MemoryImage(clip.bytes!)
+            : ResizeImage(FileImage(File(clip.path)), width: 200);
+        frames = List<ImageProvider>.filled(count, image);
+      } else {
+        final count = (clip.sourceMs / 1000 * 1.3).ceil().clamp(4, 22).toInt();
+        if (kIsWeb) {
+          if (clip.url == null) return;
+          final shots = await captureVideoFrames(clip.url!, count, clip.sourceMs);
+          frames = [for (final b in shots) MemoryImage(b)];
+        } else {
+          final files = await _service.filmstrip(clip.path, clip.sourceMs, count);
+          frames = [for (final f in files) FileImage(File(f))];
+        }
+      }
+    } catch (_) {
+      return;
+    }
+    if (!mounted || frames.isEmpty) return;
+    // Le clip a pu être supprimé entre-temps : on met à jour tous les morceaux de ce même fichier
+    setState(() {
+      for (final c in _clips) {
+        if (c.path == clip.path && c.url == clip.url && c.frames.isEmpty) c.frames = frames;
+      }
+      clip.frames = frames;
+    });
   }
 
   Future<void> _addMedia() async {
@@ -278,6 +366,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     }
     if (!mounted) return;
     setState(() => _adding = false);
+    _generateAllFrames();
     if (added == 0) {
       _toast('Format non pris en charge.');
     } else {
@@ -291,12 +380,13 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     final clip = _clips[index];
     if (clip.isImage) {
       await _player.pause();
+      _musicPlayer?.play();
       return;
     }
     final source = (kIsWeb && clip.url != null) ? clip.url! : Uri.file(clip.path).toString();
     await _player.open(Media(source), play: false);
     await _player.setPlaylistMode(PlaylistMode.single);
-    await _player.setVolume(_muted ? 0 : 100);
+    await _player.setVolume(_origVol * 100);
     await _player.seek(Duration(milliseconds: clip.startMs.round()));
     await _player.play();
   }
@@ -312,20 +402,103 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     await _selectClip(newIndex >= 0 ? newIndex : (index - 1).clamp(0, _clips.length - 1));
   }
 
-  void _onReorder(int oldIndex, int newIndex) {
-    final selectedId = _clip?.id;
+  // Déplace le clip sélectionné vers la gauche (-1) ou la droite (+1)
+  void _moveSelected(int direction) {
+    final target = _sel + direction;
+    if (target < 0 || target >= _clips.length) return;
     setState(() {
-      if (newIndex > oldIndex) newIndex -= 1;
-      final moved = _clips.removeAt(oldIndex);
-      _clips.insert(newIndex, moved);
-      final i = _clips.indexWhere((c) => c.id == selectedId);
-      if (i >= 0) _sel = i;
+      final moved = _clips.removeAt(_sel);
+      _clips.insert(target, moved);
+      _sel = target;
     });
+  }
+
+  // Coupe le clip sélectionné en deux, à l'endroit de la tête de lecture
+  void _splitAtPlayhead() {
+    final clip = _clip;
+    if (clip == null) return;
+    final position = clip.isImage
+        ? clip.startMs + clip.lengthMs / 2
+        : _player.state.position.inMilliseconds.toDouble();
+    if (position - clip.startMs < _minClipMs || clip.endMs - position < _minClipMs) {
+      _toast('Touche la bande pour placer la tête de lecture à l\'intérieur du clip, puis réessaie.');
+      return;
+    }
+    final second = _Clip(
+      id: _nextId++,
+      path: clip.path,
+      isImage: clip.isImage,
+      sourceMs: clip.sourceMs,
+      startMs: position,
+      endMs: clip.endMs,
+      thumb: clip.thumb,
+      aspect: clip.aspect,
+      bytes: clip.bytes,
+      url: clip.url,
+      frames: clip.frames,
+    );
+    setState(() {
+      clip.endMs = position;
+      _clips.insert(_sel + 1, second);
+    });
+    _toast('Clip coupé en deux. Sélectionne une partie pour la supprimer ou la déplacer.');
+  }
+
+  void _duplicateSelected() {
+    final clip = _clip;
+    if (clip == null) return;
+    final copy = _Clip(
+      id: _nextId++,
+      path: clip.path,
+      isImage: clip.isImage,
+      sourceMs: clip.sourceMs,
+      startMs: clip.startMs,
+      endMs: clip.endMs,
+      thumb: clip.thumb,
+      aspect: clip.aspect,
+      bytes: clip.bytes,
+      url: clip.url,
+      frames: clip.frames,
+    );
+    setState(() => _clips.insert(_sel + 1, copy));
+  }
+
+  // Poignées de la ligne de montage : on ignore le début ou la fin du clip
+  void _onTrimDrag(int index, double start, double end) {
+    if (index < 0 || index >= _clips.length) return;
+    final clip = _clips[index];
+    final startChanged = (start - clip.startMs).abs() > 0.5;
+    setState(() {
+      clip.startMs = start;
+      clip.endMs = end;
+    });
+    if (!clip.isImage && index == _sel) {
+      _player.pause();
+      final double shown = startChanged ? start : (end - 150).clamp(start, end).toDouble();
+      _player.seek(Duration(milliseconds: shown.round()));
+      _playhead.value = shown;
+    }
+  }
+
+  void _onTrimEnd(int index) {
+    if (index != _sel || index >= _clips.length) return;
+    final clip = _clips[index];
+    if (clip.isImage) return;
+    _player.seek(Duration(milliseconds: clip.startMs.round()));
+    _player.play();
+  }
+
+  void _seekTo(double ms) {
+    final clip = _clip;
+    if (clip == null || clip.isImage) return;
+    _playhead.value = ms;
+    _player.seek(Duration(milliseconds: ms.round()));
   }
 
   void _onPosition(Duration position) {
     final clip = _clip;
     if (!mounted || clip == null || clip.isImage || _restartingLoop) return;
+    _playhead.value = position.inMilliseconds.toDouble();
     if (_player.state.playing && position.inMilliseconds >= clip.endMs) {
       _restartingLoop = true;
       _player
@@ -362,36 +535,71 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
   // MUSIQUE
   // ---------------------------------------------------------------------------
 
-  Future<void> _pickMusic() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.audio, withData: true);
-    if (!mounted || result == null) return;
-    final file = result.files.single;
+  // Bibliothèque de sons REEM (populaires + recherche) ou fichier de l'appareil
+  Future<void> _openMusicLibrary() async {
+    await _player.pause();
+    await _musicPlayer?.pause();
+    if (!mounted) return;
+    final sound = await showMusicLibrary(context);
+    if (sound == null || !mounted) return;
+    await _setMusic(sound);
+  }
+
+  Future<void> _setMusic(PickedSound sound) async {
+    String source;
     if (kIsWeb) {
-      final bytes = file.bytes;
-      if (bytes == null || bytes.isEmpty) {
-        _toast('Impossible de lire ce fichier audio.');
+      final url = createBlobUrl(sound.bytes, 'audio/mpeg');
+      if (url.isEmpty) {
+        _toast('Impossible de lire ce son.');
         return;
       }
-      setState(() {
-        _musicWeb = WebMedia(bytes, file.name);
-        _musicPath = file.name;
-      });
-      return;
+      _blobUrls.add(url);
+      _musicWeb = WebMedia(sound.bytes, sound.fileName);
+      _musicPath = sound.fileName;
+      source = url;
+    } else {
+      final dir = await getTemporaryDirectory();
+      final dot = sound.fileName.lastIndexOf('.');
+      final ext = dot < 0 ? 'mp3' : sound.fileName.substring(dot + 1);
+      final path = '${dir.path}${Platform.pathSeparator}reem_music_${DateTime.now().microsecondsSinceEpoch}.$ext';
+      await File(path).writeAsBytes(sound.bytes, flush: true);
+      _musicPath = path;
+      source = Uri.file(path).toString();
     }
-    var path = file.path;
-    if (path == null || !File(path).existsSync()) {
-      final bytes = file.bytes;
-      if (bytes != null && bytes.isNotEmpty) {
-        final dir = await getTemporaryDirectory();
-        path = '${dir.path}${Platform.pathSeparator}reem_music_${DateTime.now().microsecondsSinceEpoch}.${file.extension ?? 'audio'}';
-        await File(path).writeAsBytes(bytes, flush: true);
-      }
+    _musicTitle = sound.title;
+
+    final music = _musicPlayer ??= Player();
+    try {
+      await music.open(Media(source), play: false);
+      await music.setPlaylistMode(PlaylistMode.loop);
+      await music.setVolume(_musicVol * 100);
+    } catch (_) {
+      _toast('Impossible de lire ce son.');
     }
-    if (path == null || !File(path).existsSync()) {
-      _toast('Impossible de lire ce fichier audio.');
-      return;
-    }
-    setState(() => _musicPath = path);
+
+    // Le son d'origine est coupé : seule la musique choisie est entendue (réglable avec « Volume »)
+    setState(() => _origVol = 0);
+    await _player.setVolume(0);
+    _toast('Son ajouté. Le son d\'origine est coupé : règle les deux avec « Volume ».');
+    await _selectClip(_sel);
+  }
+
+  void _clearMusic() {
+    _musicPlayer?.pause();
+    _musicPlayer?.dispose();
+    _musicPlayer = null;
+    setState(() {
+      _musicPath = null;
+      _musicWeb = null;
+      _musicTitle = '';
+      if (_origVol <= 0) _origVol = 1.0;
+    });
+    _player.setVolume(_origVol * 100);
+  }
+
+  void _toggleOriginal() {
+    setState(() => _origVol = _origVol <= 0 ? 1.0 : 0.0);
+    _player.setVolume(_origVol * 100);
   }
 
   String _baseName(String path) => path.split('\\').last.split('/').last;
@@ -404,6 +612,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     setState(() => _saving = true);
     try {
       await _player.pause();
+      await _musicPlayer?.pause();
       return await _service.renderTimeline(
         clips: [
           for (final c in _clips)
@@ -416,6 +625,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
         zoom: _zoom,
         panX: _panX,
         panY: _panY,
+        originalVolume: _origVol,
+        musicVolume: _musicVol,
       );
     } catch (e) {
       _toast('Impossible de préparer la vidéo : $e');
@@ -431,6 +642,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     _toast('Montage en cours sur le serveur… ça peut prendre un peu de temps.');
     try {
       await _player.pause();
+      await _musicPlayer?.pause();
       return await ComposeClient().compose(
         clips: [
           for (final c in _clips)
@@ -443,6 +655,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
         panX: _panX,
         panY: _panY,
         music: _musicWeb,
+        originalVolume: _origVol,
+        musicVolume: _musicVol,
       );
     } catch (e) {
       _toast(e.toString().replaceFirst('Exception: ', ''));
@@ -557,7 +771,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
   }
 
   Widget _topBar() {
-    final musicLabel = _musicPath == null ? 'Ajouter un son' : _baseName(_musicPath!);
+    final musicLabel = !_hasMusic ? 'Ajouter un son' : (_musicTitle.isEmpty ? _baseName(_musicPath!) : _musicTitle);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
       child: Row(
@@ -566,9 +780,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
           Expanded(
             child: Center(
               child: GestureDetector(
-                onTap: _pickMusic,
+                onTap: _openMusicLibrary,
                 child: Container(
-                  constraints: const BoxConstraints(maxWidth: 220),
+                  constraints: const BoxConstraints(maxWidth: 240),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   decoration: BoxDecoration(
                     color: Colors.black54,
@@ -588,13 +802,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
                           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14.5),
                         ),
                       ),
-                      if (_musicPath != null) ...[
+                      if (_hasMusic) ...[
                         const SizedBox(width: 6),
                         GestureDetector(
-                          onTap: () => setState(() {
-                            _musicPath = null;
-                            _musicWeb = null;
-                          }),
+                          onTap: _clearMusic,
                           child: const Icon(Icons.close_rounded, color: Colors.white70, size: 17),
                         ),
                       ],
@@ -606,10 +817,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
           ),
           _roundButton(
             _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-            () {
-              setState(() => _muted = !_muted);
-              _player.setVolume(_muted ? 0 : 100);
-            },
+            _toggleOriginal,
             active: _muted,
           ),
         ],
@@ -676,7 +884,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
                   _sideTool(Icons.content_cut_rounded, 'Couper', _showTrimSheet),
                   _sideTool(Icons.crop_rotate_rounded, 'Recadrer', _showCropSheet, active: _cropFill),
                   _sideTool(Icons.auto_awesome_rounded, 'Filtres', _showFiltersSheet, active: _filterIndex != 0),
-                  _sideTool(Icons.library_music_rounded, 'Musique', _pickMusic, active: _musicPath != null),
+                  _sideTool(Icons.library_music_rounded, 'Sons', _openMusicLibrary, active: _hasMusic),
+                  _sideTool(Icons.volume_up_rounded, 'Volume', _showMixerSheet, active: _hasMusic || _muted),
                 ],
               ),
             ),
@@ -702,10 +911,26 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     );
   }
 
+  // Applique (ou retire) le filtre sur la vidéo de l'aperçu web, après que la vidéo est affichée
+  void _scheduleLook() {
+    final key = '${_clip?.id}:$_filterIndex';
+    if (_appliedLookKey == key) return;
+    _appliedLookKey = key;
+    final matrix = _filter.matrix;
+    void apply() {
+      if (mounted) applyVideoLook(matrix);
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => apply());
+    Future.delayed(const Duration(milliseconds: 500), apply);
+    Future.delayed(const Duration(milliseconds: 1500), apply);
+  }
+
   /// Contenu du cadre 9:16 : exactement ce qui sera publié (filtre, recadrage).
   Widget _frameContent(double w, double h) {
     final clip = _clip;
     if (clip == null) return const SizedBox.shrink();
+    if (kIsWeb) _scheduleLook();
 
     final Widget media = clip.isImage
         ? (clip.bytes != null
@@ -759,7 +984,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          ColorFiltered(colorFilter: _filter.colorFilter, child: layout),
+          // Web : la vidéo est un élément HTML, le filtre lui est appliqué en SVG (applyVideoLook)
+          if (kIsWeb && !clip.isImage) layout else ColorFiltered(colorFilter: _filter.colorFilter, child: layout),
           if (!clip.isImage && !_playing)
             IgnorePointer(
               child: Center(
@@ -775,63 +1001,103 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     );
   }
 
-  // ---- Ligne de clips ----
+  // ---- Ligne de montage large ----
+
+  String _clock(double ms) {
+    final total = (ms / 1000).clamp(0, 359999).floor();
+    final m = (total ~/ 60).toString().padLeft(2, '0');
+    final sec = (total % 60).toString().padLeft(2, '0');
+    return '$m:$sec';
+  }
 
   Widget _timeline() {
+    final views = [
+      for (final c in _clips)
+        TimelineClip(
+          id: c.id,
+          isImage: c.isImage,
+          sourceMs: c.sourceMs,
+          startMs: c.startMs,
+          endMs: c.endMs,
+          frames: c.frames,
+        ),
+    ];
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      color: const Color(0xFF0C0719),
+      padding: const EdgeInsets.only(top: 4),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 2, bottom: 6),
-            child: Text(
-              '${_clips.length} clip${_clips.length > 1 ? 's' : ''} · maintiens pour déplacer',
-              style: const TextStyle(color: ReemColors.textMuted, fontSize: 11.5),
+          // Lecture + temps
+          ValueListenableBuilder<double>(
+            valueListenable: _playhead,
+            builder: (context, head, _) {
+              final clip = _clip;
+              var elapsed = 0.0;
+              for (var i = 0; i < _sel && i < _clips.length; i++) {
+                elapsed += _clips[i].lengthMs;
+              }
+              if (clip != null) elapsed += (head - clip.startMs).clamp(0.0, clip.lengthMs).toDouble();
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+                child: Row(
+                  children: [
+                    GestureDetector(
+                      onTap: () {
+                        final c = _clip;
+                        if (c == null || c.isImage) return;
+                        _playing ? _player.pause() : _player.play();
+                      },
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: const BoxDecoration(gradient: ReemColors.gradient, shape: BoxShape.circle),
+                        child: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 22),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '${_clock(elapsed)} / ${_clock(_totalMs)}',
+                      style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${_clips.length} clip${_clips.length > 1 ? 's' : ''}',
+                      style: const TextStyle(color: ReemColors.textMuted, fontSize: 12),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          ValueListenableBuilder<double>(
+            valueListenable: _playhead,
+            builder: (context, head, _) => ClipTimeline(
+              clips: views,
+              selected: _sel,
+              playheadMs: head,
+              adding: _adding,
+              minClipMs: _minClipMs,
+              onSelect: _selectClip,
+              onTrim: _onTrimDrag,
+              onTrimEnd: _onTrimEnd,
+              onSeek: _seekTo,
+              onAdd: _addMedia,
             ),
           ),
+          // Outils du clip sélectionné
           SizedBox(
-            height: 84,
-            child: Row(
+            height: 56,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               children: [
-                Expanded(
-                  child: ReorderableListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    buildDefaultDragHandles: false,
-                    itemCount: _clips.length,
-                    onReorder: _onReorder,
-                    proxyDecorator: (child, index, animation) => Material(color: Colors.transparent, child: child),
-                    itemBuilder: (context, index) {
-                      return ReorderableDelayedDragStartListener(
-                        key: ValueKey(_clips[index].id),
-                        index: index,
-                        child: _clipTile(index),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(width: 6),
-                GestureDetector(
-                  onTap: _adding ? null : _addMedia,
-                  child: Container(
-                    width: 56,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      gradient: ReemColors.gradient,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: _adding
-                        ? const Center(
-                            child: SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
-                            ),
-                          )
-                        : const Icon(Icons.add_rounded, color: Colors.white, size: 30),
-                  ),
-                ),
+                _clipTool(Icons.vertical_split_rounded, 'Scinder', _splitAtPlayhead),
+                _clipTool(Icons.delete_outline_rounded, 'Supprimer', () => _removeClip(_sel)),
+                _clipTool(Icons.copy_rounded, 'Dupliquer', _duplicateSelected),
+                _clipTool(Icons.arrow_back_rounded, 'Avant', _sel > 0 ? () => _moveSelected(-1) : null),
+                _clipTool(Icons.arrow_forward_rounded, 'Après', _sel < _clips.length - 1 ? () => _moveSelected(1) : null),
               ],
             ),
           ),
@@ -840,72 +1106,21 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     );
   }
 
-  Widget _clipTile(int index) {
-    final clip = _clips[index];
-    final selected = index == _sel;
+  Widget _clipTool(IconData icon, String label, VoidCallback? onTap) {
+    final enabled = onTap != null;
     return GestureDetector(
-      onTap: () => _selectClip(index),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
       child: Container(
-        width: 62,
-        height: 80,
-        margin: const EdgeInsets.only(right: 8),
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          gradient: selected ? ReemColors.gradient : null,
-          color: selected ? null : Colors.transparent,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (clip.thumb != null)
-                Image.file(File(clip.thumb!), fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: ReemColors.surfaceHigh))
-              else if (clip.isImage && clip.bytes != null)
-                Image.memory(clip.bytes!, fit: BoxFit.cover, cacheWidth: 200, errorBuilder: (_, __, ___) => Container(color: ReemColors.surfaceHigh))
-              else
-                Container(
-                  color: ReemColors.surfaceHigh,
-                  child: const Icon(Icons.videocam_rounded, color: Colors.white38, size: 26),
-                ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
-                  color: Colors.black54,
-                  child: Row(
-                    children: [
-                      Icon(clip.isImage ? Icons.image_rounded : Icons.videocam_rounded, color: Colors.white70, size: 10),
-                      const SizedBox(width: 2),
-                      Expanded(
-                        child: Text(
-                          _fmt(clip.lengthMs),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 2,
-                right: 2,
-                child: GestureDetector(
-                  onTap: () => _removeClip(index),
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                    child: const Icon(Icons.close_rounded, color: Colors.white, size: 12),
-                  ),
-                ),
-              ),
-            ],
-          ),
+        width: 72,
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: enabled ? Colors.white : Colors.white24, size: 22),
+            const SizedBox(height: 3),
+            Text(label, style: TextStyle(color: enabled ? Colors.white70 : Colors.white24, fontSize: 11, fontWeight: FontWeight.w600)),
+          ],
         ),
       ),
     );
@@ -1026,6 +1241,54 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  // Volumes : son d'origine / musique
+  Future<void> _showMixerSheet() {
+    return _showSheet(
+      title: 'Volume',
+      builder: (setSheet) {
+        Widget line(IconData icon, String label, double value, bool enabled, void Function(double) onChanged) {
+          return Row(
+            children: [
+              Icon(icon, color: enabled ? Colors.white70 : Colors.white24),
+              const SizedBox(width: 8),
+              SizedBox(width: 92, child: Text(label, style: TextStyle(color: enabled ? Colors.white : Colors.white38, fontWeight: FontWeight.w600))),
+              Expanded(
+                child: Slider(
+                  min: 0,
+                  max: 1,
+                  value: value,
+                  activeColor: ReemColors.primary,
+                  onChanged: enabled ? onChanged : null,
+                ),
+              ),
+              SizedBox(width: 38, child: Text('${(value * 100).round()}%', style: const TextStyle(color: Colors.white70, fontSize: 12))),
+            ],
+          );
+        }
+
+        return Column(
+          children: [
+            line(Icons.videocam_rounded, 'Son d\'origine', _origVol, true, (v) {
+              setState(() => _origVol = v);
+              _player.setVolume(v * 100);
+              setSheet(() {});
+            }),
+            line(Icons.music_note_rounded, 'Musique', _musicVol, _hasMusic, (v) {
+              setState(() => _musicVol = v);
+              _musicPlayer?.setVolume(v * 100);
+              setSheet(() {});
+            }),
+            if (!_hasMusic)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text('Ajoute un son avec « Sons » pour régler la musique.', style: TextStyle(color: ReemColors.textMuted, fontSize: 12)),
+              ),
+          ],
+        );
+      },
     );
   }
 
