@@ -23,7 +23,7 @@ class StoryBar extends StatelessWidget {
     final myIndex = groups.indexWhere((group) => group.isMe);
     final others = <int>[
       for (var i = 0; i < groups.length; i++)
-        if (!groups[i].isMe) i,
+        if (!groups[i].isMe && groups[i].hasUnseen) i,
     ];
 
     return SizedBox(

@@ -93,7 +93,7 @@ class InboxService {
   Future<List<dynamic>?> reactToMessage(int id, String emoji) async {
     try {
       final r = await http.post(
-        Uri.parse('$_base/messages/$id/react'),
+        Uri.parse('$_base/messages/$id/reactions'),
         headers: _headers(json: true),
         body: jsonEncode({'emoji': emoji}),
       );

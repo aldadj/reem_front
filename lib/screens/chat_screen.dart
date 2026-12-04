@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../widgets/story_ring.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
@@ -41,6 +42,74 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _refreshTimer;
   Map<String, dynamic>? _replyTo;
 
+  // Aller au message d'origine quand on touche une réponse
+  final Map<int, GlobalKey> _msgKeys = {};
+  int? _highlightId;
+  Timer? _highlightTimer;
+  final ValueNotifier<bool> _showDown = ValueNotifier<bool>(false);
+
+  GlobalKey _keyFor(int id) => _msgKeys.putIfAbsent(id, () => GlobalKey());
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final far = _scroll.offset > 500; // la liste est inversée : 0 = dernier message
+    if (far != _showDown.value) _showDown.value = far;
+  }
+
+  void _scrollToBottom() {
+    if (!_scroll.hasClients) return;
+    _scroll.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+  }
+
+  Future<void> _jumpToMessage(dynamic rawId) async {
+    final id = rawId is int ? rawId : int.tryParse('$rawId');
+    if (id == null || !_scroll.hasClients) return;
+    HapticFeedback.selectionClick();
+
+    BuildContext? target = _msgKeys[id]?.currentContext;
+
+    // Pas encore affiché (message très haut dans la discussion) : on remonte par étapes
+    if (target == null) {
+      final start = _scroll.offset;
+      var guard = 0;
+      while (target == null && guard < 80 && _scroll.position.pixels < _scroll.position.maxScrollExtent) {
+        _scroll.jumpTo((_scroll.position.pixels + 700).clamp(0.0, _scroll.position.maxScrollExtent).toDouble());
+        await WidgetsBinding.instance.endOfFrame;
+        target = _msgKeys[id]?.currentContext;
+        guard++;
+      }
+      // Pas trouvé en remontant : on cherche vers le bas
+      if (target == null) {
+        _scroll.jumpTo(start);
+        guard = 0;
+        while (target == null && guard < 80 && _scroll.position.pixels > 0) {
+          _scroll.jumpTo((_scroll.position.pixels - 700).clamp(0.0, _scroll.position.maxScrollExtent).toDouble());
+          await WidgetsBinding.instance.endOfFrame;
+          target = _msgKeys[id]?.currentContext;
+          guard++;
+        }
+      }
+    }
+
+    if (!mounted) return;
+    if (target == null) {
+      _toast('Message introuvable.');
+      return;
+    }
+    await Scrollable.ensureVisible(
+      target,
+      alignment: 0.45,
+      duration: const Duration(milliseconds: 380),
+      curve: Curves.easeOutCubic,
+    );
+    if (!mounted) return;
+    setState(() => _highlightId = id);
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _highlightId = null);
+    });
+  }
+
   bool _isLoading = true;
   bool _isSending = false;
   int? _conversationId;
@@ -58,6 +127,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _conversationId = widget.conversationId;
+    _scroll.addListener(_onScroll);
     _otherUserName = widget.otherUserName;
     _messageController.addListener(() => setState(() {}));
     _initializeConversation();
@@ -71,6 +141,8 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     _refreshTimer?.cancel();
     _messageController.dispose();
+    _highlightTimer?.cancel();
+    _showDown.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -358,7 +430,8 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Widget _reactionsRow(Map<String, dynamic> message, bool fromMe) {
+  // Petit badge de réaction, en bas à droite du message. Un toucher sur ma réaction la retire.
+  Widget _reactionBadge(Map<String, dynamic> message) {
     final reactions = (message['reactions'] as List?) ?? const [];
     if (reactions.isEmpty) return const SizedBox.shrink();
 
@@ -367,27 +440,39 @@ class _ChatScreenState extends State<ChatScreen> {
       final emoji = '${r['emoji']}';
       counts[emoji] = (counts[emoji] ?? 0) + 1;
     }
-    final mine = reactions.where((r) => r['user_id'] == _myId).map((r) => '${r['emoji']}').toSet();
+    String? mine;
+    for (final r in reactions) {
+      if (r['user_id'] == _myId) mine = '${r['emoji']}';
+    }
+    final total = reactions.length;
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Wrap(
-        spacing: 4,
-        children: [
-          for (final entry in counts.entries)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.28),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: mine.contains(entry.key) ? ReemColors.primary : context.reem.border),
-              ),
-              child: Text(
-                entry.value > 1 ? '${entry.key} ${entry.value}' : entry.key,
-                style: TextStyle(color: context.reem.text, fontSize: 12.5),
-              ),
-            ),
-        ],
+    return GestureDetector(
+      onTap: () {
+        if (mine != null) {
+          HapticFeedback.selectionClick();
+          _react(message, mine);
+        } else {
+          _showMessageActions(message);
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: context.reem.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: mine != null ? ReemColors.primary : context.reem.border, width: 1.2),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 4, offset: const Offset(0, 1))],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(counts.keys.take(3).join(), style: const TextStyle(fontSize: 12)),
+            if (total > 1) ...[
+              const SizedBox(width: 3),
+              Text('$total', style: TextStyle(color: context.reem.text, fontSize: 11, fontWeight: FontWeight.w700)),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -397,7 +482,10 @@ class _ChatScreenState extends State<ChatScreen> {
     if (reply is! Map) return const SizedBox.shrink();
     final r = Map<String, dynamic>.from(reply);
     final author = (r['sender'] is Map ? r['sender']['name'] : null)?.toString() ?? 'Message';
-    return Container(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _jumpToMessage(r['id'] ?? message['reply_to_id']),
+      child: Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
       decoration: BoxDecoration(
@@ -427,6 +515,7 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -597,60 +686,94 @@ class _ChatScreenState extends State<ChatScreen> {
           )
         : _buildMessageContent(body, fromMe);
 
-    return Align(
-      alignment: fromMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-        onLongPress: deleted ? null : () => _showMessageActions(message),
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 5),
-          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-          padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
-          decoration: BoxDecoration(
-            gradient: fromMe
-                ? const LinearGradient(
-                    colors: [Color(0xFF9A63FF), Color(0xFF6C34E6)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  )
-                : null,
-            color: fromMe ? null : context.reem.surfaceHigh,
-            boxShadow: fromMe
-                ? [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.25), blurRadius: 10, offset: const Offset(0, 3))]
-                : null,
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(20),
-              topRight: const Radius.circular(20),
-              bottomLeft: Radius.circular(fromMe ? 20 : 6),
-              bottomRight: Radius.circular(fromMe ? 6 : 20),
+    final hasReactions = !deleted && ((message['reactions'] as List?)?.isNotEmpty ?? false);
+
+    final bubble = GestureDetector(
+      onLongPress: deleted ? null : () => _showMessageActions(message),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            margin: EdgeInsets.only(bottom: hasReactions ? 16 : 5),
+            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
+            padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
+            decoration: BoxDecoration(
+              gradient: fromMe
+                  ? const LinearGradient(
+                      colors: [Color(0xFF9A63FF), Color(0xFF6C34E6)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    )
+                  : null,
+              color: fromMe ? null : context.reem.surfaceHigh,
+              boxShadow: fromMe
+                  ? [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.25), blurRadius: 10, offset: const Offset(0, 3))]
+                  : null,
+              borderRadius: BorderRadius.only(
+                topLeft: const Radius.circular(20),
+                topRight: const Radius.circular(20),
+                bottomLeft: Radius.circular(fromMe ? 20 : 6),
+                bottomRight: Radius.circular(fromMe ? 6 : 20),
+              ),
             ),
-          ),
-          child: IntrinsicWidth(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!deleted) _replyPreviewInBubble(message, fromMe),
-                content,
-                if (!deleted) _reactionsRow(message, fromMe),
-                if (date != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 3),
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        DateLabels.clock(date),
-                        style: TextStyle(
-                          color: fromMe ? Colors.white70 : context.reem.textMuted,
-                          fontSize: 11,
+            child: IntrinsicWidth(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!deleted) _replyPreviewInBubble(message, fromMe),
+                  content,
+                  if (date != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          DateLabels.clock(date),
+                          style: TextStyle(
+                            color: fromMe ? Colors.white70 : context.reem.textMuted,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
+          if (hasReactions)
+            Positioned(
+              right: 8,
+              bottom: 0,
+              child: _reactionBadge(message),
+            ),
+        ],
       ),
+    );
+
+    final messageId = message['id'] is int ? message['id'] as int : int.tryParse('${message['id']}');
+    final aligned = AnimatedContainer(
+      key: messageId != null ? _keyFor(messageId) : null,
+      duration: const Duration(milliseconds: 300),
+      decoration: BoxDecoration(
+        color: messageId != null && messageId == _highlightId
+            ? ReemColors.primary.withValues(alpha: 0.22)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Align(
+        alignment: fromMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: bubble,
+      ),
+    );
+
+    if (deleted) return aligned;
+    return _SwipeToReply(
+      onReply: () {
+        HapticFeedback.mediumImpact();
+        setState(() => _replyTo = message);
+      },
+      child: aligned,
     );
   }
 
@@ -671,7 +794,10 @@ class _ChatScreenState extends State<ChatScreen> {
         shape: Border(bottom: BorderSide(color: context.reem.border)),
         title: Row(
           children: [
-            Container(
+            StoryRing(
+              userId: widget.otherUserId,
+              gap: 4,
+              child: Container(
               padding: const EdgeInsets.all(2),
               decoration: const BoxDecoration(gradient: ReemColors.gradient, shape: BoxShape.circle),
               child: CircleAvatar(
@@ -683,6 +809,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w800))
                     : null,
               ),
+            ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -729,7 +856,47 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Column(
           children: [
             Expanded(
-              child: _isLoading
+              child: Stack(
+                children: [
+                  Positioned.fill(child: _messagesArea(name, timeline)),
+                  Positioned(
+                    right: 14,
+                    bottom: 10,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _showDown,
+                      builder: (context, show, _) => AnimatedScale(
+                        scale: show ? 1 : 0,
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutBack,
+                        child: Material(
+                          color: context.reem.surface,
+                          shape: const CircleBorder(),
+                          elevation: 3,
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: _scrollToBottom,
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Icon(Icons.keyboard_arrow_down_rounded, color: context.reem.text),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _replyComposerBar(),
+            _composer(canSend),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _messagesArea(String name, List<Object> timeline) {
+    return _isLoading
                   ? const Center(child: CircularProgressIndicator())
                   : _messages.isEmpty
                       ? Center(
@@ -765,10 +932,11 @@ class _ChatScreenState extends State<ChatScreen> {
                             if (entry is String) return _daySeparator(entry);
                             return _bubble(Map<String, dynamic>.from(entry as Map));
                           },
-                        ),
-            ),
-            _replyComposerBar(),
-            SafeArea(
+                        );
+  }
+
+  Widget _composer(bool canSend) {
+    return SafeArea(
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
@@ -829,9 +997,97 @@ class _ChatScreenState extends State<ChatScreen> {
                   ],
                 ),
               ),
+            );
+  }
+}
+
+
+/// Glisser un message vers la droite = « Répondre » (comme sur WhatsApp).
+class _SwipeToReply extends StatefulWidget {
+  const _SwipeToReply({required this.child, required this.onReply});
+
+  final Widget child;
+  final VoidCallback onReply;
+
+  @override
+  State<_SwipeToReply> createState() => _SwipeToReplyState();
+}
+
+class _SwipeToReplyState extends State<_SwipeToReply> with SingleTickerProviderStateMixin {
+  static const double _trigger = 56;
+  static const double _max = 84;
+
+  late final AnimationController _back = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  )..addListener(() {
+      setState(() => _dx = _from * (1 - Curves.easeOutCubic.transform(_back.value)));
+    });
+
+  double _dx = 0;
+  double _from = 0;
+  bool _armed = false;
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  void _update(DragUpdateDetails details) {
+    _back.stop();
+    final next = (_dx + details.delta.dx * 0.75).clamp(0.0, _max).toDouble();
+    if (!_armed && next >= _trigger) {
+      _armed = true;
+      HapticFeedback.selectionClick();
+    } else if (_armed && next < _trigger) {
+      _armed = false;
+    }
+    setState(() => _dx = next);
+  }
+
+  void _end(DragEndDetails details) {
+    if (_dx >= _trigger) widget.onReply();
+    _armed = false;
+    _from = _dx;
+    _back.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = (_dx / _trigger).clamp(0.0, 1.0).toDouble();
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragUpdate: _update,
+      onHorizontalDragEnd: _end,
+      onHorizontalDragCancel: () {
+        _armed = false;
+        _from = _dx;
+        _back.forward(from: 0);
+      },
+      child: Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          Positioned(
+            left: 8,
+            child: Opacity(
+              opacity: progress,
+              child: Transform.scale(
+                scale: 0.5 + 0.5 * progress,
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: context.reem.surfaceHigh,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.reply_rounded, size: 20, color: _armed ? ReemColors.primary : context.reem.textMuted),
+                ),
+              ),
             ),
-          ],
-        ),
+          ),
+          Transform.translate(offset: Offset(_dx, 0), child: widget.child),
+        ],
       ),
     );
   }

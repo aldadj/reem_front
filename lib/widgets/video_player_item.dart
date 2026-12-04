@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../widgets/story_ring.dart';
 import '../utils/platform_helper.dart';
 import '../theme/reem_theme.dart';
 import 'video_actions_sheet.dart';
@@ -83,6 +84,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   late int _likesCount;
   late int _commentsCount;
   bool _isReposted = false;
+  bool _repostBusy = false; // un repartage est en cours d'envoi
   late int _repostsCount;
   bool _viewSent = false; // la vue de cette vidéo est déjà comptée
   final SessionManager _sessionManager = SessionManager();
@@ -446,13 +448,14 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   }
 
   // Reprend la dernière valeur connue (like / favori / compteur) de cette vidéo
-  void _applyStoredInteraction() {
-    final stored = VideoInteractionStore.read(widget.video.id);
-    if (stored == null) return;
-    _isLiked = stored.liked;
-    _isFavorited = stored.favorited;
-    _likesCount = stored.likesCount;
-  }
+void _applyStoredInteraction() {
+  final stored = VideoInteractionStore.read(widget.video.id);
+  if (stored == null) return;
+
+  _isLiked = stored.liked;
+  _isFavorited = stored.favorited;
+  _likesCount = stored.likesCount;
+}
 
   void _saveInteraction(int videoId) {
     VideoInteractionStore.write(
@@ -480,6 +483,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
     _saveInteraction(videoId);
 
     var success = false;
+    String? failure;
     try {
       final response = await http.post(
         Uri.parse("${AuthService.baseUrl}/videos/$videoId/like"),
@@ -489,6 +493,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
         },
       );
       success = response.statusCode == 200;
+      if (!success) failure = 'le serveur répond ${response.statusCode}';
       if (success) {
         try {
           final data = jsonDecode(response.body);
@@ -505,12 +510,16 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
       }
     } catch (e) {
       debugPrint('Erreur Like: $e');
+      failure = 'connexion impossible';
     }
 
     if (!success) {
       // Rollback si erreur serveur / réseau
       if (mounted) {
         setState(flip);
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('J\'aime non enregistré (${failure ?? 'erreur'}).')),
+        );
       } else {
         flip();
       }
@@ -533,59 +542,99 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
     }
   }
 
-  Future<void> _toggleRepost() async {
-    if (!_sessionManager.isAuthenticated) {
-      _goToAuth();
-      return;
-    }
-    if (widget.video.authorId == _sessionManager.currentUser?['id']) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('Tu ne peux pas reposter ta propre vidéo.')),
-      );
-      return;
-    }
+ Future<void> _toggleRepost() async {
+  if (!_sessionManager.isAuthenticated) {
+    if (mounted) _goToAuth();
+    return;
+  }
 
-    void flip() {
-      _isReposted = !_isReposted;
-      _repostsCount += _isReposted ? 1 : -1;
-      if (_repostsCount < 0) _repostsCount = 0;
-    }
+  if (!mounted || _repostBusy) return;
 
-    setState(flip);
-    var success = false;
-    try {
-      final response = await http.post(
-        Uri.parse("${AuthService.baseUrl}/videos/${widget.video.id}/repost"),
-        headers: {
-          'Authorization': 'Bearer ${_sessionManager.authToken}',
-          'Accept': 'application/json',
-        },
-      );
-      success = response.statusCode == 200;
-      if (success) {
-        final data = jsonDecode(response.body);
-        if (data is Map) {
-          if (data['reposted'] != null) _isReposted = data['reposted'] == true;
-          if (data['reposts_count'] is num) _repostsCount = (data['reposts_count'] as num).toInt();
-          if (mounted) setState(() {});
-          if (_isReposted && mounted) {
-            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-              const SnackBar(content: Text('Vidéo repostée ✓'), duration: Duration(seconds: 2)),
-            );
+  final videoId = widget.video.id;
+  final currentUserId = _sessionManager.currentUser?['id'];
+
+  if ('${widget.video.authorId}' == '$currentUserId') {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(
+        content: Text('Tu ne peux pas reposter ta propre vidéo.'),
+      ),
+    );
+    return;
+  }
+
+  // Récupérer le messenger avant la requête HTTP.
+  final messenger = ScaffoldMessenger.maybeOf(context);
+
+  setState(() {
+    _repostBusy = true;
+    _isReposted = !_isReposted;
+    _repostsCount = math.max(
+      0,
+      _repostsCount + (_isReposted ? 1 : -1),
+    );
+  });
+
+  try {
+    final response = await http.post(
+      Uri.parse('${AuthService.baseUrl}/videos/$videoId/repost'),
+      headers: {
+        'Authorization': 'Bearer ${_sessionManager.authToken}',
+        'Accept': 'application/json',
+      },
+    );
+
+    if (!mounted) return;
+
+    if (response.statusCode == 200) {
+      final data = jsonDecode(response.body);
+
+      if (data is Map) {
+        setState(() {
+          if (data['reposted'] != null) {
+            _isReposted = data['reposted'] == true;
           }
+
+          if (data['reposts_count'] is num) {
+            _repostsCount = (data['reposts_count'] as num).toInt();
+          }
+        });
+
+        if (_isReposted) {
+          messenger?.showSnackBar(
+            const SnackBar(
+              content: Text('Vidéo repostée ✓'),
+              duration: Duration(seconds: 2),
+            ),
+          );
         }
       }
-    } catch (e) {
-      debugPrint('Erreur Repost: $e');
+    } else {
+      throw Exception('Repartage refusé (${response.statusCode}).');
     }
-    if (!success) {
-      if (mounted) {
-        setState(flip);
-      } else {
-        flip();
-      }
+  } catch (e) {
+    debugPrint('Erreur Repost : $e');
+
+    if (mounted) {
+      setState(() {
+        _isReposted = !_isReposted;
+        _repostsCount = math.max(
+          0,
+          _repostsCount + (_isReposted ? 1 : -1),
+        );
+      });
+
+      messenger?.showSnackBar(
+        const SnackBar(
+          content: Text('Impossible de repartager cette vidéo.'),
+        ),
+      );
+    }
+  } finally {
+    if (mounted) {
+      setState(() => _repostBusy = false);
     }
   }
+}
 
   Future<void> _toggleFavorite() async {
     if (!_sessionManager.isAuthenticated) {
@@ -1159,7 +1208,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
         clipBehavior: Clip.none,
         alignment: Alignment.topCenter,
         children: [
-          avatar,
+          StoryRing(userId: widget.video.authorId == 0 ? null : widget.video.authorId, child: avatar),
           Positioned(
             bottom: 0,
             child: AnimatedOpacity(

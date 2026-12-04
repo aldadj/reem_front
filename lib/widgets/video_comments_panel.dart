@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'story_ring.dart';
 import 'package:http/http.dart' as http;
 
 import '../screens/auth_screen.dart';
@@ -418,12 +419,15 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CircleAvatar(
-              radius: isReply ? 13 : 18,
-              backgroundColor: Colors.white12,
-              child: Text(
-                name.isNotEmpty ? name[0].toUpperCase() : '?',
-                style: TextStyle(color: Colors.white, fontSize: isReply ? 11 : 14),
+            StoryRing(
+              userId: _asInt(user['id']),
+              child: CircleAvatar(
+                radius: isReply ? 13 : 18,
+                backgroundColor: Colors.white12,
+                child: Text(
+                  name.isNotEmpty ? name[0].toUpperCase() : '?',
+                  style: TextStyle(color: Colors.white, fontSize: isReply ? 11 : 14),
+                ),
               ),
             ),
             const SizedBox(width: 10),

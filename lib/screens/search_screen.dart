@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../widgets/story_ring.dart';
+import '../utils/views_format.dart';
 
 import '../services/app_settings.dart';
 import '../services/search_service.dart';
@@ -404,13 +406,16 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
 
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: CircleAvatar(
-        radius: 26,
-        backgroundColor: context.reem.surfaceHigh,
-        backgroundImage: photo != null ? NetworkImage(photo) : null,
-        child: photo == null
-            ? Text(name.isNotEmpty ? name[0].toUpperCase() : '?', style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w700))
-            : null,
+      leading: StoryRing(
+        userId: int.tryParse('${user['id']}'),
+        child: CircleAvatar(
+          radius: 26,
+          backgroundColor: context.reem.surfaceHigh,
+          backgroundImage: photo != null ? NetworkImage(photo) : null,
+          child: photo == null
+              ? Text(name.isNotEmpty ? name[0].toUpperCase() : '?', style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w700))
+              : null,
+        ),
       ),
       title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w700)),
       subtitle: Text(
@@ -503,9 +508,9 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                   style: TextStyle(color: context.reem.textMuted, fontSize: 12),
                 ),
               ),
-              const Icon(Icons.favorite_rounded, color: ReemColors.like, size: 13),
-              const SizedBox(width: 3),
-              Text('${video['likes_count'] ?? 0}', style: TextStyle(color: context.reem.textSecondary, fontSize: 12)),
+              Icon(Icons.play_arrow_rounded, color: context.reem.textSecondary, size: 16),
+              const SizedBox(width: 2),
+              Text(compactViews(viewsOf(video)), style: TextStyle(color: context.reem.textSecondary, fontSize: 12)),
             ],
           ),
         ],

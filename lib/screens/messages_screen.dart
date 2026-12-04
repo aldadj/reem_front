@@ -13,6 +13,12 @@ import 'chat_screen.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
 import 'video_viewer_screen.dart';
+import '../services/story_registry.dart';
+import '../services/story_service.dart';
+import '../widgets/story_bar.dart';
+import '../widgets/story_ring.dart';
+import 'story_viewer_screen.dart';
+import 'upload_screen.dart';
 
 class MessagesScreen extends StatefulWidget {
   final ValueChanged<int>? onUnreadCountChanged;
@@ -37,11 +43,35 @@ class _MessagesScreenState extends State<MessagesScreen> {
   bool _isLoading = true;
   List<dynamic> _notifications = [];
   List<dynamic> _conversations = [];
+  List<StoryGroup> _storyGroups = [];
 
   @override
   void initState() {
     super.initState();
     _loadData(showSpinner: true);
+    _loadStories();
+  }
+
+  // Stories : en haut des messages (moi + les comptes suivis dont je n'ai pas vu la story)
+  Future<void> _loadStories() async {
+    if (!_session.isAuthenticated) return;
+    StoryRegistry.refresh();
+    final groups = await StoryService().fetchStories();
+    if (mounted) setState(() => _storyGroups = groups);
+  }
+
+  Future<void> _openStory(int index) async {
+    final group = _storyGroups[index];
+    await StoryRegistry.open(context, group.userId);
+    if (mounted) _loadStories();
+  }
+
+  Future<void> _addStory() async {
+    final posted = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const UploadScreen(storyMode: true)),
+    );
+    if (posted == true && mounted) _loadStories();
   }
 
   @override
@@ -390,6 +420,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ],
             ),
           ),
+          StoryBar(groups: _storyGroups, onOpen: _openStory, onAdd: _addStory),
           Container(
             height: 48,
             margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
@@ -673,7 +704,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           ),
                           child: Row(
                             children: [
-                              _RingAvatar(url: other?['profile_photo_path']?.toString(), name: name, radius: 25, ring: unread > 0),
+                              StoryRing(
+                                userId: int.tryParse('${other?['id']}'),
+                                child: _RingAvatar(url: other?['profile_photo_path']?.toString(), name: name, radius: 25, ring: unread > 0),
+                              ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(

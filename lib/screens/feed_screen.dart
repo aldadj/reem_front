@@ -24,6 +24,8 @@ import 'messages_screen.dart';
 import 'story_viewer_screen.dart';
 import '../services/story_service.dart';
 import '../widgets/story_bar.dart';
+import '../services/story_registry.dart';
+import '../services/push_service.dart';
 import '../widgets/reem_nav_bar.dart';
 import '../widgets/upload_status_chip.dart';
 
@@ -239,6 +241,8 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   Future<void> _fetchStories() async {
+    PushService.init();
+    StoryRegistry.refresh();
     final groups = await StoryService().fetchStories();
     if (mounted) setState(() => _storyGroups = groups);
   }
@@ -591,6 +595,7 @@ class _FeedScreenState extends State<FeedScreen> {
             ),
             TextButton(
               onPressed: () {
+                PushService.unregister();
                 _sessionManager.clearSession();
                 Navigator.of(context).pop();
                 Navigator.of(context).pushReplacement(
@@ -664,7 +669,10 @@ class _FeedScreenState extends State<FeedScreen> {
       appBar: null,
 
       body: UploadStatusHost(
-        onPublished: _fetchVideos,
+        onPublished: () {
+          _fetchVideos();
+          if (_sessionManager.isAuthenticated) _fetchStories();
+        },
         child: isDesktop
           ? Row(
               children: [
@@ -1489,8 +1497,6 @@ class _FeedScreenState extends State<FeedScreen> {
     return Column(
       children: [
         SizedBox(height: overlayTop ? MediaQuery.paddingOf(context).top + 56 : 0),
-        if (_sessionManager.isAuthenticated)
-          StoryBar(groups: _storyGroups, onOpen: _openStoryViewer, onAdd: _addStory),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {

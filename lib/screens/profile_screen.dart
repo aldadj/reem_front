@@ -14,11 +14,13 @@ import 'package:file_picker/file_picker.dart';
 import '../services/account_service.dart';
 import '../widgets/account_dialogs.dart';
 import '../utils/media_url.dart';
+import '../utils/views_format.dart';
 import 'auth_screen.dart';
 // import 'package:image_picker/image_picker.dart'; // Commenté pour désactiver la sélection d'image
 import '../models/video.dart' as app_models;
 import '../services/auth_service.dart';
 import '../services/session_manager.dart';
+import '../services/story_registry.dart';
 import '../services/user_service.dart';
 import '../widgets/video_player_item.dart';
 import '../widgets/video_thumbnail.dart';
@@ -51,6 +53,8 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
   Map<String, dynamic>? _profile;
   List<dynamic> _videos = [];
   List<dynamic> _likedVideos = [];
+  List<dynamic> _repostedVideos = [];
+  List<dynamic> _favoriteVideos = [];
   bool _isLoading = true;
   bool _isLoadingLikes = false;
   bool _isFollowLoading = false;
@@ -64,6 +68,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadProfile();
+    StoryRegistry.refresh(force: false);
     // Sur son propre profil : rafraîchit en silence (nouveaux abonnés, likes...)
     _refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted && _isOwnProfile && !_isLoading) _loadProfile(silent: true);
@@ -100,9 +105,21 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
       _isLoading = false;
     });
 
+    _loadRepostedVideos();
     if (_isOwnProfile) {
       _loadLikedVideos(silent: true);
+      _loadFavoriteVideos();
     }
+  }
+
+  Future<void> _loadRepostedVideos() async {
+    final list = await _userService.fetchRepostedVideos(widget.userId, token: _sessionManager.authToken);
+    if (mounted) setState(() => _repostedVideos = list);
+  }
+
+  Future<void> _loadFavoriteVideos() async {
+    final list = await _userService.fetchFavoriteVideos(token: _sessionManager.authToken);
+    if (mounted) setState(() => _favoriteVideos = list);
   }
 
   bool _isPinned(dynamic video) {
@@ -381,6 +398,49 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
   }
 
   // Appui sur la photo : la voir en grand (avec « Changer la photo » sur son profil)
+  // Cercle du profil : s'il y a une story, on choisit entre la story et la photo de profil
+  Future<void> _onAvatarTap() async {
+    if (!StoryRegistry.hasAny(widget.userId)) {
+      _viewOrChangePhoto();
+      return;
+    }
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        Widget tile(IconData icon, String label, String value) => ListTile(
+              leading: Icon(icon, color: context.reem.text),
+              title: Text(label, style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w700)),
+              onTap: () => Navigator.pop(sheetContext, value),
+            );
+        return SafeArea(
+          child: Container(
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(
+              color: context.reem.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: context.reem.border),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                tile(Icons.auto_stories_rounded, 'Voir la story', 'story'),
+                tile(Icons.account_circle_rounded, 'Voir la photo de profil', 'photo'),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'story') {
+      await StoryRegistry.open(context, widget.userId);
+    } else {
+      _viewOrChangePhoto();
+    }
+  }
+
   void _viewOrChangePhoto() {
     final url = absoluteMediaUrl(_convertPhotoUrl(_profile?['profile_photo_path']?.toString()));
     if (url == null) {
@@ -453,7 +513,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
         else
           const SizedBox(height: 8),
         GestureDetector(
-          onTap: _viewOrChangePhoto,
+          onTap: _onAvatarTap,
           child: Stack(
             children: [
               Container(
@@ -670,6 +730,8 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
       setState(() {
         _videos.removeWhere((video) => video['id'] == videoId);
         _likedVideos.removeWhere((video) => video['id'] == videoId);
+        _repostedVideos.removeWhere((video) => video['id'] == videoId);
+        _favoriteVideos.removeWhere((video) => video['id'] == videoId);
         if (_profile != null && _profile!['videos_count'] != null) {
           _profile!['videos_count'] = (_profile!['videos_count'] as int) - 1;
         }
@@ -807,10 +869,10 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                       bottom: 6,
                       child: Row(
                         children: [
-                          const Icon(Icons.favorite, color: Colors.white, size: 14),
-                          const SizedBox(width: 3),
+                          const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
+                          const SizedBox(width: 1),
                           Text(
-                            '${video['likes_count'] ?? 0}',
+                            compactViews(viewsOf(video)),
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
@@ -852,7 +914,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
           : _profile == null
               ? Center(child: Text('Impossible de charger le profil', style: TextStyle(color: context.reem.text)))
               : DefaultTabController(
-                  length: 2,
+                  length: _isOwnProfile ? 4 : 2,
                   child: NestedScrollView(
                     headerSliverBuilder: (context, innerBoxIsScrolled) => [
                       SliverToBoxAdapter(
@@ -873,9 +935,11 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                           dividerColor: context.reem.border,
                           labelColor: context.reem.text,
                           unselectedLabelColor: context.reem.textMuted,
-                          tabs: const [
-                            Tab(icon: Icon(Icons.grid_view_rounded), height: 46),
-                            Tab(icon: Icon(Icons.favorite_border_rounded), height: 46),
+                          tabs: [
+                            const Tab(icon: Icon(Icons.grid_view_rounded), height: 46),
+                            const Tab(icon: Icon(Icons.repeat_rounded), height: 46),
+                            if (_isOwnProfile) const Tab(icon: Icon(Icons.bookmark_border_rounded), height: 46),
+                            if (_isOwnProfile) const Tab(icon: Icon(Icons.favorite_border_rounded), height: 46),
                           ],
                         ),
                       ),
@@ -894,23 +958,30 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                                 showOwnerMenu: _isOwnProfile,
                               ),
                             ),
-                            Padding(
-                              padding: EdgeInsets.zero,
-                              child: _isOwnProfile
-                                  ? (_isLoadingLikes
-                                      ? const Center(child: CircularProgressIndicator())
-                                      : _buildVideosGrid(
-                                          _likedVideos,
-                                          emptyMessage: 'Vous n’avez pas encore aimé de vidéos.',
-                                        ))
-                                  : const Center(
-                                      child: Text(
-                                        'Les vidéos aimées sont privées.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(color: Colors.grey),
-                                      ),
-                                    ),
+                            _buildVideosGrid(
+                              _repostedVideos,
+                              emptyMessage: (_isOwnProfile
+                                      ? 'Les vidéos que tu repartages apparaissent ici.'
+                                      : 'Aucun repartage.') +
+                                  (UserService.lastListError?.startsWith('Repartages') == true
+                                      ? '\n(${UserService.lastListError})'
+                                      : ''),
                             ),
+                            if (_isOwnProfile)
+                              _buildVideosGrid(
+                                _favoriteVideos,
+                                emptyMessage: 'Tes vidéos en favoris apparaissent ici (visibles par toi seul).' +
+                                    (UserService.lastListError?.startsWith('Favoris') == true
+                                        ? '\n(${UserService.lastListError})'
+                                        : ''),
+                              ),
+                            if (_isOwnProfile)
+                              _isLoadingLikes
+                                  ? const Center(child: CircularProgressIndicator())
+                                  : _buildVideosGrid(
+                                      _likedVideos,
+                                      emptyMessage: 'Vous n’avez pas encore aimé de vidéos.',
+                                    ),
                           ],
                         ),
                   ),

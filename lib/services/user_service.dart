@@ -54,6 +54,49 @@ class UserService {
     return [];
   }
 
+  /// Dernier problème rencontré en chargeant Repartages / Favoris (pour l'afficher à l'écran)
+  static String? lastListError;
+
+  // Vidéos repartagées par une personne
+  Future<List<dynamic>> fetchRepostedVideos(int userId, {String? token}) async {
+    try {
+      final response = await http.get(
+        Uri.parse('${AuthService.baseUrl}/users/$userId/reposted-videos'),
+        headers: {
+          'Accept': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      );
+      if (response.statusCode == 200) {
+        lastListError = null;
+        return jsonDecode(response.body) as List<dynamic>;
+      }
+      lastListError = 'Repartages : le serveur répond ${response.statusCode}';
+    } catch (e) {
+      lastListError = 'Repartages : connexion impossible';
+    }
+    return [];
+  }
+
+  // Mes favoris (privés)
+  Future<List<dynamic>> fetchFavoriteVideos({String? token}) async {
+    if (token == null) return [];
+    try {
+      final response = await http.get(
+        Uri.parse('${AuthService.baseUrl}/user/favorite-videos'),
+        headers: {'Accept': 'application/json', 'Authorization': 'Bearer $token'},
+      );
+      if (response.statusCode == 200) {
+        lastListError = null;
+        return jsonDecode(response.body) as List<dynamic>;
+      }
+      lastListError = 'Favoris : le serveur répond ${response.statusCode}';
+    } catch (e) {
+      lastListError = 'Favoris : connexion impossible';
+    }
+    return [];
+  }
+
   Future<Map<String, dynamic>?> toggleFollow(int userId, String token) async {
     final response = await http.post(
       Uri.parse('${AuthService.baseUrl}/users/$userId/follow'),

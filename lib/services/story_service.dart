@@ -140,6 +140,36 @@ class StoryService {
     }
   }
 
+  /// Qui a une story active (partout dans l'app) : id → a encore des stories non vues.
+  Future<Map<int, bool>> fetchActive() async {
+    try {
+      final response = await http.get(Uri.parse('$_base/stories/active'), headers: _headers);
+      if (response.statusCode != 200) return {};
+      final result = <int, bool>{};
+      for (final item in jsonDecode(response.body) as List) {
+        if (item is! Map) continue;
+        final id = int.tryParse('${item['user_id']}');
+        if (id != null) result[id] = item['has_unseen'] == true;
+      }
+      return result;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Les stories actives d'une personne (null s'il n'y en a pas).
+  Future<StoryGroup?> fetchUserGroup(int userId) async {
+    try {
+      final response = await http.get(Uri.parse('$_base/stories/user/$userId'), headers: _headers);
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body);
+      if (body is! Map) return null;
+      return StoryGroup.fromJson(Map<String, dynamic>.from(body));
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> markViewed(int id) async {
     try {
       await http.post(Uri.parse('$_base/stories/$id/view'), headers: _headers);
