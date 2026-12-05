@@ -169,14 +169,17 @@ class ReemNavBar extends StatelessWidget {
       valueListenable: ReemNavController.hidden,
       builder: (context, hidden, child) {
         // Quand les commentaires sont ouverts, la barre se replie et laisse la place.
+        // ClipRect : sans lui, la barre repliée (hauteur 0) restait dessinée par-dessus le bas de l'écran
         return IgnorePointer(
           ignoring: hidden,
-          child: AnimatedAlign(
-            alignment: Alignment.bottomCenter,
-            heightFactor: hidden ? 0 : 1,
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-            child: child,
+          child: ClipRect(
+            child: AnimatedAlign(
+              alignment: Alignment.bottomCenter,
+              heightFactor: hidden ? 0 : 1,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              child: child,
+            ),
           ),
         );
       },
