@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'story_ring.dart';
+import 'reem_nav_bar.dart';
 import 'package:http/http.dart' as http;
 
 import '../screens/auth_screen.dart';
@@ -39,7 +40,7 @@ class VideoCommentsPanel extends StatefulWidget {
   State<VideoCommentsPanel> createState() => _VideoCommentsPanelState();
 }
 
-class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
+class _VideoCommentsPanelState extends State<VideoCommentsPanel> with WidgetsBindingObserver {
   final SessionManager _sessionManager = SessionManager();
   final TextEditingController _commentController = TextEditingController();
   final FocusNode _inputFocus = FocusNode();
@@ -76,11 +77,23 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadComments();
+  }
+
+  // Clavier ouvert : la barre du bas se replie le temps d'écrire (sinon elle serait poussée au-dessus du clavier,
+  // donc par-dessus le champ). Elle revient dès que le clavier se ferme.
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final keyboardOpen = MediaQueryData.fromView(View.of(context)).viewInsets.bottom > 0;
+    ReemNavController.hidden.value = keyboardOpen;
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => ReemNavController.hidden.value = false);
     _commentController.dispose();
     _inputFocus.dispose();
     _scrollController.dispose();
@@ -577,10 +590,8 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
             : BorderRadius.zero,
       ),
       clipBehavior: Clip.antiAlias,
-      child: Padding(
-        // Le contenu du fil n'a plus de zone de sécurité : on lit celle de l'écran réel,
-        // sinon le champ d'écriture passe sous les boutons système du téléphone.
-        padding: EdgeInsets.only(bottom: MediaQueryData.fromView(View.of(context)).padding.bottom),
+      child: SafeArea(
+        top: false,
         child: Column(
           children: [
             // Poignée + en-tête

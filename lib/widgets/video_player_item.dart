@@ -450,9 +450,8 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   }
 
   void _toggleCommentsPanel() {
+    // La barre du bas reste en place : la fenêtre des commentaires s'ouvre juste au-dessus d'elle
     setState(() => _showCommentsPanel = !_showCommentsPanel);
-    // La barre flottante glisse hors de l'écran pour ne pas cacher le champ de commentaire
-    if (widget.isFeedItem) ReemNavController.hidden.value = _showCommentsPanel;
   }
 
   /// Espace gardé en bas pour que légende et boutons restent au-dessus de la barre flottante.
