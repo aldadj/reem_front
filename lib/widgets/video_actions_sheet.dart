@@ -610,6 +610,8 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    // Sur téléphone, le volume se règle avec les touches : pas de curseur ni d'interrupteur son
+    final isMobile = MediaQuery.sizeOf(context).width < 768;
 
     return Container(
       decoration: BoxDecoration(
@@ -659,7 +661,8 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
                 widget.onAutoNext(value);
               },
             ),
-            SwitchListTile(
+            if (!isMobile)
+              SwitchListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
               secondary: Icon(
@@ -692,7 +695,8 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
                 setState(() {});
               },
             ),
-            Row(
+            if (!isMobile)
+              Row(
               children: [
                 Icon(_volume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded, color: context.reem.textSecondary),
                 Expanded(

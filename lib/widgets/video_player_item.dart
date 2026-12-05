@@ -29,6 +29,9 @@ import 'reem_nav_bar.dart';
 import 'video_comments_panel.dart';
 import 'reem_polish.dart';
 import '../services/reem_audio.dart';
+import '../services/pending_sound.dart';
+import '../screens/upload_screen.dart';
+import 'music_library_sheet.dart' show PickedSound;
 import '../services/discover_service.dart';
 import '../screens/hashtag_screen.dart';
 
@@ -347,6 +350,95 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
     if (!_fast) return;
     setState(() => _fast = false);
     player.setRate(_rateBeforeFast);
+  }
+
+  // Disque qui tourne : refaire une vidéo avec le son de celle-ci
+  Future<void> _useThisSound() async {
+    HapticFeedback.selectionClick();
+    if (!_sessionManager.isAuthenticated) {
+      _goToAuth();
+      return;
+    }
+    final go = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.paddingOf(sheetContext).bottom),
+        decoration: BoxDecoration(
+          color: sheetContext.reem.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(color: sheetContext.reem.textMuted.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(2)),
+            ),
+            const SizedBox(height: 16),
+            const SpinningDisc(spinning: true, size: 64),
+            const SizedBox(height: 12),
+            Text(
+              'Son original · @${widget.video.username}',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: sheetContext.reem.text, fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Crée une vidéo avec ce son : filme avec la caméra, ou importe une vidéo ou des photos.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: sheetContext.reem.textMuted, height: 1.35),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => Navigator.pop(sheetContext, true),
+                icon: const Icon(Icons.videocam_rounded),
+                label: const Text('Utiliser ce son'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (go != true || !mounted) return;
+
+    // Téléchargement du son (le fichier de la vidéo sert de source audio)
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator(color: Color(0xFF8F55FF))),
+    );
+    Uint8List? bytes;
+    try {
+      final response = await http.get(Uri.parse(widget.video.videoUrl)).timeout(const Duration(seconds: 90));
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty && response.bodyBytes.length < 60 * 1024 * 1024) {
+        bytes = response.bodyBytes;
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop(); // ferme le chargement
+    if (bytes == null) {
+      messenger?.showSnackBar(const SnackBar(
+        content: Text('Impossible de récupérer le son de cette vidéo.'),
+        behavior: SnackBarBehavior.floating,
+      ));
+      return;
+    }
+
+    PendingSound.set(PickedSound(
+      bytes: bytes,
+      fileName: 'son_${widget.video.id}.mp4',
+      title: 'Son original · @${widget.video.username}',
+    ));
+    final wasVisible = widget.feedVisible.value;
+    widget.feedVisible.value = false;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const UploadScreen()));
+    PendingSound.clear();
+    if (mounted && wasVisible) widget.feedVisible.value = true;
   }
 
   void _openHashtag(String tag) {
@@ -1299,7 +1391,11 @@ void _applyStoredInteraction() {
                 onTap: _shareVideo,
               ),
               const SizedBox(height: 10),
-              SpinningDisc(spinning: _isPlaying),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _useThisSound,
+                child: SpinningDisc(spinning: _isPlaying),
+              ),
             ],
           ),
         ),

@@ -23,6 +23,7 @@ import '../services/web_media.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
 import '../widgets/clip_timeline.dart';
+import '../services/pending_sound.dart';
 import '../widgets/music_library_sheet.dart';
 import 'publish_screen.dart';
 import 'web_publish_screen.dart';
@@ -289,6 +290,13 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     });
     _generateAllFrames();
     await _selectClip(0);
+    // Son venant d'une vidéo du fil (« utiliser ce son »)
+    final cameraFilter = PendingSound.takeFilter();
+    if (cameraFilter != null && cameraFilter > 0 && cameraFilter < ReemFilters.all.length && mounted) {
+      setState(() => _filterIndex = cameraFilter);
+    }
+    final pending = PendingSound.take();
+    if (pending != null && mounted) await _setMusic(pending);
   }
 
   // Images de la bande « large » : prises en arrière-plan, la ligne de montage est utilisable tout de suite
@@ -549,7 +557,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
   Future<void> _setMusic(PickedSound sound) async {
     String source;
     if (kIsWeb) {
-      final url = createBlobUrl(sound.bytes, 'audio/mpeg');
+      final url = createBlobUrl(sound.bytes, sound.fileName.toLowerCase().endsWith('.mp4') ? 'video/mp4' : 'audio/mpeg');
       if (url.isEmpty) {
         _toast('Impossible de lire ce son.');
         return;

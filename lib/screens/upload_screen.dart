@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -6,10 +7,16 @@ import 'package:camera/camera.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show DeviceOrientation;
+import 'package:flutter/services.dart' show DeviceOrientation, HapticFeedback;
 import '../services/media_access_stub.dart'
     if (dart.library.js_interop) '../services/media_access_web.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
+import '../services/blob_url_stub.dart' if (dart.library.js_interop) '../services/blob_url_web.dart';
+import '../services/pending_sound.dart';
+import '../services/reem_filters.dart';
+import '../widgets/music_library_sheet.dart';
 
 import '../services/web_media.dart';
 import 'publish_launcher.dart';
@@ -32,7 +39,7 @@ final bool storyMode;
 }
 
 class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver {
-  int get _maxSeconds => widget.storyMode ? 30 : 60;
+  int get _maxSeconds => widget.storyMode ? 30 : _durationChoice;
   static const int _maxItems = 12;
   static const int _pageSize = 24;
   static const _videoExtensions = {'mp4', 'mov', 'avi', 'mkv', 'm4v', '3gp', 'webm'};
@@ -52,6 +59,20 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   bool _torchOn = false;
   int _seconds = 0;
   Timer? _timer;
+
+  // Sons, filtres en direct, minuteur
+  PickedSound? _sound;
+  Player? _soundPlayer;
+  final List<String> _blobUrls = [];
+  int _filterIndex = 0;
+  bool _showFilters = false;
+  int _timerSeconds = 0; // 0 = tout de suite, 3 ou 10 secondes
+  int? _countdown;
+  bool _countdownCancelled = false;
+  int _durationChoice = 60; // 15 / 30 / 60 secondes
+  String? _toastText;
+  Timer? _toastTimer;
+  final ScrollController _trayScroll = ScrollController();
 
   // Traitement (fusion, diaporama...)
   bool _isProcessing = false;
@@ -84,12 +105,24 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
       _isInitializing = false;
     }
     if (_supportsGallery) _loadGallery();
+    // Son venant d'une vidéo du fil (« utiliser ce son »)
+    final incoming = widget.storyMode ? null : PendingSound.peek();
+    if (incoming != null) {
+      _sound = incoming;
+      _prepareSound(incoming);
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _toastTimer?.cancel();
+    _trayScroll.dispose();
+    _soundPlayer?.dispose();
+    for (final url in _blobUrls) {
+      revokeBlobUrl(url);
+    }
     _controller?.dispose();
     super.dispose();
   }
@@ -98,6 +131,7 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_supportsCamera) return;
     if (state == AppLifecycleState.inactive) {
+      _soundPlayer?.pause();
       _timer?.cancel();
       final old = _controller;
       _controller = null;
@@ -110,7 +144,26 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
     }
   }
 
+// Le son et le filtre choisis dans la caméra suivent jusqu'à l'éditeur
+void _handoff() {
+  _soundPlayer?.pause();
+  if (widget.storyMode) return;
+  final sound = _sound;
+  if (sound != null) {
+    PendingSound.set(sound);
+  } else {
+    PendingSound.clear();
+  }
+  PendingSound.filterIndex = _filterIndex == 0 ? null : _filterIndex;
+}
+
+void _openWeb(List<WebMedia> media) {
+  _handoff();
+  openPublishScreen(context: context, webMedia: media);
+}
+
 void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoBytes, String? fileName, bool isImage = false}) {
+  _handoff();
   if (widget.storyMode) {
     Navigator.push(context, MaterialPageRoute(
       builder: (_) => StoryPreviewScreen(path: videoPath, bytes: videoBytes, fileName: fileName, isVideo: !isImage),
@@ -211,6 +264,23 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
   }
 
   Future<void> _onShutterTap() async {
+    // Compte à rebours en cours : un appui l'annule
+    if (_countdown != null) {
+      _countdownCancelled = true;
+      return;
+    }
+    if (_mode == _CaptureMode.video && !_isRecording && _timerSeconds > 0) {
+      _countdownCancelled = false;
+      for (var n = _timerSeconds; n > 0; n--) {
+        if (!mounted || _countdownCancelled) break;
+        setState(() => _countdown = n);
+        HapticFeedback.selectionClick();
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+      final cancelled = _countdownCancelled;
+      if (mounted) setState(() => _countdown = null);
+      if (cancelled || !mounted) return;
+    }
     if (_mode == _CaptureMode.photo) {
       await _takePhoto();
     } else {
@@ -236,7 +306,13 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         setState(() {
           _isRecording = true;
           _seconds = 0;
+          _showFilters = false;
         });
+        // Le son choisi démarre avec l'enregistrement
+        if (_sound != null) {
+          await _soundPlayer?.seek(Duration.zero);
+          await _soundPlayer?.play();
+        }
         _timer?.cancel();
         _timer = Timer.periodic(const Duration(seconds: 1), (_) {
           if (!mounted) return;
@@ -260,6 +336,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     if (controller == null || !_isRecording) return;
 
     try {
+      _soundPlayer?.pause();
       final file = await controller.stopVideoRecording();
       if (!mounted) return;
       setState(() {
@@ -274,7 +351,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           _openNext(videoBytes: bytes, fileName: name);
         } else {
           // Après le tournage : même éditeur que pour la galerie
-          openPublishScreen(context: context, webMedia: [WebMedia(bytes, name)]);
+          _openWeb([WebMedia(bytes, name)]);
         }
       } else {
         _openNext( videoPath: file.path);
@@ -308,6 +385,85 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     } finally {
       _isBusy = false;
       if (mounted) setState(() => _isProcessing = false);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // SON ET FILTRES EN DIRECT
+  // ---------------------------------------------------------------------------
+
+  Future<void> _prepareSound(PickedSound sound) async {
+    try {
+      String source;
+      if (kIsWeb) {
+        final url = createBlobUrl(sound.bytes, sound.fileName.toLowerCase().endsWith('.mp4') ? 'video/mp4' : 'audio/mpeg');
+        if (url.isEmpty) {
+          _showMessage('Impossible de lire ce son.');
+          return;
+        }
+        _blobUrls.add(url);
+        source = url;
+      } else {
+        final dir = await getTemporaryDirectory();
+        final dot = sound.fileName.lastIndexOf('.');
+        final ext = dot < 0 ? 'mp3' : sound.fileName.substring(dot + 1);
+        final path = '${dir.path}${Platform.pathSeparator}reem_cam_${DateTime.now().microsecondsSinceEpoch}.$ext';
+        await File(path).writeAsBytes(sound.bytes, flush: true);
+        source = Uri.file(path).toString();
+      }
+      final player = _soundPlayer ??= Player();
+      await player.open(Media(source), play: false);
+      await player.setPlaylistMode(PlaylistMode.loop);
+      await player.setVolume(100);
+      // Un son choisi pendant l'enregistrement se cale sur le temps déjà filmé
+      if (_isRecording) {
+        await player.seek(Duration(seconds: _seconds));
+        await player.play();
+      }
+    } catch (_) {
+      _showMessage('Impossible de lire ce son.');
+    }
+  }
+
+  // Bibliothèque de sons (recherche) : utilisable aussi pendant l'enregistrement
+  Future<void> _pickSound() async {
+    final wasRecording = _isRecording;
+    await _soundPlayer?.pause();
+    if (!mounted) return;
+    final sound = await showMusicLibrary(context);
+    if (!mounted) return;
+    if (sound == null) {
+      if (wasRecording && _isRecording && _sound != null) await _soundPlayer?.play();
+      return;
+    }
+    setState(() => _sound = sound);
+    await _prepareSound(sound);
+  }
+
+  void _clearSound() {
+    _soundPlayer?.pause();
+    setState(() => _sound = null);
+    PendingSound.clear();
+  }
+
+  void _showToast(String text) {
+    _toastTimer?.cancel();
+    setState(() => _toastText = text);
+    _toastTimer = Timer(const Duration(milliseconds: 1100), () {
+      if (mounted) setState(() => _toastText = null);
+    });
+  }
+
+  void _setFilter(int index, {bool toast = true}) {
+    final count = ReemFilters.all.length;
+    final next = (index % count + count) % count;
+    if (next == _filterIndex) return;
+    HapticFeedback.selectionClick();
+    setState(() => _filterIndex = next);
+    if (toast) _showToast(ReemFilters.all[next].name);
+    if (_trayScroll.hasClients) {
+      final target = (next * 74.0 - 120).clamp(0.0, _trayScroll.position.maxScrollExtent);
+      _trayScroll.animateTo(target, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
     }
   }
 
@@ -451,7 +607,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           );
         } else {
           // Plusieurs vidéos / photos : tout arrive dans l'éditeur (ligne de clips)
-          openPublishScreen(context: context, webMedia: picked);
+          _openWeb(picked);
         }
         return;
       }
@@ -530,19 +686,40 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       body: Stack(
         fit: StackFit.expand,
         children: [
-          _buildBackground(),
+          // Aperçu plein écran : un balayage à gauche / droite change de filtre
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragEnd: (_isRecording || widget.storyMode || !_supportsCamera)
+                ? null
+                : (details) {
+                    final v = details.primaryVelocity ?? 0;
+                    if (v < -300) _setFilter(_filterIndex + 1);
+                    if (v > 300) _setFilter(_filterIndex - 1);
+                  },
+            onTap: _showFilters ? () => setState(() => _showFilters = false) : null,
+            child: _buildBackground(),
+          ),
           const IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0xB3000000), Color(0x00000000), Color(0x00000000), Color(0xE6000000)],
-                  stops: [0, 0.2, 0.58, 1],
+                  colors: [Color(0x99000000), Color(0x00000000), Color(0x00000000), Color(0xCC000000)],
+                  stops: [0, 0.2, 0.6, 1],
                 ),
               ),
             ),
           ),
+          // Cadre lumineux pendant l'enregistrement
+          if (_isRecording)
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: ReemColors.like.withValues(alpha: 0.55), width: 3),
+                ),
+              ),
+            ),
           SafeArea(
             child: Column(
               children: [
@@ -554,6 +731,54 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               ],
             ),
           ),
+          // Nom du filtre qui apparaît quand on balaye
+          if (_toastText != null)
+            Center(
+              child: IgnorePointer(
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey(_toastText),
+                  tween: Tween(begin: 0.7, end: 1),
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutBack,
+                  builder: (context, v, child) => Transform.scale(scale: v, child: child),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(30),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: Text(
+                      _toastText!,
+                      style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 0.5),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          // Compte à rebours géant
+          if (_countdown != null)
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black26,
+                child: Center(
+                  child: TweenAnimationBuilder<double>(
+                    key: ValueKey(_countdown),
+                    tween: Tween(begin: 1.6, end: 1),
+                    duration: const Duration(milliseconds: 600),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, v, child) => Transform.scale(scale: v, child: Opacity(opacity: (2 - v).clamp(0.2, 1.0), child: child)),
+                    child: ShaderMask(
+                      shaderCallback: (r) => ReemColors.gradient.createShader(r),
+                      child: Text(
+                        '$_countdown',
+                        style: const TextStyle(color: Colors.white, fontSize: 170, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (_isProcessing)
             Positioned.fill(
               child: ColoredBox(
@@ -583,11 +808,10 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     }
 
     if (_supportsCamera && controller != null && controller.value.isInitialized) {
-      final fixed = _previewSize;
-      if (fixed == null) return SizedBox.expand(child: CameraPreview(controller));
-
-      // Remplit toujours tout l'écran (comme TikTok), avant et pendant l'enregistrement
-      return ClipRect(
+      final fixed = _previewSize ?? const Size(1080, 1920);
+      // Taille figée au démarrage : l'aperçu remplit TOUT l'écran et ne rétrécit jamais,
+      // ni au début ni pendant l'enregistrement. Le filtre choisi s'applique en direct.
+      Widget preview = ClipRect(
         child: SizedBox.expand(
           child: FittedBox(
             fit: BoxFit.cover,
@@ -600,6 +824,9 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           ),
         ),
       );
+      final filter = ReemFilters.all[_filterIndex];
+      if (!filter.isNone) preview = ColorFiltered(colorFilter: filter.colorFilter, child: preview);
+      return preview;
     }
 
     return const DecoratedBox(
@@ -636,47 +863,104 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     );
   }
 
+  Widget _buildSoundPill() {
+    final has = _sound != null;
+    return GestureDetector(
+      onTap: _pickSound,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 230),
+        padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ShaderMask(
+              shaderCallback: (r) => ReemColors.gradient.createShader(r),
+              child: const Icon(Icons.music_note_rounded, color: Colors.white, size: 18),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                has ? (_sound!.title.isEmpty ? 'Son choisi' : _sound!.title) : 'Ajouter un son',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800),
+              ),
+            ),
+            const SizedBox(width: 4),
+            if (has)
+              GestureDetector(
+                onTap: _clearSound,
+                child: const Padding(
+                  padding: EdgeInsets.all(3),
+                  child: Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                ),
+              )
+            else
+              const Padding(
+                padding: EdgeInsets.only(right: 6),
+                child: Icon(Icons.search_rounded, color: Colors.white70, size: 16),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildTopBar() {
+    final canFlip = _supportsCamera && !_isRecording && _cameras.length > 1;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _glass(onTap: () => Navigator.of(context).pop(), child: const Icon(Icons.close_rounded, color: Colors.white, size: 24)),
+          _glass(onTap: _isRecording ? null : () => Navigator.of(context).pop(), child: const Icon(Icons.close_rounded, color: Colors.white, size: 24)),
           Expanded(
-            child: Center(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: _isRecording
-                    ? Container(
-                        key: const ValueKey('rec'),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                        decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(20)),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.fiber_manual_record, color: Colors.white, size: 12),
-                            const SizedBox(width: 6),
-                            Text(
-                              '${_clock(_seconds)} / ${_clock(_maxSeconds)}',
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
-                            ),
-                          ],
+            child: Column(
+              children: [
+                if (!widget.storyMode && _supportsCamera) _buildSoundPill(),
+                const SizedBox(height: 8),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: _isRecording
+                      ? Container(
+                          key: const ValueKey('rec'),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                          decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(20)),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.fiber_manual_record, color: Colors.white, size: 12),
+                              const SizedBox(width: 6),
+                              Text(
+                                '${_clock(_seconds)} / ${_clock(_maxSeconds)}',
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
+                              ),
+                            ],
+                          ),
+                        )
+                      : _glass(
+                          key: const ValueKey('hint'),
+                          circle: false,
+                          size: 30,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(
+                            widget.storyMode ? 'Story · 30 s max' : 'Max $_maxSeconds s',
+                            style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
                         ),
-                      )
-                    : _glass(
-                        key: const ValueKey('hint'),
-                        circle: false,
-                        size: 34,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        child: Text(
-                          widget.storyMode ? 'Story · 30 s max' : 'Max ${_maxSeconds} s',
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-              ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 44),
+          _glass(
+            onTap: canFlip ? _flipCamera : null,
+            child: Icon(Icons.flip_camera_ios_rounded, color: canFlip ? Colors.white : Colors.white30, size: 24),
+          ),
         ],
       ),
     );
@@ -687,7 +971,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
 
     Widget tool(IconData icon, String label, VoidCallback? onTap, {bool active = false}) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(vertical: 7),
         child: GestureDetector(
           onTap: onTap,
           child: Column(
@@ -712,28 +996,146 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       );
     }
 
-    final canFlip = !_isRecording && _cameras.length > 1;
     return Padding(
       padding: const EdgeInsets.only(right: 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          tool(Icons.flip_camera_ios_rounded, 'Retourner', canFlip ? _flipCamera : null),
           tool(_torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded, 'Flash', _toggleTorch, active: _torchOn),
+          if (!widget.storyMode) ...[
+            tool(
+              Icons.timer_rounded,
+              _timerSeconds == 0 ? 'Minuteur' : '${_timerSeconds}s',
+              _isRecording || _mode == _CaptureMode.photo
+                  ? null
+                  : () => setState(() => _timerSeconds = _timerSeconds == 0 ? 3 : (_timerSeconds == 3 ? 10 : 0)),
+              active: _timerSeconds > 0,
+            ),
+            tool(
+              Icons.hourglass_bottom_rounded,
+              '$_durationChoice s',
+              _isRecording ? null : () => setState(() => _durationChoice = _durationChoice == 15 ? 30 : (_durationChoice == 30 ? 60 : 15)),
+            ),
+          ],
         ],
+      ),
+    );
+  }
+
+  // Plateau de filtres : cercles défilants, aperçu avec la couleur du filtre
+  Widget _buildFilterTray() {
+    return SizedBox(
+      height: 96,
+      child: ListView.builder(
+        controller: _trayScroll,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        itemCount: ReemFilters.all.length,
+        itemBuilder: (context, i) {
+          final f = ReemFilters.all[i];
+          final selected = i == _filterIndex;
+          return GestureDetector(
+            onTap: () => _setFilter(i, toast: false),
+            child: SizedBox(
+              width: 74,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: selected ? 58 : 52,
+                    height: selected ? 58 : 52,
+                    padding: const EdgeInsets.all(2.5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: selected ? ReemColors.gradient : null,
+                      color: selected ? null : Colors.white24,
+                    ),
+                    child: ClipOval(
+                      child: ColorFiltered(
+                        colorFilter: f.colorFilter,
+                        child: const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [Color(0xFFFFC371), Color(0xFFE05A8A), Color(0xFF3E6FD9), Color(0xFF2AA876)],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    f.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selected ? Colors.white : Colors.white70,
+                      fontSize: 10.5,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                      shadows: reemTextShadow,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildFiltersButton() {
+    final active = _filterIndex != 0;
+    return GestureDetector(
+      onTap: widget.storyMode || _isRecording ? null : () => setState(() => _showFilters = !_showFilters),
+      child: SizedBox(
+        width: 64,
+        child: widget.storyMode
+            ? const SizedBox.shrink()
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      gradient: active || _showFilters ? ReemColors.gradient : null,
+                      color: active || _showFilters ? null : Colors.black45,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 1.5),
+                    ),
+                    child: Icon(Icons.auto_awesome_rounded, color: _isRecording ? Colors.white38 : Colors.white, size: 28),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    active ? ReemFilters.all[_filterIndex].name : 'Filtres',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: reemTextShadow),
+                  ),
+                ],
+              ),
       ),
     );
   }
 
   Widget _buildBottomArea() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+            child: _showFilters && !widget.storyMode && _supportsCamera ? _buildFilterTray() : const SizedBox(width: double.infinity),
+          ),
           if (_supportsCamera && !kIsWeb) ...[
             _buildModeSwitch(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
           ],
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 30),
@@ -742,7 +1144,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               children: [
                 _buildGalleryButton(),
                 if (_supportsCamera) _buildShutter() else const SizedBox(width: 92),
-                const SizedBox(width: 64),
+                _buildFiltersButton(),
               ],
             ),
           ),
