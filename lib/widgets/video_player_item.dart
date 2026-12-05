@@ -1168,12 +1168,12 @@ void _applyStoredInteraction() {
             );
           }
 
-          // Clavier ouvert : la fenêtre des commentaires prend presque toute la place pour que
-          // le champ d'écriture reste visible ; sinon elle occupe un peu plus de la moitié.
-          final keyboardOpen = MediaQueryData.fromView(View.of(context)).viewInsets.bottom > 0;
-          final commentsHeight = keyboardOpen
-              ? constraints.maxHeight * 0.92
-              : math.min(constraints.maxHeight * 0.9, math.max(330.0, constraints.maxHeight * 0.56));
+          // Comme TikTok : la fenêtre garde la même taille (environ la moitié de l'écran). Quand le clavier
+          // s'ouvre, elle monte juste au-dessus de lui et la vidéo reste visible en haut.
+          final keyboard = MediaQueryData.fromView(View.of(context)).viewInsets.bottom;
+          final fullHeight = constraints.maxHeight + (keyboard > 0 ? keyboard : 0);
+          final wanted = math.max(300.0, fullHeight * 0.46);
+          final commentsHeight = math.min(wanted, math.max(200.0, constraints.maxHeight - 110));
           return Column(
             children: [
               Expanded(child: _buildVideoSurface()),
