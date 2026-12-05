@@ -16,6 +16,7 @@ import 'package:photo_manager/photo_manager.dart';
 import '../services/blob_url_stub.dart' if (dart.library.js_interop) '../services/blob_url_web.dart';
 import '../services/pending_sound.dart';
 import '../services/reem_filters.dart';
+import '../services/web_video_look_stub.dart' if (dart.library.js_interop) '../services/web_video_look_web.dart';
 import '../widgets/music_library_sheet.dart';
 
 import '../services/web_media.dart';
@@ -38,7 +39,7 @@ final bool storyMode;
   State<UploadScreen> createState() => _UploadScreenState();
 }
 
-class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver {
+class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int get _maxSeconds => widget.storyMode ? 30 : _durationChoice;
   static const int _maxItems = 12;
   static const int _pageSize = 24;
@@ -73,6 +74,15 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   String? _toastText;
   Timer? _toastTimer;
   final ScrollController _trayScroll = ScrollController();
+  late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(seconds: 6))..repeat();
+  bool _grid = false;
+  Timer? _lookTimer;
+
+  // Navigateur : l'aperçu est un élément HTML, le filtre lui est appliqué en SVG
+  void _applyLook() {
+    if (!kIsWeb) return;
+    applyVideoLook(ReemFilters.all[_filterIndex].matrix);
+  }
 
   // Traitement (fusion, diaporama...)
   bool _isProcessing = false;
@@ -105,6 +115,12 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
       _isInitializing = false;
     }
     if (_supportsGallery) _loadGallery();
+    if (kIsWeb) {
+      // Au retour de l'éditeur (qui retire le filtre de la page), on remet celui de la caméra
+      _lookTimer = Timer.periodic(const Duration(milliseconds: 800), (_) {
+        if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) _applyLook();
+      });
+    }
     // Son venant d'une vidéo du fil (« utiliser ce son »)
     final incoming = widget.storyMode ? null : PendingSound.peek();
     if (incoming != null) {
@@ -118,6 +134,9 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _toastTimer?.cancel();
+    _lookTimer?.cancel();
+    _spin.dispose();
+    if (kIsWeb) applyVideoLook(null);
     _trayScroll.dispose();
     _soundPlayer?.dispose();
     for (final url in _blobUrls) {
@@ -224,6 +243,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         _torchOn = false;
         _isInitializing = false;
       });
+      _applyLook();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isInitializing = false);
@@ -460,6 +480,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     if (next == _filterIndex) return;
     HapticFeedback.selectionClick();
     setState(() => _filterIndex = next);
+    _applyLook();
     if (toast) _showToast(ReemFilters.all[next].name);
     if (_trayScroll.hasClients) {
       final target = (next * 74.0 - 120).clamp(0.0, _trayScroll.position.maxScrollExtent);
@@ -711,12 +732,22 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               ),
             ),
           ),
-          // Cadre lumineux pendant l'enregistrement
+          // Grille de cadrage (règle des tiers)
+          if (_grid)
+            const IgnorePointer(child: CustomPaint(painter: _GridPainter(), size: Size.infinite)),
+          // Barre de progression tout en haut pendant l'enregistrement
           if (_isRecording)
-            IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.all(color: ReemColors.like.withValues(alpha: 0.55), width: 3),
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: SafeArea(
+                bottom: false,
+                child: LinearProgressIndicator(
+                  value: (_seconds / _maxSeconds).clamp(0.0, 1.0),
+                  minHeight: 4,
+                  color: ReemColors.accent,
+                  backgroundColor: Colors.white24,
                 ),
               ),
             ),
@@ -825,7 +856,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         ),
       );
       final filter = ReemFilters.all[_filterIndex];
-      if (!filter.isNone) preview = ColorFiltered(colorFilter: filter.colorFilter, child: preview);
+      if (!kIsWeb && !filter.isNone) preview = ColorFiltered(colorFilter: filter.colorFilter, child: preview);
       return preview;
     }
 
@@ -868,43 +899,40 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     return GestureDetector(
       onTap: _pickSound,
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 230),
-        padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
+        constraints: const BoxConstraints(maxWidth: 240),
+        padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
         decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.45),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+          gradient: LinearGradient(
+            colors: [
+              ReemColors.primary.withValues(alpha: has ? 0.75 : 0.45),
+              ReemColors.accent.withValues(alpha: has ? 0.75 : 0.45),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+          boxShadow: [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.35), blurRadius: 14)],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ShaderMask(
-              shaderCallback: (r) => ReemColors.gradient.createShader(r),
-              child: const Icon(Icons.music_note_rounded, color: Colors.white, size: 18),
-            ),
-            const SizedBox(width: 6),
+            const _EqualizerBars(),
+            const SizedBox(width: 8),
             Flexible(
               child: Text(
-                has ? (_sound!.title.isEmpty ? 'Son choisi' : _sound!.title) : 'Ajouter un son',
+                has ? (_sound!.title.isEmpty ? 'Son choisi' : _sound!.title) : 'Choisir un son',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800),
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
             if (has)
               GestureDetector(
                 onTap: _clearSound,
-                child: const Padding(
-                  padding: EdgeInsets.all(3),
-                  child: Icon(Icons.close_rounded, color: Colors.white70, size: 18),
-                ),
+                child: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
               )
             else
-              const Padding(
-                padding: EdgeInsets.only(right: 6),
-                child: Icon(Icons.search_rounded, color: Colors.white70, size: 16),
-              ),
+              const Icon(Icons.search_rounded, color: Colors.white, size: 17),
           ],
         ),
       ),
@@ -918,86 +946,83 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _glass(onTap: _isRecording ? null : () => Navigator.of(context).pop(), child: const Icon(Icons.close_rounded, color: Colors.white, size: 24)),
+          _glass(
+            onTap: _isRecording ? null : () => Navigator.of(context).pop(),
+            child: const Icon(Icons.close_rounded, color: Colors.white, size: 24),
+          ),
           Expanded(
             child: Column(
               children: [
                 if (!widget.storyMode && _supportsCamera) _buildSoundPill(),
                 const SizedBox(height: 8),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  child: _isRecording
-                      ? Container(
-                          key: const ValueKey('rec'),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                          decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(20)),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.fiber_manual_record, color: Colors.white, size: 12),
-                              const SizedBox(width: 6),
-                              Text(
-                                '${_clock(_seconds)} / ${_clock(_maxSeconds)}',
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
-                              ),
-                            ],
-                          ),
-                        )
-                      : _glass(
-                          key: const ValueKey('hint'),
-                          circle: false,
-                          size: 30,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          child: Text(
-                            widget.storyMode ? 'Story · 30 s max' : 'Max $_maxSeconds s',
-                            style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700),
-                          ),
+                if (_isRecording)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(20)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const _PulseDot(),
+                        const SizedBox(width: 7),
+                        Text(
+                          _clock(_seconds),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 0.5),
                         ),
-                ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
           _glass(
             onTap: canFlip ? _flipCamera : null,
-            child: Icon(Icons.flip_camera_ios_rounded, color: canFlip ? Colors.white : Colors.white30, size: 24),
+            child: Icon(Icons.cameraswitch_rounded, color: canFlip ? Colors.white : Colors.white30, size: 24),
           ),
         ],
       ),
     );
   }
 
+  // Capsule d'outils à droite : flash, minuteur, durée, grille
   Widget _buildSideTools() {
     if (!_supportsCamera || _controller == null) return const SizedBox.shrink();
 
     Widget tool(IconData icon, String label, VoidCallback? onTap, {bool active = false}) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: GestureDetector(
-          onTap: onTap,
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 46,
-                height: 46,
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
-                  gradient: active ? ReemColors.gradient : null,
-                  color: active ? null : Colors.black.withValues(alpha: 0.38),
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+                  gradient: active ? ReemColors.gradient : null,
+                  boxShadow: active ? [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.5), blurRadius: 12)] : null,
                 ),
-                child: Icon(icon, color: onTap == null ? Colors.white30 : Colors.white, size: 24),
+                child: Icon(icon, color: onTap == null ? Colors.white30 : Colors.white, size: 22),
               ),
-              const SizedBox(height: 3),
-              Text(label, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600, shadows: reemTextShadow)),
+              const SizedBox(height: 2),
+              Text(label, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700, shadows: reemTextShadow)),
             ],
           ),
         ),
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.only(right: 14),
+    return Container(
+      margin: const EdgeInsets.only(right: 10),
+      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 3),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1005,7 +1030,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           if (!widget.storyMode) ...[
             tool(
               Icons.timer_rounded,
-              _timerSeconds == 0 ? 'Minuteur' : '${_timerSeconds}s',
+              _timerSeconds == 0 ? 'Minuteur' : '$_timerSeconds s',
               _isRecording || _mode == _CaptureMode.photo
                   ? null
                   : () => setState(() => _timerSeconds = _timerSeconds == 0 ? 3 : (_timerSeconds == 3 ? 10 : 0)),
@@ -1017,15 +1042,16 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               _isRecording ? null : () => setState(() => _durationChoice = _durationChoice == 15 ? 30 : (_durationChoice == 30 ? 60 : 15)),
             ),
           ],
+          tool(Icons.grid_on_rounded, 'Grille', () => setState(() => _grid = !_grid), active: _grid),
         ],
       ),
     );
   }
 
-  // Plateau de filtres : cercles défilants, aperçu avec la couleur du filtre
+  // Filtres toujours visibles au-dessus du déclencheur (touche un cercle ou balaie l'écran)
   Widget _buildFilterTray() {
     return SizedBox(
-      height: 96,
+      height: 82,
       child: ListView.builder(
         controller: _trayScroll,
         scrollDirection: Axis.horizontal,
@@ -1037,19 +1063,20 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           return GestureDetector(
             onTap: () => _setFilter(i, toast: false),
             child: SizedBox(
-              width: 74,
+              width: 66,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
-                    width: selected ? 58 : 52,
-                    height: selected ? 58 : 52,
+                    width: selected ? 52 : 44,
+                    height: selected ? 52 : 44,
                     padding: const EdgeInsets.all(2.5),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: selected ? ReemColors.gradient : null,
-                      color: selected ? null : Colors.white24,
+                      color: selected ? null : Colors.white30,
+                      boxShadow: selected ? [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.6), blurRadius: 12)] : null,
                     ),
                     child: ClipOval(
                       child: ColorFiltered(
@@ -1066,15 +1093,15 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                       ),
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 3),
                   Text(
                     f.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: selected ? Colors.white : Colors.white70,
-                      fontSize: 10.5,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                      fontSize: 10,
+                      fontWeight: selected ? FontWeight.w900 : FontWeight.w600,
                       shadows: reemTextShadow,
                     ),
                   ),
@@ -1087,10 +1114,11 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     );
   }
 
-  Widget _buildFiltersButton() {
-    final active = _filterIndex != 0;
+  // Bouton rond à droite du déclencheur : choisir / changer le son (aussi pendant l'enregistrement)
+  Widget _buildSoundButton() {
+    final has = _sound != null;
     return GestureDetector(
-      onTap: widget.storyMode || _isRecording ? null : () => setState(() => _showFilters = !_showFilters),
+      onTap: widget.storyMode ? null : _pickSound,
       child: SizedBox(
         width: 64,
         child: widget.storyMode
@@ -1102,20 +1130,16 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                     width: 54,
                     height: 54,
                     decoration: BoxDecoration(
-                      gradient: active || _showFilters ? ReemColors.gradient : null,
-                      color: active || _showFilters ? null : Colors.black45,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 1.5),
+                      shape: BoxShape.circle,
+                      gradient: has ? ReemColors.gradient : null,
+                      color: has ? null : Colors.black45,
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.55), width: 1.5),
+                      boxShadow: has ? [BoxShadow(color: ReemColors.accent.withValues(alpha: 0.5), blurRadius: 14)] : null,
                     ),
-                    child: Icon(Icons.auto_awesome_rounded, color: _isRecording ? Colors.white38 : Colors.white, size: 28),
+                    child: const Icon(Icons.library_music_rounded, color: Colors.white, size: 26),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    active ? ReemFilters.all[_filterIndex].name : 'Filtres',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: reemTextShadow),
-                  ),
+                  const Text('Sons', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: reemTextShadow)),
                 ],
               ),
       ),
@@ -1123,28 +1147,37 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
   }
 
   Widget _buildBottomArea() {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+    return Container(
+      padding: const EdgeInsets.only(top: 6, bottom: 12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.55)],
+        ),
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           AnimatedSize(
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOut,
-            child: _showFilters && !widget.storyMode && _supportsCamera ? _buildFilterTray() : const SizedBox(width: double.infinity),
+            child: !widget.storyMode && _supportsCamera && !_isRecording
+                ? _buildFilterTray()
+                : const SizedBox(width: double.infinity),
           ),
           if (_supportsCamera && !kIsWeb) ...[
             _buildModeSwitch(),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
           ],
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 30),
+            padding: const EdgeInsets.symmetric(horizontal: 28),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 _buildGalleryButton(),
                 if (_supportsCamera) _buildShutter() else const SizedBox(width: 92),
-                _buildFiltersButton(),
+                _supportsCamera ? _buildSoundButton() : const SizedBox(width: 64),
               ],
             ),
           ),
@@ -1153,66 +1186,90 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     );
   }
 
+  // Choix VIDÉO / PHOTO : texte qui s'illumine avec un point dégradé dessous
   Widget _buildModeSwitch() {
     Widget option(_CaptureMode mode, String label) {
       final selected = _mode == mode;
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _isRecording ? null : () => setState(() => _mode = mode),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-          decoration: BoxDecoration(
-            gradient: selected ? ReemColors.gradient : null,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? Colors.white : Colors.white70,
-              fontWeight: FontWeight.w800,
-              fontSize: 12.5,
-              letterSpacing: 1,
-            ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 200),
+                style: TextStyle(
+                  color: selected ? Colors.white : Colors.white60,
+                  fontWeight: selected ? FontWeight.w900 : FontWeight.w700,
+                  fontSize: selected ? 15 : 13,
+                  letterSpacing: 1.2,
+                  shadows: reemTextShadow,
+                ),
+                child: Text(label),
+              ),
+              const SizedBox(height: 4),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: selected ? 22 : 0,
+                height: 4,
+                decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(2)),
+              ),
+            ],
           ),
         ),
       );
     }
 
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [option(_CaptureMode.video, 'VIDÉO'), option(_CaptureMode.photo, 'PHOTO')],
-      ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [option(_CaptureMode.video, 'VIDÉO'), option(_CaptureMode.photo, 'PHOTO')],
     );
   }
 
+  // Déclencheur : anneau dégradé qui tourne, halo lumineux, point rouge qui devient carré
   Widget _buildShutter() {
     final isPhoto = _mode == _CaptureMode.photo;
     return GestureDetector(
       onTap: _onShutterTap,
       child: SizedBox(
-        width: 92,
-        height: 92,
+        width: 98,
+        height: 98,
         child: Stack(
           alignment: Alignment.center,
           children: [
-            // anneau dégradé violet → orange (progression pendant l'enregistrement)
             Container(
               width: 92,
               height: 92,
-              decoration: const BoxDecoration(shape: BoxShape.circle, gradient: ReemColors.gradient),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: (_isRecording ? ReemColors.like : ReemColors.primary).withValues(alpha: 0.55),
+                    blurRadius: _isRecording ? 26 : 22,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+            ),
+            RotationTransition(
+              turns: _spin,
+              child: Container(
+                width: 92,
+                height: 92,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: SweepGradient(
+                    colors: [ReemColors.primary, Color(0xFFD56BB5), ReemColors.accent, Color(0xFFD56BB5), ReemColors.primary],
+                  ),
+                ),
+              ),
             ),
             Container(
-              width: 84,
-              height: 84,
-              decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.black),
+              width: 82,
+              height: 82,
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0E0A18)),
             ),
             if (_isRecording)
               SizedBox(
@@ -1221,20 +1278,20 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                 child: CircularProgressIndicator(
                   value: (_seconds / _maxSeconds).clamp(0.0, 1.0),
                   strokeWidth: 5,
-                  color: ReemColors.gold,
+                  color: Colors.white,
                   backgroundColor: Colors.white12,
                 ),
               ),
             AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              width: _isRecording ? 34 : 70,
-              height: _isRecording ? 34 : 70,
+              width: _isRecording ? 32 : 68,
+              height: _isRecording ? 32 : 68,
               decoration: BoxDecoration(
                 color: isPhoto ? Colors.white : ReemColors.like,
-                borderRadius: BorderRadius.circular(_isRecording ? 9 : 35),
+                borderRadius: BorderRadius.circular(_isRecording ? 9 : 34),
               ),
               child: !_isRecording && !isPhoto
-                  ? const Icon(Icons.videocam_rounded, color: Colors.white, size: 28)
+                  ? const Icon(Icons.videocam_rounded, color: Colors.white, size: 30)
                   : null,
             ),
           ],
@@ -1243,7 +1300,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     );
   }
 
-  // À gauche du déclencheur : ouvre directement la galerie (sélection multiple)
+  // À gauche du déclencheur : galerie (photos et vidéos du téléphone)
   Widget _buildGalleryButton() {
     return GestureDetector(
       onTap: _isRecording ? null : _openGallery,
@@ -1255,16 +1312,19 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
             Container(
               width: 54,
               height: 54,
+              padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
-                color: Colors.black45,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: Colors.white, width: 2),
+                gradient: ReemColors.gradient,
+                borderRadius: BorderRadius.circular(16),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 child: _latestAsset != null
                     ? _AssetThumb(asset: _latestAsset!, showDuration: false)
-                    : const Icon(Icons.photo_library_rounded, color: Colors.white, size: 26),
+                    : const ColoredBox(
+                        color: Color(0xFF0E0A18),
+                        child: Icon(Icons.photo_library_rounded, color: Colors.white, size: 26),
+                      ),
               ),
             ),
             const SizedBox(height: 4),
@@ -1562,4 +1622,90 @@ class _GalleryPickerSheetState extends State<_GalleryPickerSheet> {
       ],
     );
   }
+}
+
+
+/// Petites barres qui dansent (indique le son)
+class _EqualizerBars extends StatefulWidget {
+  const _EqualizerBars();
+
+  @override
+  State<_EqualizerBars> createState() => _EqualizerBarsState();
+}
+
+class _EqualizerBarsState extends State<_EqualizerBars> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 18,
+      height: 16,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) {
+          double h(double phase) => 5 + 11 * (0.5 + 0.5 * math.sin((_c.value + phase) * 2 * math.pi));
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (final p in [0.0, 0.33, 0.66])
+                Container(width: 4, height: h(p), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(2))),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Point qui clignote pendant l'enregistrement
+class _PulseDot extends StatefulWidget {
+  const _PulseDot();
+
+  @override
+  State<_PulseDot> createState() => _PulseDotState();
+}
+
+class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 700))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: Tween(begin: 0.3, end: 1.0).animate(_c),
+      child: const Icon(Icons.fiber_manual_record, color: Colors.white, size: 13),
+    );
+  }
+}
+
+/// Grille de cadrage 3 x 3
+class _GridPainter extends CustomPainter {
+  const _GridPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.35)
+      ..strokeWidth = 1;
+    for (var i = 1; i < 3; i++) {
+      canvas.drawLine(Offset(size.width * i / 3, 0), Offset(size.width * i / 3, size.height), paint);
+      canvas.drawLine(Offset(0, size.height * i / 3), Offset(size.width, size.height * i / 3), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

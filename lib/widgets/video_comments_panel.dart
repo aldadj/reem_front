@@ -577,8 +577,10 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
             : BorderRadius.zero,
       ),
       clipBehavior: Clip.antiAlias,
-      child: SafeArea(
-        top: false,
+      child: Padding(
+        // Le contenu du fil n'a plus de zone de sécurité : on lit celle de l'écran réel,
+        // sinon le champ d'écriture passe sous les boutons système du téléphone.
+        padding: EdgeInsets.only(bottom: MediaQueryData.fromView(View.of(context)).padding.bottom),
         child: Column(
           children: [
             // Poignée + en-tête

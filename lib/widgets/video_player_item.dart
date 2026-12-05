@@ -1169,10 +1169,12 @@ void _applyStoredInteraction() {
             );
           }
 
-          final commentsHeight = math.min(
-            constraints.maxHeight * 0.52,
-            math.max(180.0, constraints.maxHeight * 0.38),
-          );
+          // Clavier ouvert : la fenêtre des commentaires prend presque toute la place pour que
+          // le champ d'écriture reste visible ; sinon elle occupe un peu plus de la moitié.
+          final keyboardOpen = MediaQueryData.fromView(View.of(context)).viewInsets.bottom > 0;
+          final commentsHeight = keyboardOpen
+              ? constraints.maxHeight * 0.92
+              : math.min(constraints.maxHeight * 0.9, math.max(330.0, constraints.maxHeight * 0.56));
           return Column(
             children: [
               Expanded(child: _buildVideoSurface()),
