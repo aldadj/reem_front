@@ -1168,12 +1168,15 @@ void _applyStoredInteraction() {
             );
           }
 
-          // Comme TikTok : la fenêtre garde la même taille (environ la moitié de l'écran). Quand le clavier
-          // s'ouvre, elle monte juste au-dessus de lui et la vidéo reste visible en haut.
+          // Comme TikTok : sans clavier, la fenêtre fait un peu moins de la moitié de l'écran.
+          // Clavier ouvert : la vidéo garde environ 27 % de l'écran en haut, le champ de saisie est
+          // collé au clavier, et la liste des commentaires se réduit entre les deux.
           final keyboard = MediaQueryData.fromView(View.of(context)).viewInsets.bottom;
-          final fullHeight = constraints.maxHeight + (keyboard > 0 ? keyboard : 0);
-          final wanted = math.max(300.0, fullHeight * 0.46);
-          final commentsHeight = math.min(wanted, math.max(200.0, constraints.maxHeight - 110));
+          final keyboardOpen = keyboard > 0;
+          final fullHeight = constraints.maxHeight + (keyboardOpen ? keyboard : 0);
+          final commentsHeight = keyboardOpen
+              ? math.max(190.0, constraints.maxHeight - fullHeight * 0.27)
+              : math.min(constraints.maxHeight * 0.9, math.max(300.0, fullHeight * 0.46));
           return Column(
             children: [
               Expanded(child: _buildVideoSurface()),

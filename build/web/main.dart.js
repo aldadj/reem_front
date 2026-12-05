@@ -126366,18 +126366,20 @@ $1(a){$.Rz().sn(0,!1)
 return!1},
 $S:4}
 A.b3j.prototype={
-$2(a,b){var s,r,q,p=null,o=this.a,n=o.a,m=n.c,l=new A.KI(n.y,m.f,m.a,o.gQ4(),new A.b3i(o),p)
-if(b.b>=768){n=t.p
-n=A.b([A.bl(A.aI(A.b([A.bl(o.YT(),1),o.alX()],n),B.k,B.j,B.m),1)],n)
-if(o.ax)n.push(A.b9(l,p,360))
-return A.aS(n,B.k,B.j,B.m,0)}s=A.rD(a)
+$2(a,b){var s,r,q,p,o,n=null,m=this.a,l=m.a,k=l.c,j=new A.KI(l.y,k.f,k.a,m.gQ4(),new A.b3i(m),n)
+if(b.b>=768){l=t.p
+l=A.b([A.bl(A.aI(A.b([A.bl(m.YT(),1),m.alX()],l),B.k,B.j,B.m),1)],l)
+if(m.ax)l.push(A.b9(j,n,360))
+return A.aS(l,B.k,B.j,B.m,0)}s=A.rD(a)
 s.toString
-r=A.b8l(s,p).f.d
-n=b.d
-q=Math.min(Math.max(300,(n+(r>0?r:0))*0.46),Math.max(200,n-110))
-n=A.b([A.bl(o.YT(),1)],t.p)
-if(o.ax)n.push(A.b9(l,q,p))
-return A.aI(n,B.k,B.j,B.m)},
+r=A.b8l(s,n).f.d
+q=r>0
+l=b.d
+p=l+(q?r:0)
+o=q?Math.max(190,l-p*0.27):Math.min(l*0.9,Math.max(300,p*0.46))
+l=A.b([A.bl(m.YT(),1)],t.p)
+if(m.ax)l.push(A.b9(j,o,n))
+return A.aI(l,B.k,B.j,B.m)},
 $S:799}
 A.b3i.prototype={
 $1(a){var s,r=this.a
