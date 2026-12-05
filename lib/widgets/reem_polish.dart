@@ -1,5 +1,4 @@
-import 'dart:math' as math;
-
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/reem_theme.dart';
@@ -71,10 +70,13 @@ class _SpinningDiscState extends State<SpinningDisc> with SingleTickerProviderSt
 
 /// Légende : #hashtags en couleur, « voir plus » pour déplier.
 class ExpandableCaption extends StatefulWidget {
-  const ExpandableCaption({super.key, required this.text, this.secondary});
+  const ExpandableCaption({super.key, required this.text, this.secondary, this.onHashtag});
 
   final String text;
   final String? secondary;
+
+  /// Appelé avec le hashtag (sans le #) quand on le touche
+  final void Function(String tag)? onHashtag;
 
   @override
   State<ExpandableCaption> createState() => _ExpandableCaptionState();
@@ -82,6 +84,15 @@ class ExpandableCaption extends StatefulWidget {
 
 class _ExpandableCaptionState extends State<ExpandableCaption> {
   bool _open = false;
+  final List<TapGestureRecognizer> _recognizers = [];
+
+  @override
+  void dispose() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    super.dispose();
+  }
 
   List<InlineSpan> _spans(String text, TextStyle base) {
     final spans = <InlineSpan>[];
@@ -89,8 +100,12 @@ class _ExpandableCaptionState extends State<ExpandableCaption> {
     var last = 0;
     for (final m in re.allMatches(text)) {
       if (m.start > last) spans.add(TextSpan(text: text.substring(last, m.start), style: base));
+      final tag = m.group(0)!.substring(1);
+      final recognizer = TapGestureRecognizer()..onTap = () => widget.onHashtag?.call(tag);
+      _recognizers.add(recognizer);
       spans.add(TextSpan(
         text: m.group(0),
+        recognizer: recognizer,
         style: base.copyWith(color: const Color(0xFFFFB067), fontWeight: FontWeight.w800),
       ));
       last = m.end;
@@ -101,6 +116,10 @@ class _ExpandableCaptionState extends State<ExpandableCaption> {
 
   @override
   Widget build(BuildContext context) {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
     const main = TextStyle(color: Colors.white, fontSize: 14.5, height: 1.3, shadows: reemTextShadow);
     const sub = TextStyle(color: Colors.white70, fontSize: 13, height: 1.3, shadows: reemTextShadow);
     final long = widget.text.length + (widget.secondary?.length ?? 0) > 90;
@@ -144,96 +163,40 @@ class _ExpandableCaptionState extends State<ExpandableCaption> {
   }
 }
 
-/// Écran de chargement façon « squelette » avec reflet : plus élégant qu'un cercle qui tourne.
-class FeedSkeleton extends StatefulWidget {
-  const FeedSkeleton({super.key});
+/// Petits badges à côté d'un nom : vérifié (coche) et créateur (étoile).
+class UserBadges extends StatelessWidget {
+  const UserBadges({super.key, this.verified = false, this.creator = false, this.size = 16});
 
-  @override
-  State<FeedSkeleton> createState() => _FeedSkeletonState();
-}
-
-class _FeedSkeletonState extends State<FeedSkeleton> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  Widget _block(double w, double h, {double r = 8, bool circle = false}) => Container(
-        width: w,
-        height: h,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.10),
-          shape: circle ? BoxShape.circle : BoxShape.rectangle,
-          borderRadius: circle ? null : BorderRadius.circular(r),
-        ),
-      );
+  final bool verified;
+  final bool creator;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: const Color(0xFF0E0A18),
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, child) {
-          return ShaderMask(
-            blendMode: BlendMode.srcATop,
-            shaderCallback: (rect) {
-              final t = _c.value * 2.4 - 0.7;
-              return LinearGradient(
-                begin: Alignment(-1 + t, -0.4),
-                end: Alignment(0 + t, 0.4),
-                colors: const [Color(0x00FFFFFF), Color(0x40FFFFFF), Color(0x00FFFFFF)],
-              ).createShader(rect);
-            },
-            child: child,
-          );
-        },
-        child: Stack(
-          children: [
-            Positioned(
-              left: 16,
-              bottom: 24,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _block(130, 16),
-                  const SizedBox(height: 10),
-                  _block(MediaQuery.sizeOf(context).width * 0.55, 13),
-                  const SizedBox(height: 6),
-                  _block(MediaQuery.sizeOf(context).width * 0.38, 13),
-                ],
+    if (!verified && !creator) return const SizedBox.shrink();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (verified)
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Tooltip(
+              message: 'Compte vérifié',
+              child: Icon(Icons.verified_rounded, color: const Color(0xFF3BA0FF), size: size, shadows: reemTextShadow),
+            ),
+          ),
+        if (creator)
+          Padding(
+            padding: const EdgeInsets.only(left: 3),
+            child: Tooltip(
+              message: 'Créateur',
+              child: ShaderMask(
+                shaderCallback: (r) => ReemColors.gradient.createShader(r),
+                child: Icon(Icons.star_rounded, color: Colors.white, size: size + 1),
               ),
             ),
-            Positioned(
-              right: 14,
-              bottom: 24,
-              child: Column(
-                children: [
-                  _block(46, 46, circle: true),
-                  const SizedBox(height: 22),
-                  for (var i = 0; i < 4; i++) ...[
-                    _block(34, 34, circle: true),
-                    const SizedBox(height: 18),
-                  ],
-                ],
-              ),
-            ),
-            Center(
-              child: Transform.rotate(
-                angle: math.pi / 12,
-                child: ShaderMask(
-                  shaderCallback: (r) => ReemColors.gradient.createShader(r),
-                  child: const Text('REEM', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: 4)),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+      ],
     );
   }
 }

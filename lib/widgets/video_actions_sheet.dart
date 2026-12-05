@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/video.dart' as app_models;
 import '../screens/login_screen.dart';
 import '../services/inbox_service.dart';
+import '../services/reem_audio.dart';
 import '../services/session_manager.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
@@ -656,6 +657,39 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
               onChanged: (value) {
                 setState(() => _autoNext = value);
                 widget.onAutoNext(value);
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              secondary: Icon(
+                ReemAudio.muted.value ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                color: context.reem.textSecondary,
+              ),
+              title: Text('Couper le son', style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                'Pour toutes les vidéos',
+                style: TextStyle(color: context.reem.textMuted, fontSize: 12),
+              ),
+              value: ReemAudio.muted.value,
+              onChanged: (value) {
+                ReemAudio.muted.value = value;
+                setState(() {});
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              secondary: Icon(Icons.closed_caption_rounded, color: context.reem.textSecondary),
+              title: Text('Sous-titres', style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                'Texte de ce qui est dit dans la vidéo (peut prendre quelques secondes)',
+                style: TextStyle(color: context.reem.textMuted, fontSize: 12),
+              ),
+              value: ReemAudio.subtitles.value,
+              onChanged: (value) {
+                ReemAudio.subtitles.value = value;
+                setState(() {});
               },
             ),
             Row(

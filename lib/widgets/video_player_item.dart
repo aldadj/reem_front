@@ -28,6 +28,9 @@ import '../models/video.dart' as app_models; // On ajoute l'alias "app_models" i
 import 'reem_nav_bar.dart';
 import 'video_comments_panel.dart';
 import 'reem_polish.dart';
+import '../services/reem_audio.dart';
+import '../services/discover_service.dart';
+import '../screens/hashtag_screen.dart';
 
 class VideoPlayerItem extends StatefulWidget {
   final app_models.Video video;
@@ -81,7 +84,13 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   // Sur le web, le mode muet automatique est géré dans web/index.html
   // (voir le script d'autoplay) : ici on garde toujours le volume normal.
   bool _userPaused = false; // l'utilisateur a mis cette vidéo en pause lui-même
-  double get _effectiveVolume => _volume;
+  double get _effectiveVolume => ReemAudio.muted.value ? 0 : _volume;
+
+  // Sous-titres et lecture rapide
+  List<SubtitleCue> _cues = [];
+  String _subsStatus = 'idle'; // idle | loading | ready | unavailable
+  bool _fast = false;
+  double _rateBeforeFast = 1.0;
 
   // État local pour TikTok feel
   bool _isLiked = false;
@@ -126,6 +135,8 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
 
     widget.feedVisible.addListener(_handleFeedVisibleChanged);
     widget.visibleVideoIndex?.addListener(_handleFeedVisibleChanged);
+    ReemAudio.muted.addListener(_applyMute);
+    ReemAudio.subtitles.addListener(_onSubtitlesToggled);
     // Filet anti-blocage : si la vidéo visible ne joue pas alors qu'on ne l'a pas mise en pause,
     // on relance la lecture (cas des défilements rapides où un « play » se perdait).
     _playWatchdog = Timer.periodic(const Duration(milliseconds: 700), (_) {
@@ -278,12 +289,72 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
       if (!_userPaused) _activatePlayback();
       // On regarde cette vidéo : les 4 suivantes se téléchargent en arrière-plan
       if (widget.preloadUrls.isNotEmpty) VideoPreloader.preload(widget.preloadUrls);
+      if (ReemAudio.subtitles.value) _loadSubtitles();
     } else {
       // Quand on revient sur cette vidéo plus tard, une nouvelle vue pourra être comptée
       _viewSent = false;
       _userPaused = false; // quand on revient sur cette vidéo, elle repart seule
       player.pause().then((_) => VideoPlaybackCoordinator.deactivate(_playerId));
     }
+  }
+
+  void _applyMute() {
+    player.setVolume(_effectiveVolume);
+    if (mounted) setState(() {});
+  }
+
+  void _onSubtitlesToggled() {
+    if (mounted) setState(() {});
+    if (ReemAudio.subtitles.value && _shouldPlay) _loadSubtitles();
+  }
+
+  Future<void> _loadSubtitles() async {
+    if (_subsStatus == 'loading' || _subsStatus == 'ready') return;
+    setState(() => _subsStatus = 'loading');
+    final result = await DiscoverService.subtitles(widget.video.id);
+    if (!mounted) return;
+    setState(() {
+      _cues = result.cues;
+      _subsStatus = result.status == 'ready' && result.cues.isNotEmpty ? 'ready' : 'unavailable';
+    });
+    if (_subsStatus == 'unavailable' && ReemAudio.subtitles.value) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+        content: Text('Sous-titres indisponibles pour cette vidéo.'),
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
+
+  String? get _currentSubtitle {
+    if (!ReemAudio.subtitles.value || _cues.isEmpty) return null;
+    final t = _position.inMilliseconds / 1000.0;
+    for (final cue in _cues) {
+      if (t >= cue.start && t <= cue.end + 0.2) return cue.text;
+    }
+    return null;
+  }
+
+  // Appui long à droite de l'écran : lecture x2 tant qu'on maintient
+  void _startFast() {
+    if (_fast) return;
+    HapticFeedback.mediumImpact();
+    _rateBeforeFast = _playbackRate;
+    setState(() => _fast = true);
+    player.setRate(2.0);
+  }
+
+  void _stopFast() {
+    if (!_fast) return;
+    setState(() => _fast = false);
+    player.setRate(_rateBeforeFast);
+  }
+
+  void _openHashtag(String tag) {
+    final wasVisible = widget.feedVisible.value;
+    widget.feedVisible.value = false;
+    Navigator.push(context, MaterialPageRoute(builder: (_) => HashtagScreen(tag: tag))).then((_) {
+      if (mounted && wasVisible) widget.feedVisible.value = true;
+    });
   }
 
   void _toggleCommentsPanel() {
@@ -344,7 +415,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
       volume: _volume,
       onVolume: (value) {
         setState(() => _volume = value);
-        player.setVolume(value);
+        player.setVolume(_effectiveVolume);
       },
       onDownload: _isDownloading ? null : _downloadVideo,
     );
@@ -959,6 +1030,8 @@ void _applyStoredInteraction() {
     widget.visibleVideoIndex?.removeListener(_handleFeedVisibleChanged);
     _positionSubscription?.cancel();
     _durationSubscription?.cancel();
+    ReemAudio.muted.removeListener(_applyMute);
+    ReemAudio.subtitles.removeListener(_onSubtitlesToggled);
     _playWatchdog?.cancel();
     _bufferingSubscription?.cancel();
     _playingSubscription?.cancel();
@@ -1040,7 +1113,17 @@ void _applyStoredInteraction() {
               }
             }
           },
-          onLongPress: MediaQuery.sizeOf(context).width < 768 ? _showMobilePlaybackSettings : null,
+          onLongPressStart: (details) {
+            final size = MediaQuery.sizeOf(context);
+            if (size.width >= 768) return;
+            if (details.localPosition.dx > size.width * 0.55) {
+              _startFast();
+            } else {
+              _showMobilePlaybackSettings();
+            }
+          },
+          onLongPressEnd: (_) => _stopFast(),
+          onLongPressCancel: _stopFast,
           child: Video(
             controller: controller,
             controls: NoVideoControls,
@@ -1076,6 +1159,52 @@ void _applyStoredInteraction() {
               ),
             ),
           ),
+        // Sous-titres
+        if (_currentSubtitle != null)
+          Positioned(
+            left: 24,
+            right: 80,
+            bottom: 150,
+            child: IgnorePointer(
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.62),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    _currentSubtitle!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700, height: 1.25),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        // Lecture rapide
+        if (_fast)
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 60,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(20)),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Icon(Icons.fast_forward_rounded, color: Colors.white, size: 20),
+                      SizedBox(width: 6),
+                      Text('Vitesse x2', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (widget.showBackButton)
           Positioned(
             top: 0,
@@ -1099,14 +1228,23 @@ void _applyStoredInteraction() {
               children: [
                 GestureDetector(
                   onTap: _openProfile,
-                  child: Text(
-                    '@${widget.video.username}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 16,
-                      shadows: reemTextShadow,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '@${widget.video.username}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                            shadows: reemTextShadow,
+                          ),
+                        ),
+                      ),
+                      UserBadges(verified: widget.video.isAuthorVerified, creator: widget.video.isAuthorCreator),
+                    ],
                   ),
                 ),
                 if (widget.video.title.isNotEmpty ||
@@ -1114,6 +1252,7 @@ void _applyStoredInteraction() {
                   const SizedBox(height: 6),
                   ExpandableCaption(
                     text: widget.video.title,
+                    onHashtag: _openHashtag,
                     secondary: widget.video.description != widget.video.title ? widget.video.description : null,
                   ),
                 ],

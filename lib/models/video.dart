@@ -17,6 +17,8 @@ class Video {
   final int viewsCount;
   final int repostsCount;
   final bool isReposted;
+  final bool isAuthorVerified;
+  final bool isAuthorCreator;
 
   Video({
     required this.id,
@@ -34,6 +36,8 @@ class Video {
     this.viewsCount = 0,
     this.repostsCount = 0,
     this.isReposted = false,
+    this.isAuthorVerified = false,
+    this.isAuthorCreator = false,
   });
 
   // Convertit le JSON de Laravel en objet Dart
@@ -63,6 +67,8 @@ class Video {
       viewsCount: (json['views_count'] as num?)?.toInt() ?? 0,
       repostsCount: (json['reposts_count'] as num?)?.toInt() ?? 0,
       isReposted: json['reposted_by_user'] == true,
+      isAuthorVerified: json['user']?['is_verified'] == true || json['user']?['is_verified'] == 1,
+      isAuthorCreator: json['user']?['is_creator'] == true,
     );
   }
 }

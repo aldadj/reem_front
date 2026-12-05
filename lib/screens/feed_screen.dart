@@ -27,7 +27,7 @@ import '../widgets/story_bar.dart';
 import '../services/story_registry.dart';
 import '../services/push_service.dart';
 import '../widgets/reem_nav_bar.dart';
-import '../widgets/reem_polish.dart';
+import 'trending_screen.dart';
 import '../widgets/upload_status_chip.dart';
 
 
@@ -853,6 +853,21 @@ class _FeedScreenState extends State<FeedScreen> {
                   ),
                 ),
                 Positioned(
+                  left: 6,
+                  top: 0,
+                  bottom: 0,
+                  child: IconButton(
+                    tooltip: 'Tendances',
+                    onPressed: _openTrending,
+                    icon: Icon(
+                      Icons.local_fire_department_rounded,
+                      color: (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0) ? ReemColors.accent : const Color(0xFFFFB067),
+                      size: 28,
+                      shadows: (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0) ? null : reemTextShadow,
+                    ),
+                  ),
+                ),
+                Positioned(
                   right: 6,
                   top: 0,
                   bottom: 0,
@@ -890,7 +905,7 @@ class _FeedScreenState extends State<FeedScreen> {
       _ => _isLoading,
     };
     if (isLoading) {
-      return const FeedSkeleton();
+      return const Center(child: CircularProgressIndicator(color: Color(0xFF8F55FF)));
     }
     if (videos.isEmpty) return _buildEmptyState(friends: tab == 1, following: tab == 3);
 
@@ -1075,7 +1090,22 @@ class _FeedScreenState extends State<FeedScreen> {
       viewsCount: (video['views_count'] as num?)?.toInt() ?? 0,
       repostsCount: (video['reposts_count'] as num?)?.toInt() ?? 0,
       isReposted: video['reposted_by_user'] == true,
+      isAuthorVerified: video['user'] != null && (video['user']['is_verified'] == true || video['user']['is_verified'] == 1),
+      isAuthorCreator: video['user'] != null && video['user']['is_creator'] == true,
     );
+  }
+
+  Future<void> _openTrending() async {
+    _isFeedVisible.value = false;
+    for (final visibility in _mobileTabVisibility) {
+      visibility.value = false;
+    }
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const TrendingScreen()));
+    if (!mounted) return;
+    _isFeedVisible.value = true;
+    if (_currentBottomIndex == 0 || _currentBottomIndex == 1) {
+      _mobileTabVisibility[_mobileFeedTabIndex].value = true;
+    }
   }
 
   Future<void> _searchVideos() async {

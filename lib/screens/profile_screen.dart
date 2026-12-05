@@ -23,6 +23,7 @@ import '../services/session_manager.dart';
 import '../services/story_registry.dart';
 import '../services/user_service.dart';
 import 'video_pager_screen.dart';
+import '../widgets/reem_polish.dart';
 import '../widgets/video_thumbnail.dart';
 import '../screens/auth_screen.dart';
 
@@ -558,10 +559,23 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
           ),
         ),
         const SizedBox(height: 14),
-        Text(
-          displayName,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: context.reem.text, fontSize: 22, fontWeight: FontWeight.w800),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                displayName,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: context.reem.text, fontSize: 22, fontWeight: FontWeight.w800),
+              ),
+            ),
+            UserBadges(
+              verified: _profile?['is_verified'] == true || _profile?['is_verified'] == 1,
+              creator: _profile?['is_creator'] == true,
+              size: 20,
+            ),
+          ],
         ),
         const SizedBox(height: 3),
         Text(
