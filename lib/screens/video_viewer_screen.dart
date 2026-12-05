@@ -43,6 +43,7 @@ class _VideoViewerScreenState extends State<VideoViewerScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       backgroundColor: Colors.black,
       body: FutureBuilder<Map<String, dynamic>?>(
         future: _future,

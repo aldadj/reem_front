@@ -664,6 +664,8 @@ class _FeedScreenState extends State<FeedScreen> {
       data: Theme.of(context),
       child: Scaffold(
       backgroundColor: context.reem.background,
+      // Sur les onglets vidéo, le clavier ne pousse rien : il se pose par-dessus (comme TikTok)
+      resizeToAvoidBottomInset: !(_currentBottomIndex == 0 || _currentBottomIndex == 1),
       extendBodyBehindAppBar: false,
       extendBody: false,
 

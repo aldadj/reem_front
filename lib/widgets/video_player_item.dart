@@ -1135,9 +1135,16 @@ void _applyStoredInteraction() {
   }
 
   @override
+  void didChangeMetrics() {
+    // Le clavier s'ouvre / se ferme : on replace la fenêtre des commentaires
+    if (mounted && _showCommentsPanel) setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
+      resizeToAvoidBottomInset: false, // le clavier se pose par-dessus, sans rien pousser
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isTabletOrDesktop = constraints.maxWidth >= 768;
@@ -1168,20 +1175,34 @@ void _applyStoredInteraction() {
             );
           }
 
-          // Comme TikTok : sans clavier, la fenêtre fait un peu moins de la moitié de l'écran.
-          // Clavier ouvert : la vidéo garde environ 27 % de l'écran en haut, le champ de saisie est
-          // collé au clavier, et la liste des commentaires se réduit entre les deux.
-          final keyboard = MediaQueryData.fromView(View.of(context)).viewInsets.bottom;
-          final keyboardOpen = keyboard > 0;
-          final fullHeight = constraints.maxHeight + (keyboardOpen ? keyboard : 0);
-          final commentsHeight = keyboardOpen
-              ? math.max(190.0, constraints.maxHeight - fullHeight * 0.27)
-              : math.min(constraints.maxHeight * 0.9, math.max(300.0, fullHeight * 0.46));
-          return Column(
+          // Comme TikTok : la vidéo ne bouge pas quand le clavier s'ouvre. Seule la fenêtre des commentaires
+          // monte pour que son champ de saisie soit juste au-dessus du clavier.
+          final view = MediaQueryData.fromView(View.of(context));
+          final keyboard = view.viewInsets.bottom;
+          // Espace sous cette zone (barre du bas) : le clavier ne gêne qu'à partir de là
+          final belowGap = widget.isFeedItem ? kReemNavHeight + 2.5 + view.viewPadding.bottom : 0.0;
+          final lift = math.max(0.0, keyboard - belowGap);
+          final baseHeight = math.min(constraints.maxHeight * 0.9, math.max(300.0, constraints.maxHeight * 0.46));
+          final panelHeight = lift > 0
+              ? (constraints.maxHeight - lift - constraints.maxHeight * 0.30).clamp(220.0, constraints.maxHeight).toDouble()
+              : baseHeight;
+          return Stack(
             children: [
-              Expanded(child: _buildVideoSurface()),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                bottom: _showCommentsPanel ? baseHeight : 0,
+                child: _buildVideoSurface(),
+              ),
               if (_showCommentsPanel)
-                SizedBox(height: commentsHeight, child: commentsPanel),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: lift,
+                  height: panelHeight,
+                  child: commentsPanel,
+                ),
             ],
           );
         },
