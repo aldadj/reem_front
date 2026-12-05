@@ -1,16 +1,16 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/reem_theme.dart';
 
-/// Hauteur de la barre flottante et espace sous elle.
-const double kReemNavHeight = 76;
-const double kReemNavBottomGap = 10;
+/// Hauteur de la barre (sans la zone de sécurité du téléphone).
+const double kReemNavHeight = 66;
+const double kReemNavBottomGap = 0;
 
-/// Espace à laisser en bas d'un écran pour que son contenu ne passe pas sous la barre.
+/// Hauteur totale de la barre posée en bas. L'écran qui la contient la place sous son contenu
+/// (Column), donc le contenu s'arrête où la barre commence : plus rien de visible derrière.
 double reemNavInset(BuildContext context) {
   return kReemNavHeight + kReemNavBottomGap + MediaQuery.paddingOf(context).bottom;
 }
@@ -48,8 +48,8 @@ class ReemNavBar extends StatelessWidget {
   final ValueChanged<int> onTap;
   final int messagesBadge;
 
-  static const double _radius = 40;
-  static const double _sidePadding = 6;
+  static const double _radius = 26;
+  static const double _sidePadding = 8;
 
   static const List<_NavSpec> _specs = [
     _NavSpec(0, Icons.home_outlined, Icons.home_rounded, 'Accueil'),
@@ -64,40 +64,25 @@ class ReemNavBar extends StatelessWidget {
     final isDark = context.isDarkMode;
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final barWidth = math.min(screenWidth - 20, 480.0);
-    final slotWidth = (barWidth - _sidePadding * 2) / _specs.length;
+    final contentWidth = math.min(screenWidth, 560.0);
+    final slotWidth = (contentWidth - _sidePadding * 2) / _specs.length;
 
+    final barColor = isDark ? const Color(0xFF120E1D) : Colors.white;
     final activeColor = Colors.white;
-    final idleColor = isDark ? const Color(0xCCFFFFFF) : const Color(0xB30F1424);
+    final idleColor = isDark ? const Color(0xB3FFFFFF) : const Color(0xB30F1424);
 
     final showIndicator = currentIndex != 2;
-    final pillWidth = slotWidth - 6;
+    final pillWidth = slotWidth - 8;
     final pillLeft = _sidePadding + currentIndex * slotWidth + (slotWidth - pillWidth) / 2;
 
-    final glass = Container(
-      width: barWidth,
+    final inner = SizedBox(
+      width: contentWidth,
       height: kReemNavHeight,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(_radius),
-        color: isDark ? Colors.black.withValues(alpha: 0.30) : Colors.white.withValues(alpha: 0.55),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: isDark ? 0.16 : 0.55),
-            Colors.white.withValues(alpha: isDark ? 0.03 : 0.12),
-          ],
-        ),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.75),
-          width: 1,
-        ),
-      ),
       child: Stack(
         children: [
           // Pastille qui glisse vers l'onglet choisi (avec un petit dépassement = rebond)
           AnimatedPositioned(
-            duration: const Duration(milliseconds: 520),
+            duration: const Duration(milliseconds: 480),
             curve: Curves.easeOutBack,
             left: pillLeft,
             top: 7,
@@ -108,25 +93,18 @@ class ReemNavBar extends StatelessWidget {
               opacity: showIndicator ? 1 : 0,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(30),
+                  borderRadius: BorderRadius.circular(20),
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [ReemColors.primary, Color(0xFFC46BC9), ReemColors.accent],
                   ),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.55)),
                   boxShadow: [
                     BoxShadow(
-                      color: ReemColors.primary.withValues(alpha: 0.45),
-                      blurRadius: 18,
-                      spreadRadius: -2,
-                      offset: const Offset(0, 5),
-                    ),
-                    BoxShadow(
-                      color: ReemColors.accent.withValues(alpha: 0.30),
+                      color: ReemColors.primary.withValues(alpha: 0.40),
                       blurRadius: 14,
-                      spreadRadius: -4,
-                      offset: const Offset(4, 4),
+                      spreadRadius: -3,
+                      offset: const Offset(0, 4),
                     ),
                   ],
                 ),
@@ -157,51 +135,52 @@ class ReemNavBar extends StatelessWidget {
       ),
     );
 
-    return ValueListenableBuilder<bool>(
-      valueListenable: ReemNavController.hidden,
-      builder: (context, hidden, child) {
-        return IgnorePointer(
-          ignoring: hidden,
-          child: AnimatedSlide(
-            offset: hidden ? const Offset(0, 1.6) : Offset.zero,
-            duration: const Duration(milliseconds: 380),
-            curve: hidden ? Curves.easeInCubic : Curves.easeOutBack,
-            child: AnimatedOpacity(
-              opacity: hidden ? 0 : 1,
-              duration: const Duration(milliseconds: 220),
-              child: child,
-            ),
+    // Barre « posée » : pleine largeur, coins hauts arrondis, filet violet → orange en haut.
+    // Elle prend sa propre place en bas de l'écran : la vidéo s'arrête juste au-dessus.
+    final bar = DecoratedBox(
+      decoration: BoxDecoration(
+        color: barColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(_radius)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.12),
+            blurRadius: 18,
+            offset: const Offset(0, -4),
           ),
-        );
-      },
-      child: Padding(
-        padding: EdgeInsets.only(bottom: kReemNavBottomGap + bottomSafe),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(_radius)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(_radius),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.14),
-                    blurRadius: 26,
-                    spreadRadius: -2,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(_radius),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-                  child: glass,
-                ),
-              ),
+            Container(
+              height: 2.5,
+              decoration: const BoxDecoration(gradient: ReemColors.gradient),
             ),
+            Center(child: inner),
+            SizedBox(height: bottomSafe),
           ],
         ),
       ),
+    );
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: ReemNavController.hidden,
+      builder: (context, hidden, child) {
+        // Quand les commentaires sont ouverts, la barre se replie et laisse la place.
+        return IgnorePointer(
+          ignoring: hidden,
+          child: AnimatedAlign(
+            alignment: Alignment.bottomCenter,
+            heightFactor: hidden ? 0 : 1,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            child: child,
+          ),
+        );
+      },
+      child: bar,
     );
   }
 }

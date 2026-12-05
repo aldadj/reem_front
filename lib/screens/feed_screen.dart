@@ -681,37 +681,33 @@ class _FeedScreenState extends State<FeedScreen> {
                 Expanded(child: _buildDesktopContent()),
               ],
             )
-          : Stack(
+          : Column(
               children: [
-                Positioned.fill(
-                  child: _currentBottomIndex == 4
-                      ? SafeArea(
-                          bottom: false,
-                          child: Padding(
-                            padding: EdgeInsets.only(bottom: reemNavInset(context) - 8),
+                // Le contenu s'arrête où la barre commence : la vidéo n'est plus visible derrière.
+                Expanded(
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeBottom: true,
+                    child: _currentBottomIndex == 4
+                        ? SafeArea(
+                            bottom: false,
                             child: _buildProfileScreen(),
-                          ),
-                        )
-                      : _currentBottomIndex == 3
-                          ? SafeArea(
-                              bottom: false,
-                              child: MessagesScreen(
-                                onUnreadCountChanged: _updateUnreadNotificationsCount,
-                                bottomInset: reemNavInset(context),
-                              ),
-                            )
-                          : _buildMobileFeedScreen(),
-                ),
-                // Barre flottante : ne prend plus toute la largeur, fond de verre transparent
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: ReemNavBar(
-                    currentIndex: _currentBottomIndex,
-                    messagesBadge: _unreadNotificationsCount,
-                    onTap: _handleBottomTap,
+                          )
+                        : _currentBottomIndex == 3
+                            ? SafeArea(
+                                bottom: false,
+                                child: MessagesScreen(
+                                  onUnreadCountChanged: _updateUnreadNotificationsCount,
+                                  bottomInset: 0,
+                                ),
+                              )
+                            : _buildMobileFeedScreen(),
                   ),
+                ),
+                ReemNavBar(
+                  currentIndex: _currentBottomIndex,
+                  messagesBadge: _unreadNotificationsCount,
+                  onTap: _handleBottomTap,
                 ),
               ],
             ),
@@ -796,6 +792,9 @@ class _FeedScreenState extends State<FeedScreen> {
           child: PageView.builder(
             key: ValueKey('tabs_${_currentBottomIndex == 1 ? 'amis' : 'accueil'}_${_sessionManager.isAuthenticated}'),
             controller: _mobileTabsController,
+            // Sur une vidéo, glisser à gauche ouvre le profil : on change d'onglet en touchant son nom
+            // (ou en glissant à droite). Sur la Communauté (grille), le balayage reste libre.
+            physics: _mobileFeedTabIndex == 0 ? null : const NeverScrollableScrollPhysics(),
             itemCount: visibleTabs.length,
             onPageChanged: (page) => _activateMobileFeedTab(visibleTabs[page]),
             itemBuilder: (context, page) => _buildMobileVideoPage(visibleTabs[page]),
@@ -923,8 +922,28 @@ class _FeedScreenState extends State<FeedScreen> {
           }
         },
         showBackButton: false,
+        preloadUrls: _preloadUrls(videos, index),
+        onSwipeRight: () {
+          final tabs = _visibleMobileTabIds;
+          final at = tabs.indexOf(tab);
+          if (at > 0) _activateMobileFeedTab(tabs[at - 1], animate: true);
+        },
       ),
     );
+  }
+
+  /// Adresses des 4 vidéos qui suivent celle-ci (préchargées en arrière-plan)
+  List<String> _preloadUrls(List<dynamic> videos, int index) {
+    final urls = <String>[];
+    for (var i = index + 1; i < videos.length && urls.length < 4; i++) {
+      final raw = videos[i];
+      if (raw is! Map) continue;
+      try {
+        final url = _toVideoModel(Map<String, dynamic>.from(raw)).videoUrl;
+        if (url.startsWith('http')) urls.add(url);
+      } catch (_) {}
+    }
+    return urls;
   }
 
   Widget _buildDesktopContent() {
@@ -1007,6 +1026,7 @@ class _FeedScreenState extends State<FeedScreen> {
             feedVisible: _isFeedVisible,
             visibleVideoIndex: _visibleVideoIndex,
             itemIndex: index,
+            preloadUrls: _preloadUrls(shuffledVideos, index),
             onAutoNext: () {
               if (!_feedPageController.hasClients) return;
               final nextIndex = index + 1 < shuffledVideos.length ? index + 1 : 0;
@@ -1509,7 +1529,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 edgeOffset: topPadding,
                 child: GridView.builder(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: EdgeInsets.fromLTRB(10, topPadding, 10, reemNavInset(context) + 12),
+                  padding: EdgeInsets.fromLTRB(10, topPadding, 10, 12),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columns,
                     mainAxisSpacing: 14,

@@ -20,6 +20,7 @@ import '../services/auth_service.dart';
 import '../services/video_interaction_store.dart';
 import '../services/user_service.dart';
 import '../services/video_playback_coordinator.dart';
+import '../services/video_preloader.dart';
 import '../screens/auth_screen.dart';
 import '../screens/chat_screen.dart';
 import '../screens/profile_screen.dart';
@@ -42,6 +43,15 @@ class VideoPlayerItem extends StatefulWidget {
   /// true pour les vidéos du fil : elles respectent le réglage « Lecture automatique »
   final bool isFeedItem;
 
+  /// Glisser l'écran vers la gauche ouvre le profil de l'auteur
+  final bool swipeLeftToProfile;
+
+  /// Glisser vers la droite (utilisé par le fil pour revenir à l'onglet précédent)
+  final VoidCallback? onSwipeRight;
+
+  /// Adresses des vidéos suivantes (jusqu'à 4) : téléchargées en arrière-plan
+  final List<String> preloadUrls;
+
   const VideoPlayerItem({
     Key? key,
     required this.video,
@@ -53,6 +63,9 @@ class VideoPlayerItem extends StatefulWidget {
     this.openCommentsOnStart = false,
     this.highlightCommentId,
     this.isFeedItem = false,
+    this.swipeLeftToProfile = true,
+    this.onSwipeRight,
+    this.preloadUrls = const [],
   }) : super(key: key);
 
   @override
@@ -203,7 +216,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
 
   Future<void> _openVideo(String url) async {
     try {
-      await player.open(Media(url), play: false);
+      await player.open(Media(VideoPreloader.cachedPath(url) ?? url), play: false);
       await player.setPlaylistMode(PlaylistMode.single);
       await player.setVolume(_effectiveVolume);
     } catch (e) {
@@ -248,7 +261,11 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
     if (!mounted) return;
     if (_shouldPlay) {
       if (!_userPaused) _activatePlayback();
+      // On regarde cette vidéo : les 4 suivantes se téléchargent en arrière-plan
+      if (widget.preloadUrls.isNotEmpty) VideoPreloader.preload(widget.preloadUrls);
     } else {
+      // Quand on revient sur cette vidéo plus tard, une nouvelle vue pourra être comptée
+      _viewSent = false;
       _userPaused = false; // quand on revient sur cette vidéo, elle repart seule
       player.pause().then((_) => VideoPlaybackCoordinator.deactivate(_playerId));
     }
@@ -261,8 +278,8 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   }
 
   /// Espace gardé en bas pour que légende et boutons restent au-dessus de la barre flottante.
-  double get _navInset =>
-      widget.isFeedItem && !_showCommentsPanel ? reemNavInset(context) : 0;
+  /// La barre du bas est maintenant posée sous la vidéo (elle ne la recouvre plus) : aucun espace à garder.
+  double get _navInset => 0;
 
   Future<void> _downloadVideo() async {
     if (_isDownloading) return;
@@ -991,8 +1008,17 @@ void _applyStoredInteraction() {
       fit: StackFit.expand,
       children: [
         GestureDetector(
-          onTap: _togglePlayback,
+          // Les commentaires sont ouverts : toucher la vidéo les referme
+          onTap: _showCommentsPanel ? _toggleCommentsPanel : _togglePlayback,
           onDoubleTap: _handleDoubleTap,
+          onHorizontalDragEnd: (details) {
+            final v = details.primaryVelocity ?? 0;
+            if (v < -350 && widget.swipeLeftToProfile) {
+              _openProfile();
+            } else if (v > 350) {
+              widget.onSwipeRight?.call();
+            }
+          },
           onLongPress: MediaQuery.sizeOf(context).width < 768 ? _showMobilePlaybackSettings : null,
           child: Video(
             controller: controller,
@@ -1142,7 +1168,7 @@ void _applyStoredInteraction() {
     return Positioned(
       left: 0,
       right: 0,
-      bottom: widget.isFeedItem && !_showCommentsPanel ? reemNavInset(context) - 4 : MediaQuery.paddingOf(context).bottom,
+      bottom: MediaQuery.paddingOf(context).bottom,
       child: LayoutBuilder(
         builder: (context, constraints) {
           void seekTo(double dx) {

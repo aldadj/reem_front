@@ -22,7 +22,7 @@ import '../services/auth_service.dart';
 import '../services/session_manager.dart';
 import '../services/story_registry.dart';
 import '../services/user_service.dart';
-import '../widgets/video_player_item.dart';
+import 'video_pager_screen.dart';
 import '../widgets/video_thumbnail.dart';
 import '../screens/auth_screen.dart';
 
@@ -798,13 +798,22 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                 onTap: mediaUrl.isEmpty
                     ? null
                     : () {
-                        final videoModel = _buildVideoModel(video);
+                        // Toutes les vidéos de la grille : on peut défiler vers les suivantes
+                        final playable = <app_models.Video>[];
+                        var start = 0;
+                        for (final raw in videos) {
+                          final map = raw as Map<String, dynamic>;
+                          if (_videoMediaUrl(map).isEmpty) continue;
+                          if (identical(map, video)) start = playable.length;
+                          playable.add(_buildVideoModel(map));
+                        }
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => VideoPlayerItem(
-                              video: videoModel,
-                              feedVisible: ValueNotifier<bool>(true),
+                            builder: (_) => VideoPagerScreen(
+                              videos: playable,
+                              initialIndex: start,
+                              profileUserId: widget.userId,
                             ),
                           ),
                         );

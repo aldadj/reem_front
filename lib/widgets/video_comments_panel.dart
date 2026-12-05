@@ -567,43 +567,93 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
   @override
   Widget build(BuildContext context) {
     final replyName = (_replyTo?['user'] as Map?)?['name']?.toString();
+    final isMobile = MediaQuery.sizeOf(context).width < 768;
 
     return Material(
-      color: const Color(0xF0181818),
+      color: const Color(0xFF16121F),
+      shape: RoundedRectangleBorder(
+        borderRadius: isMobile
+            ? const BorderRadius.vertical(top: Radius.circular(26))
+            : BorderRadius.zero,
+      ),
+      clipBehavior: Clip.antiAlias,
       child: SafeArea(
+        top: false,
         child: Column(
           children: [
+            // Poignée + en-tête
+            if (isMobile)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 12, 8, 12),
+              padding: const EdgeInsets.fromLTRB(18, 10, 10, 10),
               child: Row(
                 children: [
+                  ShaderMask(
+                    shaderCallback: (rect) => const LinearGradient(
+                      colors: [Color(0xFF8F55FF), Color(0xFFFF8A2B)],
+                    ).createShader(rect),
+                    child: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 20),
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '$_total commentaire${_total > 1 ? 's' : ''}',
+                      _total == 0
+                          ? 'Commentaires'
+                          : '$_total commentaire${_total > 1 ? 's' : ''}',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                         fontSize: 16,
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Fermer les commentaires',
-                    onPressed: widget.onClose,
-                    icon: const Icon(Icons.close, color: Colors.white70),
+                  InkResponse(
+                    onTap: widget.onClose,
+                    radius: 22,
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: const BoxDecoration(
+                        color: Colors.white10,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white, size: 24),
+                    ),
                   ),
                 ],
               ),
             ),
-            const Divider(height: 1, color: Colors.white12),
+            const Divider(height: 1, color: Colors.white10),
             Expanded(
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
                   : _comments.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'Aucun commentaire pour le moment.',
-                            style: TextStyle(color: Colors.white60),
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              Icon(Icons.forum_outlined, color: Colors.white24, size: 44),
+                              SizedBox(height: 10),
+                              Text(
+                                'Pas encore de commentaire',
+                                style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700),
+                              ),
+                              SizedBox(height: 4),
+                              Text(
+                                'Lance la conversation !',
+                                style: TextStyle(color: Colors.white38, fontSize: 12.5),
+                              ),
+                            ],
                           ),
                         )
                       : SingleChildScrollView(
@@ -615,17 +665,24 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                           ),
                         ),
             ),
-            const Divider(height: 1, color: Colors.white12),
             if (_replyTo != null)
               Container(
-                color: Colors.white10,
-                padding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                decoration: BoxDecoration(
+                  color: Colors.white10,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                padding: const EdgeInsets.fromLTRB(12, 2, 2, 2),
                 child: Row(
                   children: [
+                    const Icon(Icons.reply_rounded, color: Color(0xFF8F55FF), size: 16),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
                         'Réponse à ${replyName ?? 'ce commentaire'}',
-                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white70, fontSize: 12.5),
                       ),
                     ),
                     IconButton(
@@ -637,9 +694,13 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                   ],
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 10, 10),
+            Container(
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: Colors.white10)),
+              ),
+              padding: const EdgeInsets.fromLTRB(12, 8, 10, 10),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
                     child: TextField(
@@ -647,35 +708,47 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                       focusNode: _inputFocus,
                       minLines: 1,
                       maxLines: 4,
+                      textCapitalization: TextCapitalization.sentences,
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
                         hintText: _replyTo != null
                             ? 'Écrire une réponse...'
                             : 'Ajouter un commentaire...',
-                        hintStyle: const TextStyle(color: Colors.white54),
+                        hintStyle: const TextStyle(color: Colors.white38),
                         filled: true,
-                        fillColor: Colors.white10,
+                        fillColor: Colors.white.withValues(alpha: 0.08),
+                        isDense: true,
                         contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(24),
                           borderSide: BorderSide.none,
                         ),
                       ),
                       onSubmitted: (_) => _sendComment(),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    tooltip: 'Envoyer',
-                    onPressed: _isSending ? null : _sendComment,
-                    icon: _isSending
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.send, color: Colors.redAccent),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: _isSending ? null : _sendComment,
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF8F55FF), Color(0xFFFF8A2B)],
+                        ),
+                      ),
+                      child: _isSending
+                          ? const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 24),
+                    ),
                   ),
                 ],
               ),
