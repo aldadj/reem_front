@@ -27,6 +27,7 @@ import '../screens/profile_screen.dart';
 import '../models/video.dart' as app_models; // On ajoute l'alias "app_models" ici
 import 'reem_nav_bar.dart';
 import 'video_comments_panel.dart';
+import 'reem_polish.dart';
 
 class VideoPlayerItem extends StatefulWidget {
   final app_models.Video video;
@@ -99,6 +100,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   bool _isReposted = false;
   bool _repostBusy = false; // un repartage est en cours d'envoi
   late int _repostsCount;
+  Timer? _playWatchdog;
   bool _viewSent = false; // la vue de cette vidéo est déjà comptée
   final SessionManager _sessionManager = SessionManager();
 
@@ -109,6 +111,8 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<Duration>? _durationSubscription;
   StreamSubscription<bool>? _playingSubscription;
+  StreamSubscription<bool>? _bufferingSubscription;
+  bool _buffering = false;
   StreamSubscription<bool>? _completedSubscription;
 
   @override
@@ -122,6 +126,14 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
 
     widget.feedVisible.addListener(_handleFeedVisibleChanged);
     widget.visibleVideoIndex?.addListener(_handleFeedVisibleChanged);
+    // Filet anti-blocage : si la vidéo visible ne joue pas alors qu'on ne l'a pas mise en pause,
+    // on relance la lecture (cas des défilements rapides où un « play » se perdait).
+    _playWatchdog = Timer.periodic(const Duration(milliseconds: 700), (_) {
+      if (!mounted) return;
+      if (_shouldPlay && !_userPaused && !_isPlaying && _duration > Duration.zero) {
+        _activatePlayback();
+      }
+    });
     _positionSubscription = player.stream.position.listen((position) {
       if (mounted) setState(() => _position = position);
       // Une vue est comptée après 2 secondes de lecture réelle
@@ -140,6 +152,9 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
     });
     _playingSubscription = player.stream.playing.listen((playing) {
       if (mounted) setState(() => _isPlaying = playing);
+    });
+    _bufferingSubscription = player.stream.buffering.listen((b) {
+      if (mounted) setState(() => _buffering = b);
     });
     _completedSubscription = player.stream.completed.listen((completed) {
       if (completed && _autoScroll && widget.onAutoNext != null) {
@@ -944,6 +959,8 @@ void _applyStoredInteraction() {
     widget.visibleVideoIndex?.removeListener(_handleFeedVisibleChanged);
     _positionSubscription?.cancel();
     _durationSubscription?.cancel();
+    _playWatchdog?.cancel();
+    _bufferingSubscription?.cancel();
     _playingSubscription?.cancel();
     _completedSubscription?.cancel();
     player.pause();
@@ -1016,7 +1033,11 @@ void _applyStoredInteraction() {
             if (v < -350 && widget.swipeLeftToProfile) {
               _openProfile();
             } else if (v > 350) {
-              widget.onSwipeRight?.call();
+              if (widget.onSwipeRight != null) {
+                widget.onSwipeRight!.call();
+              } else if (widget.showBackButton) {
+                Navigator.maybePop(context); // retour en glissant vers la droite
+              }
             }
           },
           onLongPress: MediaQuery.sizeOf(context).width < 768 ? _showMobilePlaybackSettings : null,
@@ -1026,7 +1047,17 @@ void _applyStoredInteraction() {
             fit: _videoFit(),
           ),
         ),
-        if (!_isPlaying)
+        if (_buffering && _shouldPlay)
+          const IgnorePointer(
+            child: Center(
+              child: SizedBox(
+                width: 34,
+                height: 34,
+                child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white70),
+              ),
+            ),
+          ),
+        if (!_isPlaying && !_buffering)
           IgnorePointer(
             child: Center(
               child: Icon(
@@ -1078,24 +1109,12 @@ void _applyStoredInteraction() {
                     ),
                   ),
                 ),
-                if (widget.video.title.isNotEmpty) ...[
+                if (widget.video.title.isNotEmpty ||
+                    (widget.video.description ?? '').isNotEmpty) ...[
                   const SizedBox(height: 6),
-                  Text(
-                    widget.video.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 14.5, height: 1.3, shadows: reemTextShadow),
-                  ),
-                ],
-                if (widget.video.description != null &&
-                    widget.video.description!.isNotEmpty &&
-                    widget.video.description != widget.video.title) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    widget.video.description!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.3, shadows: reemTextShadow),
+                  ExpandableCaption(
+                    text: widget.video.title,
+                    secondary: widget.video.description != widget.video.title ? widget.video.description : null,
                   ),
                 ],
               ],
@@ -1140,6 +1159,8 @@ void _applyStoredInteraction() {
                 Colors.white,
                 onTap: _shareVideo,
               ),
+              const SizedBox(height: 10),
+              SpinningDisc(spinning: _isPlaying),
             ],
           ),
         ),
@@ -1300,7 +1321,10 @@ void _applyStoredInteraction() {
   Widget _buildActionButton(IconData icon, String label, Color color, {required VoidCallback onTap}) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: onTap,
+      onTap: () {
+        HapticFeedback.lightImpact();
+        onTap();
+      },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
         child: Column(

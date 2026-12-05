@@ -27,6 +27,7 @@ import '../widgets/story_bar.dart';
 import '../services/story_registry.dart';
 import '../services/push_service.dart';
 import '../widgets/reem_nav_bar.dart';
+import '../widgets/reem_polish.dart';
 import '../widgets/upload_status_chip.dart';
 
 
@@ -889,7 +890,7 @@ class _FeedScreenState extends State<FeedScreen> {
       _ => _isLoading,
     };
     if (isLoading) {
-      return const Center(child: CircularProgressIndicator(color: Color(0xFF8F55FF)));
+      return const FeedSkeleton();
     }
     if (videos.isEmpty) return _buildEmptyState(friends: tab == 1, following: tab == 3);
 
