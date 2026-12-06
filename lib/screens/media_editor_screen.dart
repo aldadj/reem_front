@@ -23,6 +23,7 @@ import '../services/web_media.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
 import '../widgets/clip_timeline.dart';
+import 'publish_details_screen.dart';
 import '../services/pending_sound.dart';
 import '../widgets/music_library_sheet.dart';
 import 'publish_screen.dart';
@@ -677,30 +678,74 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
 
   Future<void> _next() async {
     if (_saving || _loading) return;
+
+    // On copie tout ce qu'il faut maintenant : le montage se fera plus tard, en arrière-plan
+    final muted = _muted;
+    final filter = _filter;
+    final musicPath = _musicPath;
+    final cropFill = _cropFill;
+    final zoom = _zoom;
+    final panX = _panX;
+    final panY = _panY;
+    final origVol = _origVol;
+    final musicVol = _musicVol;
+    final service = _service;
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+
+    await _player.pause();
+    await _musicPlayer?.pause();
+
+    Future<PreparedMedia?> Function() prepare;
     if (kIsWeb) {
-      final bytes = await _renderWeb();
-      if (bytes == null || !mounted) return;
-      final posted = await Navigator.of(context).push<bool>(
-        MaterialPageRoute(
-          builder: (_) => WebPublishScreen(
-            videoBytes: bytes,
-            fileName: 'reem_${DateTime.now().millisecondsSinceEpoch}.mp4',
-            startAtForm: true,
-          ),
-        ),
-      );
-      if (!mounted) return;
-      if (posted == true) {
-        Navigator.of(context).pop(true);
-      } else {
-        _selectClip(_sel);
-      }
-      return;
+      final clips = [
+        for (final c in _clips) ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs),
+      ];
+      final music = _musicWeb;
+      prepare = () async {
+        final bytes = await ComposeClient().compose(
+          clips: clips,
+          mute: muted,
+          filter: filter,
+          cropFill: cropFill,
+          zoom: zoom,
+          panX: panX,
+          panY: panY,
+          music: music,
+          originalVolume: origVol,
+          musicVolume: musicVol,
+        );
+        return PreparedMedia(bytes: bytes, fileName: 'reem_$stamp.mp4');
+      };
+    } else {
+      final specs = [
+        for (final c in _clips) ClipSpec(path: c.path, isImage: c.isImage, startMs: c.startMs, endMs: c.endMs),
+      ];
+      prepare = () async {
+        final out = await service.renderTimeline(
+          clips: specs,
+          muteOriginal: muted,
+          filter: filter,
+          musicPath: musicPath,
+          cropFill: cropFill,
+          zoom: zoom,
+          panX: panX,
+          panY: panY,
+          originalVolume: origVol,
+          musicVolume: musicVol,
+        );
+        return out == null ? null : PreparedMedia(path: out);
+      };
     }
-    final out = await _render();
-    if (out == null || !mounted) return;
+
+    if (!mounted) return;
+    // Fenêtre « Suivant » immédiate : description et visibilité, puis « Publier » lance le montage + l'envoi
     final posted = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => PublishScreen(videoPath: out, finalReady: true)),
+      MaterialPageRoute(
+        builder: (_) => PublishDetailsScreen(
+          prepare: prepare,
+          summary: '${_clips.length} clip${_clips.length > 1 ? 's' : ''} · ${_fmt(_totalMs)}',
+        ),
+      ),
     );
     if (!mounted) return;
     if (posted == true) {
@@ -793,18 +838,65 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
       data: ReemTheme.dark(),
       child: Scaffold(
         backgroundColor: const Color(0xFF06030F),
-        body: SafeArea(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator(color: ReemColors.primary))
-              : Column(
-                  children: [
-                    _topBar(),
-                    Expanded(child: _previewArea()),
-                    _timeline(),
-                    _bottomBar(),
-                  ],
-                ),
-        ),
+        body: _loading
+            ? const SafeArea(child: Center(child: CircularProgressIndicator(color: ReemColors.primary)))
+            : Stack(
+                children: [
+                  // Vidéo plein écran, comme TikTok : elle occupe tout l'écran derrière les commandes
+                  Positioned.fill(
+                    child: LayoutBuilder(
+                      builder: (context, box) => Container(
+                        color: Colors.black,
+                        child: _frameContent(box.maxWidth, box.maxHeight),
+                      ),
+                    ),
+                  ),
+                  // Dégradé haut (lisibilité des boutons)
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: 150,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xAA000000), Color(0x00000000)],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  SafeArea(
+                    child: Column(
+                      children: [
+                        _topBar(),
+                        Expanded(child: _previewArea()),
+                        // Panneau du bas translucide : la vidéo reste visible derrière
+                        DecoratedBox(
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0x00000000), Color(0xCC06030F), Color(0xEE06030F)],
+                              stops: [0, 0.22, 1],
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _timeline(),
+                              _bottomBar(),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -912,23 +1004,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
   Widget _previewArea() {
     return LayoutBuilder(
       builder: (context, box) {
-        final h = (box.maxHeight - 8).clamp(120.0, double.infinity);
-        final frameH = h < (box.maxWidth - 16) * 16 / 9 ? h : (box.maxWidth - 16) * 16 / 9;
-        final frameW = frameH * 9 / 16;
-
         return Stack(
           children: [
-            Center(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22),
-                child: Container(
-                  width: frameW,
-                  height: frameH,
-                  color: Colors.black,
-                  child: _frameContent(frameW, frameH),
-                ),
-              ),
-            ),
             Positioned(
               right: 12,
               top: 6,
@@ -1078,7 +1155,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
     ];
 
     return Container(
-      color: const Color(0xFF0C0719),
+      color: Colors.transparent,
       padding: const EdgeInsets.only(top: 4),
       child: Column(
         mainAxisSize: MainAxisSize.min,

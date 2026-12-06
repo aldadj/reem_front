@@ -839,21 +839,42 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     }
 
     if (_supportsCamera && controller != null && controller.value.isInitialized) {
+      // Rapport largeur/hauteur figé (portrait) : on ne relit JAMAIS controller.value ici,
+      // sinon l'aperçu change de taille quand l'enregistrement démarre.
       final fixed = _previewSize ?? const Size(1080, 1920);
-      // Taille figée au démarrage : l'aperçu remplit TOUT l'écran et ne rétrécit jamais,
-      // ni au début ni pendant l'enregistrement. Le filtre choisi s'applique en direct.
-      Widget preview = ClipRect(
-        child: SizedBox.expand(
-          child: FittedBox(
-            fit: BoxFit.cover,
-            alignment: Alignment.center,
-            child: SizedBox(
-              width: fixed.width,
-              height: fixed.height,
-              child: CameraPreview(controller),
+      final ar = fixed.width / fixed.height;
+      Widget preview = LayoutBuilder(
+        builder: (context, box) {
+          final sw = box.maxWidth;
+          final sh = box.maxHeight;
+          // "cover" calculé à la main : taille toujours >= écran, centrée, jamais plus petite
+          double w, h;
+          if (sw / sh > ar) {
+            w = sw;
+            h = sw / ar;
+          } else {
+            h = sh;
+            w = sh * ar;
+          }
+          return SizedBox(
+            width: sw,
+            height: sh,
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.center,
+                minWidth: w,
+                maxWidth: w,
+                minHeight: h,
+                maxHeight: h,
+                child: SizedBox(
+                  width: w,
+                  height: h,
+                  child: CameraPreview(controller),
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+        },
       );
       final filter = ReemFilters.all[_filterIndex];
       if (!kIsWeb && !filter.isNone) preview = ColorFiltered(colorFilter: filter.colorFilter, child: preview);
