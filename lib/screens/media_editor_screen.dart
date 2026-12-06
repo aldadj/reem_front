@@ -72,7 +72,7 @@ class MediaEditorScreen extends StatefulWidget {
   State<MediaEditorScreen> createState() => _MediaEditorScreenState();
 }
 
-class _MediaEditorScreenState extends State<MediaEditorScreen> {
+class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindingObserver {
   static const double _photoDefaultMs = 3000;
   static const double _photoMaxMs = 10000;
   static const double _minClipMs = 500;
@@ -121,6 +121,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _player = Player();
     _controller = VideoController(_player);
     _subs.add(_player.stream.playing.listen((v) {
@@ -136,6 +137,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     for (final s in _subs) {
       s.cancel();
     }
@@ -899,6 +901,15 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> {
               ),
       ),
     );
+  }
+
+  // Application en arrière-plan : on coupe tout son (vidéo et musique)
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _player.pause();
+      _musicPlayer?.pause();
+    }
   }
 
   Widget _roundButton(IconData icon, VoidCallback onTap, {bool active = false}) {

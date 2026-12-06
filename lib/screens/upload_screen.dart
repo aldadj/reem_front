@@ -148,6 +148,7 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _soundPlayer?.pause();
     if (!_supportsCamera) return;
     if (state == AppLifecycleState.inactive) {
       _soundPlayer?.pause();

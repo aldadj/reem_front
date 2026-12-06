@@ -143,7 +143,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
     // Filet anti-blocage : si la vidéo visible ne joue pas alors qu'on ne l'a pas mise en pause,
     // on relance la lecture (cas des défilements rapides où un « play » se perdait).
     _playWatchdog = Timer.periodic(const Duration(milliseconds: 700), (_) {
-      if (!mounted) return;
+      if (!mounted || !_appActive) return;
       if (_shouldPlay && !_userPaused && !_isPlaying && _duration > Duration.zero) {
         _activatePlayback();
       }
@@ -256,10 +256,17 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
     if (_shouldPlay && !_userPaused) await _activatePlayback();
   }
 
-  Future<void> _activatePlayback() => VideoPlaybackCoordinator.activate(_playerId, () async {
-        await player.setVolume(_effectiveVolume);
-        await player.play();
-      });
+  // Faux quand l'application est en arrière-plan : plus aucune lecture ne doit démarrer
+  bool _appActive = true;
+
+  Future<void> _activatePlayback() async {
+    if (!_appActive) return;
+    await VideoPlaybackCoordinator.activate(_playerId, () async {
+      if (!_appActive) return;
+      await player.setVolume(_effectiveVolume);
+      await player.play();
+    });
+  }
 
   Future<void> _togglePlayback() async {
     if (_isPlaying) {
@@ -275,9 +282,11 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+    if (state != AppLifecycleState.resumed) {
+      _appActive = false;
       player.pause();
-    } else if (state == AppLifecycleState.resumed) {
+    } else {
+      _appActive = true;
       if (_shouldPlay && !_userPaused) {
         _activatePlayback();
       } else {
