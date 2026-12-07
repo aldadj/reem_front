@@ -57,7 +57,7 @@ class MusicLibraryService {
       'per_page': '20',
       if (genre != null && genre.isNotEmpty) 'genre': genre,
       if (query != null && query.isNotEmpty) 'q': query,
-    }));
+    }), timeout: Duration(seconds: endpoint == 'search' ? 45 : 20)); // la recherche peut interroger tout le catalogue Jamendo
     if (r.statusCode != 200) _fail(r);
     final data = jsonDecode(r.body) as Map<String, dynamic>;
     final items = [

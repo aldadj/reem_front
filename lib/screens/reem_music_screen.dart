@@ -318,7 +318,7 @@ class _ReemMusicScreenState extends State<ReemMusicScreen> with WidgetsBindingOb
         },
         style: const TextStyle(color: Colors.white),
         decoration: InputDecoration(
-          hintText: 'Rechercher un titre ou un artiste…',
+          hintText: 'Rechercher parmi des milliers de sons…',
           hintStyle: const TextStyle(color: ReemColors.textMuted),
           prefixIcon: const Icon(Icons.search_rounded, color: ReemColors.textMuted),
           suffixIcon: _search.text.isEmpty

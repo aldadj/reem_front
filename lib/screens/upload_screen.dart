@@ -57,7 +57,15 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   bool _isRecording = false;
   Size? _previewSize; // taille de l'aperçu mesurée une fois : elle ne bouge plus pendant l'enregistrement
   bool _isBusy = false;
-  bool _torchOn = false;
+  bool _torchOn = false; // flash : torche (arrière) ou lumière d'écran (avant)
+  double _zoom = 1.0;
+  double _zoomBase = 1.0;
+  double _minZoom = 1.0;
+  double _maxZoom = 1.0;
+  double _swipeDx = 0;
+  bool _zoomed = false;
+  Offset? _focusPoint;
+  Timer? _focusTimer;
   int _seconds = 0;
   Timer? _timer;
 
@@ -135,6 +143,7 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
     _timer?.cancel();
     _toastTimer?.cancel();
     _lookTimer?.cancel();
+    _focusTimer?.cancel();
     _spin.dispose();
     if (kIsWeb) applyVideoLook(null);
     _trayScroll.dispose();
@@ -213,19 +222,28 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         return;
       }
 
-      final controller = CameraController(
-        _cameras[_cameraIndex],
-        ResolutionPreset.high,
+      // Meilleure qualité d'abord (1080p), sinon qualité haute si l'appareil ne la gère pas
+      final description = _cameras[_cameraIndex];
+      var controller = CameraController(
+        description,
+        kIsWeb ? ResolutionPreset.high : ResolutionPreset.veryHigh,
         enableAudio: true,
       );
-      await controller.initialize();
+      try {
+        await controller.initialize();
+      } catch (_) {
+        await controller.dispose();
+        controller = CameraController(description, ResolutionPreset.high, enableAudio: true);
+        await controller.initialize();
+      }
 
       if (!mounted) {
         await controller.dispose();
         return;
       }
+      // Le flash garde son état quand on change de caméra (torche à l'arrière, lumière d'écran à l'avant)
       try {
-        await controller.setFlashMode(FlashMode.off);
+        await controller.setFlashMode(_torchOn && description.lensDirection != CameraLensDirection.front ? FlashMode.torch : FlashMode.off);
       } catch (_) {}
       // Orientation verrouillée en portrait : l'image ne change plus de taille quand on filme
       try {
@@ -239,9 +257,18 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         );
       }
 
+      // Zoom : bornes réelles de la caméra (pincer l'écran pour zoomer)
+      try {
+        _minZoom = await controller.getMinZoomLevel();
+        _maxZoom = math.min(await controller.getMaxZoomLevel(), 8.0);
+      } catch (_) {
+        _minZoom = 1.0;
+        _maxZoom = 1.0;
+      }
+      _zoom = _minZoom;
+
       setState(() {
         _controller = controller;
-        _torchOn = false;
         _isInitializing = false;
       });
       _applyLook();
@@ -272,15 +299,82 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     }
   }
 
+  bool get _isFront =>
+      _cameras.isNotEmpty && _cameras[_cameraIndex].lensDirection == CameraLensDirection.front;
+
   Future<void> _toggleTorch() async {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
+    final next = !_torchOn;
+    HapticFeedback.selectionClick();
+    // Caméra avant : pas de flash matériel, l'écran s'allume (anneau lumineux) comme sur TikTok
+    if (_isFront) {
+      setState(() => _torchOn = next);
+      return;
+    }
     try {
-      final next = !_torchOn;
       await controller.setFlashMode(next ? FlashMode.torch : FlashMode.off);
       if (mounted) setState(() => _torchOn = next);
     } catch (_) {
-      _showMessage('Flash indisponible sur cette caméra.');
+      _showMessage(kIsWeb
+          ? 'Le flash arrière n\'est pas disponible dans le navigateur.'
+          : 'Cette caméra n\'a pas de flash.');
+    }
+  }
+
+  /// Certains téléphones éteignent la torche quand l'enregistrement démarre : on la rallume.
+  Future<void> _reapplyTorch() async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized || _isFront || !_torchOn) return;
+    try {
+      await controller.setFlashMode(FlashMode.torch);
+    } catch (_) {}
+  }
+
+  // ---- zoom (pincer), mise au point (toucher), filtres (balayer) ----
+
+  void _onScaleStart(ScaleStartDetails d) {
+    _zoomBase = _zoom;
+    _swipeDx = 0;
+    _zoomed = false;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails d) {
+    if (d.pointerCount >= 2) {
+      _zoomed = true;
+      final controller = _controller;
+      if (controller == null || !controller.value.isInitialized || _maxZoom <= _minZoom) return;
+      final z = (_zoomBase * d.scale).clamp(_minZoom, _maxZoom).toDouble();
+      if ((z - _zoom).abs() < 0.03) return;
+      _zoom = z;
+      controller.setZoomLevel(z).catchError((_) {});
+      setState(() {});
+    } else {
+      _swipeDx += d.focalPointDelta.dx;
+    }
+  }
+
+  void _onScaleEnd(ScaleEndDetails d) {
+    if (_zoomed || _isRecording || widget.storyMode || !_supportsCamera) return;
+    if (_swipeDx < -70) _setFilter(_filterIndex + 1);
+    if (_swipeDx > 70) _setFilter(_filterIndex - 1);
+  }
+
+  Future<void> _focusAt(Offset p, Size size) async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized || size.width <= 0 || size.height <= 0) return;
+    setState(() => _focusPoint = p);
+    _focusTimer?.cancel();
+    _focusTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _focusPoint = null);
+    });
+    final n = Offset((p.dx / size.width).clamp(0.0, 1.0).toDouble(), (p.dy / size.height).clamp(0.0, 1.0).toDouble());
+    try {
+      await controller.setFocusMode(FocusMode.auto);
+      await controller.setFocusPoint(n);
+      await controller.setExposurePoint(n);
+    } catch (_) {
+      // mise au point non gérée (navigateur, certaines caméras)
     }
   }
 
@@ -323,6 +417,8 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         await _stopRecording();
       } else {
         await controller.startVideoRecording();
+        _reapplyTorch();
+        Future<void>.delayed(const Duration(milliseconds: 500), _reapplyTorch);
         if (!mounted) return;
         setState(() {
           _isRecording = true;
@@ -711,14 +807,17 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           // Aperçu plein écran : un balayage à gauche / droite change de filtre
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onHorizontalDragEnd: (_isRecording || widget.storyMode || !_supportsCamera)
-                ? null
-                : (details) {
-                    final v = details.primaryVelocity ?? 0;
-                    if (v < -300) _setFilter(_filterIndex + 1);
-                    if (v > 300) _setFilter(_filterIndex - 1);
-                  },
-            onTap: _showFilters ? () => setState(() => _showFilters = false) : null,
+            // Pincer = zoom · balayer = changer de filtre · toucher = mise au point
+            onScaleStart: _onScaleStart,
+            onScaleUpdate: _onScaleUpdate,
+            onScaleEnd: _onScaleEnd,
+            onTapUp: (d) {
+              if (_showFilters) {
+                setState(() => _showFilters = false);
+              } else if (_supportsCamera) {
+                _focusAt(d.localPosition, MediaQuery.sizeOf(context));
+              }
+            },
             child: _buildBackground(),
           ),
           const IgnorePointer(
@@ -736,6 +835,45 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           // Grille de cadrage (règle des tiers)
           if (_grid)
             const IgnorePointer(child: CustomPaint(painter: _GridPainter(), size: Size.infinite)),
+          // Flash caméra avant : anneau lumineux autour de l'image (l'écran éclaire le visage)
+          if (_torchOn && _isFront)
+            IgnorePointer(
+              child: Container(
+                decoration: BoxDecoration(border: Border.all(color: const Color(0xFFFFF1D0), width: 54)),
+              ),
+            ),
+          // Mise au point : petit cadre là où on touche
+          if (_focusPoint != null)
+            Positioned(
+              left: _focusPoint!.dx - 34,
+              top: _focusPoint!.dy - 34,
+              child: IgnorePointer(
+                child: Container(
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: ReemColors.gold, width: 2),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+            ),
+          // Niveau de zoom
+          if (_zoom > _minZoom + 0.05)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 230,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                    decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(14)),
+                    child: Text('${_zoom.toStringAsFixed(1)}×', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ),
+            ),
           // Barre de progression tout en haut pendant l'enregistrement
           if (_isRecording)
             Positioned(

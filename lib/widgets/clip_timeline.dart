@@ -39,6 +39,7 @@ class ClipTimeline extends StatefulWidget {
     required this.onAdd,
     this.adding = false,
     this.minClipMs = 500,
+    this.lane,
   });
 
   final List<TimelineClip> clips;
@@ -51,6 +52,9 @@ class ClipTimeline extends StatefulWidget {
   final VoidCallback onAdd;
   final bool adding;
   final double minClipMs;
+
+  /// Piste placée sous les clips, à la même échelle (ex. la musique)
+  final Widget? lane;
 
   static const double pps = 56; // pixels par seconde
   static const double stripHeight = 62;
@@ -80,18 +84,30 @@ class _ClipTimelineState extends State<ClipTimeline> {
 
   @override
   Widget build(BuildContext context) {
+    final lane = widget.lane;
     return SizedBox(
-      height: ClipTimeline.stripHeight + 22,
+      height: ClipTimeline.stripHeight + 22 + (lane != null ? 50 : 0),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            for (var i = 0; i < widget.clips.length; i++) _block(i),
-            const SizedBox(width: 4),
-            _addButton(),
-            const SizedBox(width: 30),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                for (var i = 0; i < widget.clips.length; i++) _block(i),
+                const SizedBox(width: 4),
+                _addButton(),
+                const SizedBox(width: 30),
+              ],
+            ),
+            // Piste musicale juste sous la ligne de la vidéo
+            if (lane != null) ...[
+              const SizedBox(height: 10),
+              lane,
+            ],
           ],
         ),
       ),

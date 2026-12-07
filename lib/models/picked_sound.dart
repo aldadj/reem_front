@@ -14,6 +14,8 @@ class PickedSound {
     this.endMs = 0,
     this.musicVolume = 1.0,
     this.originalVolume = 0.0,
+    this.durationMs = 0,
+    this.waveform,
   });
 
   final Uint8List bytes;
@@ -30,6 +32,10 @@ class PickedSound {
   final int endMs;
   final double musicVolume;
   final double originalVolume;
+
+  /// Durée de toute la chanson et sa forme d'onde (pour la piste musicale de l'éditeur)
+  final int durationMs;
+  final List<double>? waveform;
 
   bool get isLibraryTrack => trackId != null;
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -23,6 +24,7 @@ import '../services/web_media.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
 import '../widgets/clip_timeline.dart';
+import '../widgets/music_lane.dart';
 import 'publish_details_screen.dart';
 import '../services/pending_sound.dart';
 import '../widgets/music_library_sheet.dart';
@@ -110,6 +112,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   int _musicStartMs = 0;
   int _musicEndMs = 0;
   StreamSubscription<Duration>? _musicPosSub;
+  StreamSubscription<Duration>? _musicDurSub;
+  double _musicSongMs = 0; // durée de toute la chanson
+  List<double> _musicWave = const []; // forme d'onde de la chanson (peut être vide)
   Player? _musicPlayer; // écoute de la musique choisie pendant l'aperçu
   String? _appliedLookKey;
   final ValueNotifier<double> _playhead = ValueNotifier<double>(0);
@@ -147,6 +152,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     }
     _player.dispose();
     _musicPosSub?.cancel();
+    _musicDurSub?.cancel();
     _musicPlayer?.dispose();
     _playhead.dispose();
     if (kIsWeb) applyVideoLook(null); // retire le filtre des autres vidéos de la page
@@ -587,6 +593,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     _musicTrackId = sound.trackId;
     _musicStartMs = sound.startMs;
     _musicEndMs = sound.endMs;
+    _musicSongMs = sound.durationMs.toDouble();
+    _musicWave = sound.waveform ?? const [];
 
     final music = _musicPlayer ??= Player();
     try {
@@ -595,6 +603,17 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       await music.setVolume(_musicVol * 100);
       // REEM MUSIC : la musique commence au passage choisi et reboucle sur ce passage
       if (_musicStartMs > 0) await music.seek(Duration(milliseconds: _musicStartMs));
+      // Durée réelle de la chanson (fichier importé : le passage par défaut suit la durée de la vidéo)
+      await _musicDurSub?.cancel();
+      _musicDurSub = music.stream.duration.listen((d) {
+        if (!mounted || d <= Duration.zero) return;
+        setState(() {
+          _musicSongMs = d.inMilliseconds.toDouble();
+          if (_musicEndMs <= 0 || _musicEndMs > _musicSongMs) {
+            _musicEndMs = math.min(_musicSongMs, _musicStartMs + math.max(_totalMs, 1000.0)).round();
+          }
+        });
+      });
       await _musicPosSub?.cancel();
       _musicPosSub = music.stream.position.listen((pos) {
         if (_musicEndMs > 0 && pos.inMilliseconds >= _musicEndMs) {
@@ -624,6 +643,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   void _clearMusic() {
     _musicPosSub?.cancel();
     _musicPosSub = null;
+    _musicDurSub?.cancel();
+    _musicDurSub = null;
+    _musicSongMs = 0;
+    _musicWave = const [];
     _musicTrackId = null;
     _musicStartMs = 0;
     _musicEndMs = 0;
@@ -637,6 +660,18 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       if (_origVol <= 0) _origVol = 1.0;
     });
     _player.setVolume(_origVol * 100);
+  }
+
+  // Piste musicale : on choisit quel passage de la chanson accompagne la vidéo
+  void _onMusicRange(double startMs, double endMs) {
+    setState(() {
+      _musicStartMs = startMs.round();
+      _musicEndMs = endMs.round();
+    });
+  }
+
+  void _onMusicRangeEnd() {
+    _musicPlayer?.seek(Duration(milliseconds: _musicStartMs));
   }
 
   void _toggleOriginal() {
@@ -1282,6 +1317,19 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
               onTrimEnd: _onTrimEnd,
               onSeek: _seekTo,
               onAdd: _addMedia,
+              // La piste musicale est juste sous la ligne de la vidéo
+              lane: (_hasMusic && _musicSongMs > 0)
+                  ? MusicLane(
+                      title: _musicTitle.isEmpty ? 'Musique' : _musicTitle,
+                      songMs: _musicSongMs,
+                      startMs: _musicStartMs.toDouble(),
+                      endMs: (_musicEndMs > _musicStartMs ? _musicEndMs : _musicSongMs.round()).toDouble(),
+                      videoMs: _totalMs,
+                      wave: _musicWave,
+                      onChange: _onMusicRange,
+                      onChangeEnd: _onMusicRangeEnd,
+                    )
+                  : null,
             ),
           ),
           // Outils du clip sélectionné

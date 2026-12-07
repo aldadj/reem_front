@@ -47,7 +47,7 @@ class ComposeClient {
       'original_volume': originalVolume,
       'music_volume': musicVolume,
       if (musicTrackId != null) 'music_track_id': musicTrackId,
-      if (musicTrackId != null) 'music_start_ms': musicStartMs.round(),
+      if (musicTrackId != null || music != null) 'music_start_ms': musicStartMs.round(),
       'crop_fill': cropFill,
       'zoom': zoom,
       'pan_x': panX,

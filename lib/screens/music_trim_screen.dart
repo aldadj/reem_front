@@ -180,6 +180,8 @@ class _MusicTrimScreenState extends State<MusicTrimScreen> {
         endMs: (_end * 1000).round(),
         musicVolume: _musicVol,
         originalVolume: _origVol,
+        durationMs: (_duration * 1000).round(),
+        waveform: _wave.isEmpty ? null : _wave,
       ));
     } on MusicException catch (e) {
       if (!mounted) return;

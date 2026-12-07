@@ -481,6 +481,8 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
         coverUrl: track.cover,
         startMs: widget.video.musicStartMs,
         endMs: widget.video.musicEndMs,
+        durationMs: track.duration * 1000,
+        waveform: track.waveform,
       );
     } on MusicException catch (e) {
       problem = e.gone ? "Ce son n'est plus disponible." : e.message;
