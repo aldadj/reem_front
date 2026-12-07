@@ -29,6 +29,8 @@ class ComposeClient {
     required double panX,
     required double panY,
     WebMedia? music,
+    int? musicTrackId,
+    double musicStartMs = 0,
     double originalVolume = 1.0,
     double musicVolume = 1.0,
   }) async {
@@ -44,6 +46,8 @@ class ComposeClient {
       'mute': mute,
       'original_volume': originalVolume,
       'music_volume': musicVolume,
+      if (musicTrackId != null) 'music_track_id': musicTrackId,
+      if (musicTrackId != null) 'music_start_ms': musicStartMs.round(),
       'crop_fill': cropFill,
       'zoom': zoom,
       'pan_x': panX,

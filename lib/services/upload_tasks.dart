@@ -85,6 +85,7 @@ class UploadTasks {
     String description = '',
     String visibility = 'public',
     Future<PreparedMedia?> Function()? prepare,
+    Map<String, String> extraFields = const {},
   }) {
     _enqueue(() => _run(
           label: 'Publication de la vidéo…',
@@ -114,6 +115,8 @@ class UploadTasks {
               request.fields['description'] = text;
             }
             request.fields['visibility'] = visibility;
+            // REEM MUSIC : morceau, passage et volumes
+            request.fields.addAll(extraFields);
 
             final name = mName ?? _nameOf(mPath ?? 'video.mp4');
             final type = MediaType.parse(_mime(name));

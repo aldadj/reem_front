@@ -14,6 +14,8 @@ class PublishDetailsScreen extends StatefulWidget {
     required this.prepare,
     this.summary = '',
     this.cover,
+    this.extraFields = const {},
+    this.musicLabel = '',
   });
 
   /// Monte la vidéo finale (appelé en arrière-plan, après « Publier »)
@@ -24,6 +26,12 @@ class PublishDetailsScreen extends StatefulWidget {
 
   /// Image d'aperçu facultative
   final Widget? cover;
+
+  /// Champs envoyés avec la vidéo (morceau REEM MUSIC, passage, volumes)
+  final Map<String, String> extraFields;
+
+  /// Titre du morceau affiché sous l'aperçu (vide = aucune musique)
+  final String musicLabel;
 
   @override
   State<PublishDetailsScreen> createState() => _PublishDetailsScreenState();
@@ -51,6 +59,7 @@ class _PublishDetailsScreenState extends State<PublishDetailsScreen> {
       description: _caption.text,
       visibility: _visibility,
       prepare: widget.prepare,
+      extraFields: widget.extraFields,
     );
     // Retour immédiat à l'accueil : la pastille de progression montre le montage puis l'envoi
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -115,6 +124,18 @@ class _PublishDetailsScreenState extends State<PublishDetailsScreen> {
                                 const Icon(Icons.movie_creation_outlined, color: Colors.white54, size: 16),
                                 const SizedBox(width: 6),
                                 Text(widget.summary, style: const TextStyle(color: Colors.white54, fontSize: 12.5)),
+                              ],
+                            ),
+                          ],
+                          if (widget.musicLabel.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                const Icon(Icons.music_note_rounded, color: ReemColors.accent, size: 16),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(widget.musicLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                                ),
                               ],
                             ),
                           ],

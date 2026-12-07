@@ -33,6 +33,8 @@ import '../services/pending_sound.dart';
 import '../screens/upload_screen.dart';
 import 'music_library_sheet.dart' show PickedSound;
 import '../services/discover_service.dart';
+import '../services/music_library_service.dart';
+import '../models/music_models.dart' show MusicException;
 import '../screens/hashtag_screen.dart';
 
 class VideoPlayerItem extends StatefulWidget {
@@ -368,6 +370,11 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
       _goToAuth();
       return;
     }
+    // Vidéo faite avec un morceau REEM MUSIC : on réutilise ce morceau (si sa licence est toujours valide)
+    if (widget.video.musicTrackId != null) {
+      await _useMusicTrack(widget.video.musicTrackId!);
+      return;
+    }
     final go = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -443,6 +450,50 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
       fileName: 'son_${widget.video.id}.mp4',
       title: 'Son original · @${widget.video.username}',
     ));
+    final wasVisible = widget.feedVisible.value;
+    widget.feedVisible.value = false;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const UploadScreen()));
+    PendingSound.clear();
+    if (mounted && wasVisible) widget.feedVisible.value = true;
+  }
+
+  /// « Utiliser ce son » pour une vidéo qui porte un morceau REEM MUSIC.
+  Future<void> _useMusicTrack(int trackId) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final service = MusicLibraryService();
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator(color: Color(0xFF8F55FF))),
+    );
+    PickedSound? sound;
+    String? problem;
+    try {
+      // Revérifie la licence : un morceau retiré ou expiré répond « plus disponible »
+      final track = await service.track(trackId);
+      final bytes = await service.downloadAudio(track);
+      sound = PickedSound(
+        bytes: bytes,
+        fileName: 'reem_son_${track.id}.mp3',
+        title: '${track.title} · ${track.artistName}',
+        trackId: track.id,
+        artistName: track.artistName,
+        coverUrl: track.cover,
+        startMs: widget.video.musicStartMs,
+        endMs: widget.video.musicEndMs,
+      );
+    } on MusicException catch (e) {
+      problem = e.gone ? "Ce son n'est plus disponible." : e.message;
+    } catch (_) {
+      problem = 'Impossible de récupérer ce son.';
+    }
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop(); // ferme le chargement
+    if (sound == null) {
+      messenger?.showSnackBar(SnackBar(content: Text(problem ?? 'Son indisponible.'), behavior: SnackBarBehavior.floating));
+      return;
+    }
+    PendingSound.set(sound);
     final wasVisible = widget.feedVisible.value;
     widget.feedVisible.value = false;
     await Navigator.push(context, MaterialPageRoute(builder: (_) => const UploadScreen()));
@@ -1380,6 +1431,31 @@ void _applyStoredInteraction() {
                     text: widget.video.title,
                     onHashtag: _openHashtag,
                     secondary: widget.video.description != widget.video.title ? widget.video.description : null,
+                  ),
+                ],
+                // REEM MUSIC : titre et artiste du morceau, touche pour l'utiliser
+                if ((widget.video.musicTitle ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _useThisSound,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.music_note_rounded, color: Colors.white, size: 15),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            (widget.video.musicArtist ?? '').isEmpty
+                                ? widget.video.musicTitle!
+                                : '${widget.video.musicTitle} · ${widget.video.musicArtist}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600, shadows: reemTextShadow),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ],

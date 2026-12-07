@@ -461,6 +461,7 @@ class VideoEditService {
     double panY = 0.0,
     double originalVolume = 1.0,
     double musicVolume = 1.0,
+    double musicStartMs = 0,
   }) async {
     if (clips.isEmpty) throw ArgumentError('Ajoute au moins une vidéo ou une photo.');
     final ov = originalVolume.clamp(0.0, 1.0).toDouble();
@@ -581,7 +582,10 @@ class VideoEditService {
               '[a0][a1]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[a]';
       await _run([
         '-y', '-i', merged,
-        '-stream_loop', '-1', '-i', musicPath,
+        '-stream_loop', '-1',
+        // REEM MUSIC : la musique démarre au passage choisi
+        if (musicStartMs > 0) ...['-ss', (musicStartMs / 1000).toStringAsFixed(3)],
+        '-i', musicPath,
         '-filter_complex', mixGraph,
         '-map', '0:v:0', '-map', '[a]',
         '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k',

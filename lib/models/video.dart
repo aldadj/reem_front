@@ -20,6 +20,14 @@ class Video {
   final bool isAuthorVerified;
   final bool isAuthorCreator;
 
+  // REEM MUSIC : morceau associé à la vidéo (null = aucun)
+  final int? musicTrackId;
+  final String? musicTitle;
+  final String? musicArtist;
+  final String? musicCover;
+  final int musicStartMs;
+  final int musicEndMs;
+
   Video({
     required this.id,
     required this.title,
@@ -38,6 +46,12 @@ class Video {
     this.isReposted = false,
     this.isAuthorVerified = false,
     this.isAuthorCreator = false,
+    this.musicTrackId,
+    this.musicTitle,
+    this.musicArtist,
+    this.musicCover,
+    this.musicStartMs = 0,
+    this.musicEndMs = 0,
   });
 
   // Convertit le JSON de Laravel en objet Dart
@@ -69,6 +83,12 @@ class Video {
       isReposted: json['reposted_by_user'] == true,
       isAuthorVerified: json['user']?['is_verified'] == true || json['user']?['is_verified'] == 1,
       isAuthorCreator: json['user']?['is_creator'] == true,
+      musicTrackId: (json['music_track_id'] as num?)?.toInt(),
+      musicTitle: json['music_title']?.toString(),
+      musicArtist: json['music_artist']?.toString(),
+      musicCover: json['music_cover']?.toString(),
+      musicStartMs: (json['music_start_ms'] as num?)?.toInt() ?? 0,
+      musicEndMs: (json['music_end_ms'] as num?)?.toInt() ?? 0,
     );
   }
 }

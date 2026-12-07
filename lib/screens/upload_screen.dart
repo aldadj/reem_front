@@ -331,7 +331,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         });
         // Le son choisi démarre avec l'enregistrement
         if (_sound != null) {
-          await _soundPlayer?.seek(Duration.zero);
+          await _soundPlayer?.seek(Duration(milliseconds: _sound?.startMs ?? 0));
           await _soundPlayer?.play();
         }
         _timer?.cancel();
@@ -438,7 +438,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       await player.setVolume(100);
       // Un son choisi pendant l'enregistrement se cale sur le temps déjà filmé
       if (_isRecording) {
-        await player.seek(Duration(seconds: _seconds));
+        await player.seek(Duration(milliseconds: (sound.startMs) + _seconds * 1000));
         await player.play();
       }
     } catch (_) {

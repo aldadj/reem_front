@@ -106,6 +106,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   String? _musicPath; // application : fichier audio · navigateur : nom du fichier
   WebMedia? _musicWeb; // navigateur : fichier audio en mémoire
   String _musicTitle = '';
+  int? _musicTrackId; // morceau REEM MUSIC (null = fichier importé)
+  int _musicStartMs = 0;
+  int _musicEndMs = 0;
+  StreamSubscription<Duration>? _musicPosSub;
   Player? _musicPlayer; // écoute de la musique choisie pendant l'aperçu
   String? _appliedLookKey;
   final ValueNotifier<double> _playhead = ValueNotifier<double>(0);
@@ -142,6 +146,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       s.cancel();
     }
     _player.dispose();
+    _musicPosSub?.cancel();
     _musicPlayer?.dispose();
     _playhead.dispose();
     if (kIsWeb) applyVideoLook(null); // retire le filtre des autres vidéos de la page
@@ -579,24 +584,49 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       source = Uri.file(path).toString();
     }
     _musicTitle = sound.title;
+    _musicTrackId = sound.trackId;
+    _musicStartMs = sound.startMs;
+    _musicEndMs = sound.endMs;
 
     final music = _musicPlayer ??= Player();
     try {
       await music.open(Media(source), play: false);
       await music.setPlaylistMode(PlaylistMode.loop);
       await music.setVolume(_musicVol * 100);
+      // REEM MUSIC : la musique commence au passage choisi et reboucle sur ce passage
+      if (_musicStartMs > 0) await music.seek(Duration(milliseconds: _musicStartMs));
+      await _musicPosSub?.cancel();
+      _musicPosSub = music.stream.position.listen((pos) {
+        if (_musicEndMs > 0 && pos.inMilliseconds >= _musicEndMs) {
+          music.seek(Duration(milliseconds: _musicStartMs));
+        }
+      });
     } catch (_) {
       _toast('Impossible de lire ce son.');
     }
 
-    // Le son d'origine est coupé : seule la musique choisie est entendue (réglable avec « Volume »)
-    setState(() => _origVol = 0);
-    await _player.setVolume(0);
-    _toast('Son ajouté. Le son d\'origine est coupé : règle les deux avec « Volume ».');
+    if (sound.trackId != null) {
+      // Volumes choisis dans l'écran de découpage de REEM MUSIC
+      _musicVol = sound.musicVolume;
+      setState(() => _origVol = sound.originalVolume);
+      await _player.setVolume(_origVol * 100);
+      await music.setVolume(_musicVol * 100);
+      _toast('Son ajouté. Règle les volumes avec « Volume ».');
+    } else {
+      // Le son d'origine est coupé : seule la musique choisie est entendue (réglable avec « Volume »)
+      setState(() => _origVol = 0);
+      await _player.setVolume(0);
+      _toast('Son ajouté. Le son d\'origine est coupé : règle les deux avec « Volume ».');
+    }
     await _selectClip(_sel);
   }
 
   void _clearMusic() {
+    _musicPosSub?.cancel();
+    _musicPosSub = null;
+    _musicTrackId = null;
+    _musicStartMs = 0;
+    _musicEndMs = 0;
     _musicPlayer?.pause();
     _musicPlayer?.dispose();
     _musicPlayer = null;
@@ -633,6 +663,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         muteOriginal: _muted,
         filter: _filter,
         musicPath: _musicPath,
+        musicStartMs: _musicStartMs.toDouble(),
         cropFill: _cropFill,
         zoom: _zoom,
         panX: _panX,
@@ -691,6 +722,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     final panY = _panY;
     final origVol = _origVol;
     final musicVol = _musicVol;
+    final trackId = _musicTrackId;
+    final musicStartMs = _musicStartMs;
+    final musicEndMs = _musicEndMs;
+    final musicTitleCopy = _musicTitle;
     final service = _service;
     final stamp = DateTime.now().millisecondsSinceEpoch;
 
@@ -712,7 +747,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
           zoom: zoom,
           panX: panX,
           panY: panY,
-          music: music,
+          music: trackId == null ? music : null,
+          musicTrackId: trackId,
+          musicStartMs: musicStartMs.toDouble(),
           originalVolume: origVol,
           musicVolume: musicVol,
         );
@@ -728,6 +765,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
           muteOriginal: muted,
           filter: filter,
           musicPath: musicPath,
+          musicStartMs: musicStartMs.toDouble(),
           cropFill: cropFill,
           zoom: zoom,
           panX: panX,
@@ -746,6 +784,17 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         builder: (_) => PublishDetailsScreen(
           prepare: prepare,
           summary: '${_clips.length} clip${_clips.length > 1 ? 's' : ''} · ${_fmt(_totalMs)}',
+          musicLabel: musicTitleCopy,
+          // REEM MUSIC : le morceau, le passage et les volumes sont enregistrés avec la vidéo
+          extraFields: trackId == null
+              ? const {}
+              : {
+                  'music_track_id': '$trackId',
+                  'music_start_ms': '$musicStartMs',
+                  'music_end_ms': '$musicEndMs',
+                  'music_volume': musicVol.toStringAsFixed(2),
+                  'original_volume': origVol.toStringAsFixed(2),
+                },
         ),
       ),
     );
@@ -775,6 +824,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     final panY = _panY;
     final origVol = _origVol;
     final musicVol = _musicVol;
+    final trackId = _musicTrackId;
+    final musicStartMs = _musicStartMs;
+    final musicEndMs = _musicEndMs;
+    final musicTitleCopy = _musicTitle;
     final service = _service;
     final stamp = DateTime.now().millisecondsSinceEpoch;
 
@@ -796,7 +849,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
             zoom: zoom,
             panX: panX,
             panY: panY,
-            music: music,
+            music: trackId == null ? music : null,
+            musicTrackId: trackId,
+            musicStartMs: musicStartMs.toDouble(),
             originalVolume: origVol,
             musicVolume: musicVol,
           );
@@ -814,6 +869,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
             muteOriginal: muted,
             filter: filter,
             musicPath: musicPath,
+            musicStartMs: musicStartMs.toDouble(),
             cropFill: cropFill,
             zoom: zoom,
             panX: panX,
