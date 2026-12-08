@@ -11,6 +11,15 @@ class PendingSound {
   /// Filtre choisi en direct dans la caméra (index dans ReemFilters.all) ; l'éditeur le reprend.
   static int? filterIndex;
 
+  /// Cadrage choisi dans la caméra pour une image large (webcam) : true = remplir le cadre 9:16, false = image entière
+  static bool? cropFill;
+
+  static bool? takeCropFill() {
+    final v = cropFill;
+    cropFill = null;
+    return v;
+  }
+
   static PickedSound? peek() => _sound;
 
   static int? takeFilter() {
@@ -38,5 +47,6 @@ class PendingSound {
     _sound = null;
     _at = null;
     filterIndex = null;
+    cropFill = null;
   }
 }

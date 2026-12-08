@@ -60,6 +60,9 @@ class VideoPlayerItem extends StatefulWidget {
 
   /// Adresses des vidéos suivantes (jusqu'à 4) : téléchargées en arrière-plan
   final List<String> preloadUrls;
+  /// Flèches « ‹ › » affichées sur ordinateur : vidéo précédente / suivante.
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
 
   const VideoPlayerItem({
     Key? key,
@@ -75,6 +78,8 @@ class VideoPlayerItem extends StatefulWidget {
     this.swipeLeftToProfile = true,
     this.onSwipeRight,
     this.preloadUrls = const [],
+    this.onPrevious,
+    this.onNext,
   }) : super(key: key);
 
   @override
@@ -1471,7 +1476,11 @@ void _applyStoredInteraction() {
             mainAxisSize: MainAxisSize.min,
             children: [
               _buildAuthorAvatar(),
-              const SizedBox(height: 16),
+              SizedBox(height: _compactUi ? 8 : 16),
+              if (_compactUi && (widget.onPrevious != null || widget.onNext != null)) ...[
+                _buildNavArrows(),
+                const SizedBox(height: 4),
+              ],
               _buildActionButton(
                 _isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                 _formatCount(_likesCount),
@@ -1502,11 +1511,11 @@ void _applyStoredInteraction() {
                 Colors.white,
                 onTap: _shareVideo,
               ),
-              const SizedBox(height: 10),
+              SizedBox(height: _compactUi ? 6 : 10),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _useThisSound,
-                child: SpinningDisc(spinning: _isPlaying),
+                child: SpinningDisc(spinning: _isPlaying, size: _compactUi ? 32 : 40),
               ),
             ],
           ),
@@ -1665,6 +1674,37 @@ void _applyStoredInteraction() {
     if (mounted) setState(() => _followBusy = false);
   }
 
+  /// Sur ordinateur (écran large) les boutons sont plus petits pour tenir en hauteur.
+  bool get _compactUi => MediaQuery.sizeOf(context).width >= 768;
+
+  Widget _buildNavArrows() {
+    Widget arrow(IconData icon, VoidCallback? cb, String tip) => Tooltip(
+          message: tip,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: cb == null ? null : () { HapticFeedback.selectionClick(); cb(); },
+            child: Container(
+              width: 30,
+              height: 30,
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.black.withValues(alpha: 0.38),
+                border: Border.all(color: Colors.white.withValues(alpha: cb == null ? 0.12 : 0.3)),
+              ),
+              child: Icon(icon, size: 20, color: Colors.white.withValues(alpha: cb == null ? 0.3 : 1)),
+            ),
+          ),
+        );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        arrow(Icons.chevron_left_rounded, widget.onPrevious, 'Vidéo précédente'),
+        arrow(Icons.chevron_right_rounded, widget.onNext, 'Vidéo suivante'),
+      ],
+    );
+  }
+
   Widget _buildActionButton(IconData icon, String label, Color color, {required VoidCallback onTap}) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -1673,7 +1713,7 @@ void _applyStoredInteraction() {
         onTap();
       },
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+        padding: EdgeInsets.symmetric(vertical: _compactUi ? 3 : 7, horizontal: _compactUi ? 4 : 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1683,12 +1723,12 @@ void _applyStoredInteraction() {
                 scale: CurvedAnimation(parent: animation, curve: Curves.elasticOut),
                 child: child,
               ),
-              child: Icon(icon, key: ValueKey('$icon-${color.toARGB32()}'), color: color, size: 34, shadows: reemTextShadow),
+              child: Icon(icon, key: ValueKey('$icon-${color.toARGB32()}'), color: color, size: _compactUi ? 25 : 34, shadows: reemTextShadow),
             ),
-            const SizedBox(height: 3),
+            SizedBox(height: _compactUi ? 1 : 3),
             Text(
               label,
-              style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600, shadows: reemTextShadow),
+              style: TextStyle(color: Colors.white, fontSize: _compactUi ? 10.5 : 12.5, fontWeight: FontWeight.w600, shadows: reemTextShadow),
             ),
           ],
         ),

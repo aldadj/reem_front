@@ -70,6 +70,12 @@ class _VideoPagerScreenState extends State<VideoPagerScreen> {
             showBackButton: true,
             swipeLeftToProfile: video.authorId != 0 && video.authorId != widget.profileUserId,
             preloadUrls: _nextUrls(i),
+            onPrevious: i > 0
+                ? () => _controller.previousPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOut)
+                : null,
+            onNext: i + 1 < widget.videos.length
+                ? () => _controller.nextPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOut)
+                : null,
             onAutoNext: () {
               if (!_controller.hasClients || i + 1 >= widget.videos.length) return;
               _controller.nextPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOut);

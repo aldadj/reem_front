@@ -55,6 +55,7 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   _CaptureMode _mode = _CaptureMode.video;
   bool _isInitializing = true;
   bool _isRecording = false;
+  bool _fillFrame = true; // true : l'image remplit le cadre 9:16 (comme TikTok) · false : image entière
   Size? _previewSize; // taille de l'aperçu mesurée une fois : elle ne bouge plus pendant l'enregistrement
   bool _isBusy = false;
   bool _torchOn = false; // flash : torche (arrière) ou lumière d'écran (avant)
@@ -184,6 +185,8 @@ void _handoff() {
     PendingSound.clear();
   }
   PendingSound.filterIndex = _filterIndex == 0 ? null : _filterIndex;
+  // Image large (webcam) : l'éditeur reprend le même cadrage que l'aperçu (remplir = recadrer au centre)
+  PendingSound.cropFill = _sourceLandscape ? _fillFrame : null;
 }
 
 void _openWeb(List<WebMedia> media) {
@@ -251,10 +254,16 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       } catch (_) {}
       final raw = controller.value.previewSize;
       if (raw != null && raw.width > 0 && raw.height > 0) {
-        _previewSize = Size(
-          math.min(raw.width, raw.height).toDouble(),
-          math.max(raw.width, raw.height).toDouble(),
-        );
+        if (kIsWeb) {
+          // Navigateur : on garde l'orientation réelle (une webcam d'ordinateur est en paysage).
+          // La forcer en portrait zoomait l'image de façon énorme.
+          _previewSize = Size(raw.width.toDouble(), raw.height.toDouble());
+        } else {
+          _previewSize = Size(
+            math.min(raw.width, raw.height).toDouble(),
+            math.max(raw.width, raw.height).toDouble(),
+          );
+        }
       }
 
       // Zoom : bornes réelles de la caméra (pincer l'écran pour zoomer)
@@ -298,6 +307,8 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       _isBusy = false;
     }
   }
+
+  bool get _sourceLandscape => _previewSize != null && _previewSize!.width > _previewSize!.height;
 
   bool get _isFront =>
       _cameras.isNotEmpty && _cameras[_cameraIndex].lensDirection == CameraLensDirection.front;
@@ -801,7 +812,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
   Widget _buildBody(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
+      body: _framed(context, Stack(
         fit: StackFit.expand,
         children: [
           // Aperçu plein écran : un balayage à gauche / droite change de filtre
@@ -966,7 +977,48 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               ),
             ),
         ],
-      ),
+      )),
+    );
+  }
+
+  /// Téléphone : plein écran. Ordinateur / grand écran : un cadre 9:16 centré (la forme d'une vidéo TikTok),
+  /// avec les mêmes boutons à l'intérieur, au lieu d'étirer la caméra sur toute la fenêtre.
+  Widget _framed(BuildContext context, Widget content) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth > 560 && box.maxWidth / box.maxHeight > 0.8;
+        if (!wide) return content;
+        final fh = math.max(300.0, box.maxHeight - 28);
+        final fw = math.min(fh * 9 / 16, box.maxWidth - 24);
+        final mq = MediaQuery.of(context);
+        return Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF120A26), Color(0xFF06030F)],
+            ),
+          ),
+          child: Center(
+            child: Container(
+              width: fw,
+              height: fh,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(26),
+                boxShadow: [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.35), blurRadius: 40)],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(26),
+                // Les mesures internes (SafeArea, mise au point) se font sur le cadre, pas sur la fenêtre
+                child: MediaQuery(
+                  data: mq.copyWith(size: Size(fw, fh), padding: EdgeInsets.zero, viewPadding: EdgeInsets.zero),
+                  child: ColoredBox(color: Colors.black, child: content),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -986,9 +1038,10 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         builder: (context, box) {
           final sw = box.maxWidth;
           final sh = box.maxHeight;
-          // "cover" calculé à la main : taille toujours >= écran, centrée, jamais plus petite
+          // Remplir : « cover » calculé à la main (taille >= cadre, centrée) · Entier : toute l'image visible
+          final coverMode = _fillFrame || ar <= 1.0 && !kIsWeb;
           double w, h;
-          if (sw / sh > ar) {
+          if ((sw / sh > ar) == coverMode) {
             w = sw;
             h = sw / ar;
           } else {
@@ -1203,6 +1256,14 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
             ),
           ],
           tool(Icons.grid_on_rounded, 'Grille', () => setState(() => _grid = !_grid), active: _grid),
+          // Webcam d'ordinateur (image large) : remplir le cadre 9:16 ou garder toute l'image
+          if (_sourceLandscape && !_isRecording)
+            tool(
+              _fillFrame ? Icons.crop_portrait_rounded : Icons.crop_landscape_rounded,
+              _fillFrame ? 'Remplir' : 'Entier',
+              () => setState(() => _fillFrame = !_fillFrame),
+              active: !_fillFrame,
+            ),
         ],
       ),
     );

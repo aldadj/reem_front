@@ -305,6 +305,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     _generateAllFrames();
     await _selectClip(0);
     // Son venant d'une vidéo du fil (« utiliser ce son »)
+    // Caméra d'ordinateur : même cadrage que l'aperçu (remplir le cadre 9:16 ou image entière)
+    final cameraCrop = PendingSound.takeCropFill();
+    if (cameraCrop != null && mounted) setState(() => _cropFill = cameraCrop);
     final cameraFilter = PendingSound.takeFilter();
     if (cameraFilter != null && cameraFilter > 0 && cameraFilter < ReemFilters.all.length && mounted) {
       setState(() => _filterIndex = cameraFilter);
@@ -931,7 +934,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       data: ReemTheme.dark(),
       child: Scaffold(
         backgroundColor: const Color(0xFF06030F),
-        body: _loading
+        body: _framed(context, _loading
             ? const SafeArea(child: Center(child: CircularProgressIndicator(color: ReemColors.primary)))
             : Stack(
                 children: [
@@ -989,8 +992,47 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                     ),
                   ),
                 ],
-              ),
+              )),
       ),
+    );
+  }
+
+  /// Téléphone : plein écran. Ordinateur / grand écran : cadre 9:16 centré, comme la caméra et TikTok.
+  Widget _framed(BuildContext context, Widget content) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth > 560 && box.maxWidth / box.maxHeight > 0.8;
+        if (!wide) return content;
+        final fh = math.max(360.0, box.maxHeight - 28);
+        final fw = math.min(fh * 9 / 16, box.maxWidth - 24);
+        final mq = MediaQuery.of(context);
+        return Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF120A26), Color(0xFF06030F)],
+            ),
+          ),
+          child: Center(
+            child: Container(
+              width: fw,
+              height: fh,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(26),
+                boxShadow: [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.35), blurRadius: 40)],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(26),
+                child: MediaQuery(
+                  data: mq.copyWith(size: Size(fw, fh), padding: EdgeInsets.zero, viewPadding: EdgeInsets.zero),
+                  child: ColoredBox(color: Colors.black, child: content),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

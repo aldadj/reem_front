@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -163,6 +164,8 @@ class _FeedScreenState extends State<FeedScreen> {
         (tab == 1 && _currentBottomIndex == 1);
     if (!isActive) return;
     _currentIndex = 0;
+    _loopCycles.clear();
+    _loopLens.clear();
     _visibleVideoIndex.value = 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_feedPageController.hasClients) _feedPageController.jumpToPage(0);
@@ -914,33 +917,26 @@ class _FeedScreenState extends State<FeedScreen> {
     return PageView.builder(
       controller: _mobileVideoControllers[tab],
       scrollDirection: Axis.vertical,
-      itemCount: videos.length,
       // Prépare la vidéo suivante (elle se charge avant qu'on arrive dessus)
       allowImplicitScrolling: true,
       onPageChanged: (index) {
         _mobileVideoIndices[tab] = index;
         if (tab == _mobileFeedTabIndex) _visibleVideoIndex.value = index;
-        if (tab == 2 && index >= videos.length - 3) _loadMoreVideos();
+        if (tab == 2 && index < videos.length && index >= videos.length - 3) _loadMoreVideos();
       },
       itemBuilder: (context, index) => VideoPlayerItem(
         isFeedItem: true,
-        video: _toVideoModel(Map<String, dynamic>.from(videos[index] as Map)),
+        video: _toVideoModel(Map<String, dynamic>.from(_loopedAt('m$tab', videos, index) as Map)),
         feedVisible: _mobileTabVisibility[tab],
         visibleVideoIndex: _visibleVideoIndex,
         itemIndex: index,
         onAutoNext: () {
           final pageController = _mobileVideoControllers[tab];
           if (!pageController.hasClients) return;
-          if (index + 1 < videos.length) {
-            pageController.nextPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOut);
-          } else if (tab == 2 && _forYouPage < _forYouLastPage) {
-            _loadMoreVideos();
-          } else {
-            pageController.animateToPage(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOut);
-          }
+          pageController.nextPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOut);
         },
         showBackButton: false,
-        preloadUrls: _preloadUrls(videos, index),
+        preloadUrls: _preloadUrls(videos, index, 'm$tab'),
         onSwipeRight: () {
           final tabs = _visibleMobileTabIds;
           final at = tabs.indexOf(tab);
@@ -951,10 +947,45 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   /// Adresses des 4 vidéos qui suivent celle-ci (préchargées en arrière-plan)
-  List<String> _preloadUrls(List<dynamic> videos, int index) {
+  // ── Défilement infini : à la fin de la liste on repart avec un NOUVEL ordre mélangé ──
+  final Map<String, List<List<int>>> _loopCycles = {};
+  final Map<String, int> _loopLens = {};
+  final math.Random _loopRnd = math.Random();
+
+  /// Vidéo affichée à la page [index] (cycle 0 = ordre reçu, cycles suivants = mélangés,
+  /// sans jamais enchaîner deux fois la même vidéo d'affilée).
+  dynamic _loopedAt(String key, List<dynamic> src, int index) {
+    final n = src.length;
+    if (n == 0) return null;
+    if (index < n) return src[index];
+    if (_loopLens[key] != n) {
+      _loopLens[key] = n;
+      _loopCycles[key] = [];
+    }
+    final cycles = _loopCycles[key]!;
+    final c = index ~/ n; // >= 1
+    while (cycles.length < c) {
+      final perm = List<int>.generate(n, (i) => i)..shuffle(_loopRnd);
+      final prevLast = cycles.isEmpty ? n - 1 : cycles.last.last;
+      if (n > 1 && perm.first == prevLast) {
+        final t = perm[0];
+        perm[0] = perm[1];
+        perm[1] = t;
+      }
+      cycles.add(perm);
+    }
+    return src[cycles[c - 1][index % n]];
+  }
+
+  void _resetLoop(String key) {
+    _loopCycles.remove(key);
+    _loopLens.remove(key);
+  }
+
+  List<String> _preloadUrls(List<dynamic> videos, int index, [String loopKey = '']) {
     final urls = <String>[];
-    for (var i = index + 1; i < videos.length && urls.length < 4; i++) {
-      final raw = videos[i];
+    for (var i = index + 1; i < index + 8 && urls.length < 4; i++) {
+      final raw = loopKey.isEmpty ? (i < videos.length ? videos[i] : null) : _loopedAt(loopKey, videos, i);
       if (raw is! Map) continue;
       try {
         final url = _toVideoModel(Map<String, dynamic>.from(raw)).videoUrl;
@@ -1025,47 +1056,44 @@ class _FeedScreenState extends State<FeedScreen> {
       child: PageView.builder(
         controller: _feedPageController,
         scrollDirection: Axis.vertical,
-        itemCount: shuffledVideos.length,
         allowImplicitScrolling: true,
         onPageChanged: (index) {
           setState(() {
             _currentIndex = index;
             _visibleVideoIndex.value = index;
           });
-          if (!forceExplore && _currentBottomIndex == 0 && index >= shuffledVideos.length - 3) {
+          if (!forceExplore && _currentBottomIndex == 0 && index < shuffledVideos.length && index >= shuffledVideos.length - 3) {
             _loadMoreVideos();
           }
         },
         itemBuilder: (context, index) {
-          final video = shuffledVideos[index];
+          final loopKey = 'd${forceExplore ? 'x' : _currentBottomIndex}-$_desktopSection';
+          final video = _loopedAt(loopKey, shuffledVideos, index);
           return VideoPlayerItem(
             isFeedItem: true,
             video: _toVideoModel(video),
             feedVisible: _isFeedVisible,
             visibleVideoIndex: _visibleVideoIndex,
             itemIndex: index,
-            preloadUrls: _preloadUrls(shuffledVideos, index),
-            onAutoNext: () {
-              if (!_feedPageController.hasClients) return;
-              final nextIndex = index + 1 < shuffledVideos.length ? index + 1 : 0;
-              if (nextIndex == 0) {
-                _feedPageController.animateToPage(
-                  0,
-                  duration: const Duration(milliseconds: 320),
-                  curve: Curves.easeOut,
-                );
-              } else {
-                _feedPageController.nextPage(
-                  duration: const Duration(milliseconds: 320),
-                  curve: Curves.easeOut,
-                );
-              }
-            },
+            preloadUrls: _preloadUrls(shuffledVideos, index, loopKey),
+            onAutoNext: _desktopNext,
+            onNext: _desktopNext,
+            onPrevious: index > 0 ? _desktopPrevious : null,
             showBackButton: false,
           );
         },
       ),
     );
+  }
+
+  void _desktopNext() {
+    if (!_feedPageController.hasClients) return;
+    _feedPageController.nextPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOut);
+  }
+
+  void _desktopPrevious() {
+    if (!_feedPageController.hasClients) return;
+    _feedPageController.previousPage(duration: const Duration(milliseconds: 320), curve: Curves.easeOut);
   }
 
   app_models.Video _toVideoModel(Map<String, dynamic> video) {
