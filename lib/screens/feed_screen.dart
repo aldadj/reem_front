@@ -57,6 +57,9 @@ class _FeedScreenState extends State<FeedScreen> {
   int _mobileFeedTabIndex = 2;
   bool _isDesktopMenuOpen = false;
   bool _isSidebarCollapsed = false;
+  /// Fenêtre latérale ouverte à côté du menu (ordinateur) : 'following' | 'more' | null
+  String? _desktopPanel;
+  List<Map<String, dynamic>> _followedUsers = [];
   
   // Le mode clair / sombre est global (Paramètres) : on le lit depuis le thème
   bool get _isDarkMode => Theme.of(context).brightness == Brightness.dark;
@@ -86,7 +89,10 @@ class _FeedScreenState extends State<FeedScreen> {
     _mobileTabsController = PageController(initialPage: _tabsControllerAuth ? 2 : 1);
     _fetchVideos();
     _fetchUnreadNotificationsCount();
-    if (_sessionManager.isAuthenticated) _fetchStories();
+    if (_sessionManager.isAuthenticated) {
+      _fetchStories();
+      _fetchFollowedUsers();
+    }
   }
 
   // « Pour toi » : le serveur classe les vidéos par pertinence et les envoie page par page.
@@ -244,6 +250,31 @@ class _FeedScreenState extends State<FeedScreen> {
     }
   }
 
+  Future<void> _fetchFollowedUsers() async {
+    if (!_sessionManager.isAuthenticated) return;
+    try {
+      final response = await http.get(
+        Uri.parse('${AuthService.baseUrl}/users/following'),
+        headers: {
+          'Authorization': 'Bearer ${_sessionManager.authToken}',
+          'Accept': 'application/json',
+        },
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final list = data is List ? data : (data is Map ? (data['data'] ?? []) : []);
+        if (mounted) {
+          setState(() => _followedUsers = [
+                for (final u in list)
+                  if (u is Map) Map<String, dynamic>.from(u),
+              ]);
+        }
+      }
+    } catch (e) {
+      debugPrint('Comptes suivis : $e');
+    }
+  }
+
   Future<void> _fetchStories() async {
     PushService.init();
     StoryRegistry.refresh();
@@ -330,6 +361,7 @@ class _FeedScreenState extends State<FeedScreen> {
     setState(() {
       _desktopSection = section;
       _isDesktopMenuOpen = false;
+      _desktopPanel = null;
       _currentBottomIndex = switch (section) {
         0 || 1 => 0,
         2 || 3 => 1,
@@ -415,6 +447,7 @@ class _FeedScreenState extends State<FeedScreen> {
     _fetchFollowingVideos();
     _fetchUnreadNotificationsCount();
     _fetchStories();
+    _fetchFollowedUsers();
   }
 
   void _showDesktopSettings() {
@@ -436,13 +469,16 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   Widget _buildDesktopSidebar() {
+    final collapsed = _isSidebarCollapsed || _desktopPanel != null;
     final sidebarColor = context.reem.sidebar;
     final textColor = context.reem.text;
     final navItems = <(IconData, String, int)>[
       (Icons.home_filled, _isEnglish ? 'For you' : 'Pour toi', 0),
-      (Icons.grid_view_rounded, _isEnglish ? 'Community' : 'Communauté', 1),
+      (Icons.explore_outlined, _isEnglish ? 'Explore' : 'Explorer', 1),
       if (_sessionManager.isAuthenticated) (Icons.person_add_alt_1_outlined, _isEnglish ? 'Following' : 'Suivis', 2),
       (Icons.group_outlined, _isEnglish ? 'Friends' : 'Amis', 3),
+      (Icons.movie_filter_outlined, 'Mini-dramas', 8),
+      (Icons.sensors_rounded, 'LIVE', 9),
       (Icons.forum_outlined, _isEnglish ? 'Messages' : 'Messages', 4),
       (Icons.notifications_none, _isEnglish ? 'Activity' : 'Activité', 5),
       (Icons.video_call_outlined, _isEnglish ? 'Upload' : 'Importer', 6),
@@ -450,15 +486,15 @@ class _FeedScreenState extends State<FeedScreen> {
     ];
 
     return Container(
-      width: _isSidebarCollapsed ? 76 : 248,
+      width: collapsed ? 76 : 248,
       color: sidebarColor,
       padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(_isSidebarCollapsed ? 0 : 14, 6, _isSidebarCollapsed ? 0 : 8, 24),
-            child: _isSidebarCollapsed
+            padding: EdgeInsets.fromLTRB(collapsed ? 0 : 14, 6, collapsed ? 0 : 8, 24),
+            child: collapsed
                 ? Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -468,7 +504,10 @@ class _FeedScreenState extends State<FeedScreen> {
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints.tightFor(width: 26, height: 32),
                         visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(() => _isSidebarCollapsed = false),
+                        onPressed: () => setState(() {
+                          _isSidebarCollapsed = false;
+                          _desktopPanel = null;
+                        }),
                         icon: Icon(Icons.chevron_right, color: textColor, size: 20),
                       ),
                     ],
@@ -484,14 +523,14 @@ class _FeedScreenState extends State<FeedScreen> {
                         visualDensity: VisualDensity.compact,
                         onPressed: () => setState(() {
                           _isSidebarCollapsed = true;
-                          _isDesktopMenuOpen = false;
+                          _desktopPanel = null;
                         }),
                         icon: Icon(Icons.chevron_left, color: textColor),
                       ),
                     ],
                   ),
           ),
-          if (_isSidebarCollapsed)
+          if (collapsed)
             IconButton(tooltip: _isEnglish ? 'Search' : 'Rechercher', onPressed: _searchVideos, icon: Icon(Icons.search, color: textColor))
           else
             OutlinedButton.icon(
@@ -503,8 +542,9 @@ class _FeedScreenState extends State<FeedScreen> {
           const SizedBox(height: 18),
           Expanded(
             child: ListView.builder(
-              itemCount: navItems.length,
+              itemCount: navItems.length + (_sessionManager.isAuthenticated ? 1 : 0),
               itemBuilder: (context, index) {
+                if (index >= navItems.length) return _buildFollowedSection(collapsed);
                 final item = navItems[index];
                 final selected = _desktopSection == item.$3;
                 return Padding(
@@ -514,57 +554,347 @@ class _FeedScreenState extends State<FeedScreen> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                     selected: selected,
                     selectedTileColor: context.reem.text.withValues(alpha: 0.08),
-                    contentPadding: EdgeInsets.symmetric(horizontal: _isSidebarCollapsed ? 0 : 12),
-                    minLeadingWidth: _isSidebarCollapsed ? 0 : 40,
-                    horizontalTitleGap: _isSidebarCollapsed ? 0 : 8,
+                    contentPadding: EdgeInsets.symmetric(horizontal: collapsed ? 0 : 12),
+                    minLeadingWidth: collapsed ? 0 : 40,
+                    horizontalTitleGap: collapsed ? 0 : 8,
                     leadingAndTrailingTextStyle: TextStyle(color: textColor),
                     leading: Tooltip(message: item.$2, child: Icon(item.$1, color: selected ? ReemColors.primary : textColor)),
-                    title: _isSidebarCollapsed ? null : Text(item.$2, style: TextStyle(color: textColor, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
-                    trailing: !_isSidebarCollapsed && item.$3 == 4 && _unreadNotificationsCount > 0
+                    title: collapsed ? null : Text(item.$2, style: TextStyle(color: textColor, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
+                    trailing: !collapsed && item.$3 == 4 && _unreadNotificationsCount > 0
                         ? Text('$_unreadNotificationsCount', style: const TextStyle(color: ReemColors.primary))
                         : null,
-                    onTap: () => _selectDesktopSection(item.$3),
+                    onTap: () => item.$3 >= 8
+                        ? setState(() => _desktopPanel = 'soon:${item.$2}')
+                        : _selectDesktopSection(item.$3),
                   ),
                 );
               },
             ),
           ),
-          if (_isDesktopMenuOpen)
-            Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              decoration: BoxDecoration(
-                color: context.reem.surfaceHigh,
-                border: Border.all(color: context.reem.border),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Column(
-                children: [
-                  _buildMoreItem(Icons.settings_outlined, _isEnglish ? 'General settings' : 'Paramètres généraux', _showDesktopSettings, textColor),
-                  _buildMoreItem(Icons.storefront_outlined, _isEnglish ? 'Sell on Reem' : 'Vendre sur Reem', () => _showDesktopInfo(_isEnglish ? 'Sell on Reem' : 'Vendre sur Reem'), textColor),
-                  _buildMoreItem(Icons.campaign_outlined, _isEnglish ? 'Promote a post' : 'Promouvoir une publication', () => _showDesktopInfo(_isEnglish ? 'Promote a post' : 'Promouvoir une publication'), textColor),
-                  _buildMoreItem(Icons.help_outline, _isEnglish ? 'Help center' : 'Centre d’aide', () => _showDesktopInfo(_isEnglish ? 'Help center' : 'Centre d’aide'), textColor),
-                  if (_sessionManager.isAuthenticated)
-                    _buildMoreItem(Icons.logout, _isEnglish ? 'Log out' : 'Déconnexion', _logout, textColor)
-                  else
-                    _buildMoreItem(Icons.login, _isEnglish ? 'Log in' : 'Connexion', _openLoginScreen, textColor),
-                ],
-              ),
-            ),
           ListTile(
             dense: true,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            leading: Icon(_isDesktopMenuOpen ? Icons.close : Icons.add, color: textColor),
-            title: _isSidebarCollapsed ? null : Text(_isDesktopMenuOpen ? (_isEnglish ? 'Close menu' : 'Fermer le menu') : (_isEnglish ? 'More' : 'Plus'), style: TextStyle(color: textColor)),
-            contentPadding: EdgeInsets.symmetric(horizontal: _isSidebarCollapsed ? 0 : 12),
-            minLeadingWidth: _isSidebarCollapsed ? 0 : 40,
-            horizontalTitleGap: _isSidebarCollapsed ? 0 : 8,
-            onTap: () => setState(() {
-              if (_isSidebarCollapsed) _isSidebarCollapsed = false;
-              _isDesktopMenuOpen = !_isDesktopMenuOpen;
-            }),
+            selected: _desktopPanel == 'more' || _desktopPanel == 'settings',
+            selectedTileColor: textColor.withValues(alpha: 0.08),
+            leading: Icon(Icons.more_horiz_rounded, color: textColor),
+            title: collapsed ? null : Text(_isEnglish ? 'More' : 'Plus', style: TextStyle(color: textColor)),
+            contentPadding: EdgeInsets.symmetric(horizontal: collapsed ? 0 : 12),
+            minLeadingWidth: collapsed ? 0 : 40,
+            horizontalTitleGap: collapsed ? 0 : 8,
+            onTap: () => setState(() => _desktopPanel = (_desktopPanel == 'more' || _desktopPanel == 'settings') ? null : 'more'),
           ),
         ],
+      ),
+    );
+  }
+
+  // ── Comptes suivis (menu de gauche) ──
+  Widget _followedAvatar(Map<String, dynamic> u, double radius) {
+    final photo = absoluteMediaUrl(u['profile_photo_path']?.toString());
+    final name = (u['name'] ?? '?').toString();
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: context.reem.surfaceHigh,
+      backgroundImage: photo != null ? NetworkImage(photo) : null,
+      child: photo != null
+          ? null
+          : Text(name.isEmpty ? '?' : name[0].toUpperCase(),
+              style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w800, fontSize: radius * 0.8)),
+    );
+  }
+
+  void _openFollowedProfile(Map<String, dynamic> u) {
+    final id = int.tryParse('${u['id']}');
+    if (id == null) return;
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(userId: id)));
+  }
+
+  Widget _buildFollowedSection(bool collapsed) {
+    final text = context.reem.text;
+    if (collapsed) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Tooltip(
+          message: _isEnglish ? 'Followed accounts' : 'Comptes suivis',
+          child: ListTile(
+            dense: true,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            selected: _desktopPanel == 'following',
+            selectedTileColor: text.withValues(alpha: 0.08),
+            contentPadding: EdgeInsets.zero,
+            minLeadingWidth: 0,
+            horizontalTitleGap: 0,
+            leading: Icon(Icons.people_alt_outlined, color: text),
+            onTap: () => setState(() => _desktopPanel = _desktopPanel == 'following' ? null : 'following'),
+          ),
+        ),
+      );
+    }
+    if (_followedUsers.isEmpty) return const SizedBox.shrink();
+    final shown = _followedUsers.take(5).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 10),
+        Divider(height: 1, color: context.reem.border),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 14, 12, 6),
+          child: Text(_isEnglish ? 'Followed accounts' : 'Comptes suivis',
+              style: TextStyle(color: context.reem.textMuted, fontSize: 13, fontWeight: FontWeight.w700)),
+        ),
+        for (final u in shown)
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _openFollowedProfile(u),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: Row(
+                children: [
+                  _followedAvatar(u, 16),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text('${u['name'] ?? ''}',
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: text, fontWeight: FontWeight.w600, fontSize: 14)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (_followedUsers.length > 5)
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _desktopPanel = 'following'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Text(_isEnglish ? 'See all' : 'Voir tout',
+                      style: const TextStyle(color: ReemColors.primary, fontWeight: FontWeight.w700, fontSize: 14)),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.expand_more_rounded, color: ReemColors.primary, size: 20),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ── Fenêtre latérale (comme TikTok web) : s'ouvre à droite du menu réduit ──
+  Widget _buildDesktopPanel() {
+    final panel = _desktopPanel!;
+    final text = context.reem.text;
+    final isSoon = panel.startsWith('soon:');
+    final title = panel == 'following'
+        ? (_isEnglish ? 'Followed accounts' : 'Comptes suivis')
+        : panel == 'settings'
+            ? (_isEnglish ? 'General settings' : 'Réglages généraux')
+            : isSoon
+                ? panel.substring(5)
+                : (_isEnglish ? 'More' : 'Plus');
+    void close() => setState(() => _desktopPanel = null);
+
+    Widget body;
+    if (panel == 'settings') {
+      body = SettingsScreen(embedded: true, onLogout: _logout);
+    } else if (isSoon) {
+      body = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 72,
+                height: 72,
+                decoration: const BoxDecoration(shape: BoxShape.circle, gradient: ReemColors.gradient),
+                child: const Icon(Icons.hourglass_top_rounded, color: Colors.white, size: 34),
+              ),
+              const SizedBox(height: 18),
+              Text(_isEnglish ? 'Coming soon' : 'Bientôt disponible',
+                  style: TextStyle(color: text, fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              Text(
+                _isEnglish ? 'We are working on it. Stay tuned!' : 'On y travaille. Reste connecté !',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: context.reem.textMuted),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else if (panel == 'following') {
+      body = _followedUsers.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Text(
+                  _isEnglish ? 'You do not follow anyone yet.' : 'Tu ne suis personne pour le moment.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: context.reem.textMuted),
+                ),
+              ),
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
+              itemCount: _followedUsers.length,
+              itemBuilder: (context, i) {
+                final u = _followedUsers[i];
+                return InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _openFollowedProfile(u),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: const BoxDecoration(shape: BoxShape.circle, gradient: ReemColors.gradient),
+                          child: _followedAvatar(u, 22),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Text('${u['name'] ?? ''}',
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: text, fontWeight: FontWeight.w700, fontSize: 15)),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                          decoration: BoxDecoration(color: context.reem.surfaceHigh, borderRadius: BorderRadius.circular(10)),
+                          child: Text(_isEnglish ? 'View' : 'Voir', style: TextStyle(color: text, fontWeight: FontWeight.w700, fontSize: 13)),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            );
+    } else {
+      Widget section(String t) => Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+            child: Text(t, style: TextStyle(color: context.reem.textMuted, fontSize: 13, fontWeight: FontWeight.w600)),
+          );
+      void act(VoidCallback f) {
+        setState(() => _desktopPanel = null);
+        f();
+      }
+
+      final settings = AppSettings.instance;
+      Widget themeChoice(ThemeMode m, IconData ic, String tip) {
+        final on = settings.themeMode == m;
+        return Tooltip(
+          message: tip,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () {
+              settings.update(() => settings.themeMode = m);
+              setState(() {});
+            },
+            child: Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(color: on ? context.reem.sidebar : Colors.transparent, borderRadius: BorderRadius.circular(20)),
+              child: Icon(ic, size: 17, color: on ? ReemColors.primary : context.reem.textMuted),
+            ),
+          ),
+        );
+      }
+
+      body = ListView(
+        children: [
+          section(_isEnglish ? 'Settings' : 'Paramètres'),
+          _buildMoreItem(Icons.settings_outlined, _isEnglish ? 'General settings' : 'Réglages généraux',
+              () => setState(() => _desktopPanel = 'settings'), text),
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.translate_rounded, size: 20, color: text),
+            title: Text(_isEnglish ? 'English' : 'Français', style: TextStyle(color: text, fontSize: 13)),
+            trailing: Icon(Icons.swap_horiz_rounded, size: 18, color: context.reem.textMuted),
+            onTap: () => setState(() => _isEnglish = !_isEnglish),
+          ),
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.dark_mode_outlined, size: 20, color: text),
+            title: Text(_isEnglish ? 'Dark mode' : 'Mode sombre', style: TextStyle(color: text, fontSize: 13)),
+            trailing: Container(
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(color: context.reem.surfaceHigh, borderRadius: BorderRadius.circular(22)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  themeChoice(ThemeMode.system, Icons.tune_rounded, _isEnglish ? 'Device' : 'Appareil'),
+                  themeChoice(ThemeMode.dark, Icons.dark_mode_outlined, _isEnglish ? 'Dark' : 'Sombre'),
+                  themeChoice(ThemeMode.light, Icons.light_mode_outlined, _isEnglish ? 'Light' : 'Clair'),
+                ],
+              ),
+            ),
+          ),
+          const Divider(height: 24),
+          section(_isEnglish ? 'Tools' : 'Outils'),
+          _buildMoreItem(Icons.video_library_outlined, 'Reem Studio', () {
+            act(() {
+              if (_sessionManager.isAuthenticated) {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const UploadScreen())).then((_) => _fetchVideos());
+              } else {
+                _openLoginScreen();
+              }
+            });
+          }, text),
+          _buildMoreItem(Icons.auto_awesome_outlined, _isEnglish ? 'Create Reem effects' : 'Crée des effets Reem',
+              () => setState(() => _desktopPanel = 'soon:${_isEnglish ? 'Effects' : 'Effets Reem'}'), text),
+          _buildMoreItem(Icons.trending_up_rounded, _isEnglish ? 'Promote a post' : 'Promouvoir la publication',
+              () => setState(() => _desktopPanel = 'soon:${_isEnglish ? 'Promote' : 'Promotion'}'), text),
+          _buildMoreItem(Icons.live_tv_outlined, _isEnglish ? 'LIVE tools' : 'Outils LIVE',
+              () => setState(() => _desktopPanel = 'soon:LIVE'), text),
+          _buildMoreItem(Icons.toll_outlined, _isEnglish ? 'Get coins' : 'Obtenir des pièces',
+              () => setState(() => _desktopPanel = 'soon:${_isEnglish ? 'Coins' : 'Pièces'}'), text),
+          _buildMoreItem(Icons.storefront_outlined, _isEnglish ? 'Sell on Reem' : 'Vendre sur Reem',
+              () => setState(() => _desktopPanel = 'soon:${_isEnglish ? 'Sell' : 'Vendre'}'), text),
+          _buildMoreItem(Icons.help_outline, _isEnglish ? 'Help center' : 'Centre d’aide',
+              () => setState(() => _desktopPanel = 'soon:${_isEnglish ? 'Help' : 'Aide'}'), text),
+          const Divider(height: 24),
+          if (_sessionManager.isAuthenticated)
+            _buildMoreItem(Icons.logout, _isEnglish ? 'Log out' : 'Déconnexion', () => act(_logout), text)
+          else
+            _buildMoreItem(Icons.login, _isEnglish ? 'Log in' : 'Connexion', () => act(_openLoginScreen), text),
+        ],
+      );
+    }
+
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(panel),
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) => Transform.translate(offset: Offset(-36 * (1 - t), 0), child: Opacity(opacity: t, child: child)),
+      child: Material(
+        color: context.reem.sidebar,
+        elevation: 12,
+        child: SizedBox(
+          width: panel == 'settings' ? 440 : 340,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 14, 8),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(title, style: TextStyle(color: text, fontSize: 21, fontWeight: FontWeight.w800))),
+                    Material(
+                      color: context.reem.surfaceHigh,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: close,
+                        child: SizedBox(width: 36, height: 36, child: Icon(Icons.close_rounded, color: text, size: 20)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(child: body),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -684,7 +1014,22 @@ class _FeedScreenState extends State<FeedScreen> {
               children: [
                 _buildDesktopSidebar(),
                 VerticalDivider(width: 1, color: context.reem.border),
-                Expanded(child: _buildDesktopContent()),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(child: _buildDesktopContent()),
+                      if (_desktopPanel != null)
+                        Positioned.fill(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => setState(() => _desktopPanel = null),
+                            child: ColoredBox(color: Colors.black.withValues(alpha: 0.28)),
+                          ),
+                        ),
+                      if (_desktopPanel != null) Positioned(left: 0, top: 0, bottom: 0, child: _buildDesktopPanel()),
+                    ],
+                  ),
+                ),
               ],
             )
           : Column(

@@ -109,6 +109,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   bool _showCommentsPanel = false;
   bool _autoScroll = AppSettings.instance.autoNext;
   bool _showVolumeSlider = false;
+  bool _captionsOn = false; // bouton « CC » : affiche la légende (description) sur la vidéo
   bool _isDownloading = false;
   double _playbackRate = 1.0;
   double _volume = 100.0;
@@ -585,6 +586,26 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
     return '$minutes:${seconds.toString().padLeft(2, '0')}';
   }
 
+  void _toggleMute() {
+    setState(() => _volume = _volume == 0 ? 100 : 0);
+    player.setVolume(_effectiveVolume);
+  }
+
+  Widget _barIcon(IconData icon, String tip, VoidCallback? onTap, {bool active = false}) {
+    return Tooltip(
+      message: tip,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Icon(icon, size: 20, color: active ? ReemColors.primary : Colors.white),
+        ),
+      ),
+    );
+  }
+
+  /// Barre de lecture (PC) : ligne de progression + pause, temps, défilement auto, vitesse, CC, volume, « ... »
   Widget _buildPlaybackBar() {
     final durationMs = _duration.inMilliseconds;
     final positionMs = _position.inMilliseconds.clamp(0, durationMs > 0 ? durationMs : 0);
@@ -595,115 +616,165 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
       2.0 => '2.0x',
       _ => '1.0x',
     };
-    return SafeArea(
-      top: false,
-      child: Container(
-        width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.52),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: _isPlaying ? 'Pause' : 'Lecture',
-                    onPressed: _togglePlayback,
-                    icon: Icon(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 24),
-                  ),
-                  Text(_formatPlaybackTime(_position), style: const TextStyle(color: Colors.white, fontSize: 11)),
-                  Expanded(
-                    child: Slider(
-                      min: 0,
-                      max: durationMs > 0 ? durationMs.toDouble() : 1,
-                      value: positionMs.toDouble(),
-                      activeColor: Colors.redAccent,
-                      inactiveColor: Colors.white30,
-                      onChanged: durationMs <= 0 ? null : (value) => player.seek(Duration(milliseconds: value.round())),
-                    ),
-                  ),
-                  Text(_formatPlaybackTime(_duration), style: const TextStyle(color: Colors.white, fontSize: 11)),
-                ],
+    const white = TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xAA000000)]),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 18,
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                overlayShape: SliderComponentShape.noOverlay,
+                activeTrackColor: ReemColors.primary,
+                inactiveTrackColor: Colors.white30,
+                thumbColor: Colors.white,
               ),
-              if (MediaQuery.sizeOf(context).width >= 768)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        Tooltip(
-                          message: _autoScroll ? 'Défilement automatique activé' : 'Défilement automatique désactivé',
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.skip_next_rounded, color: Colors.white70, size: 17),
-                              Switch.adaptive(
-                                value: _autoScroll,
-                                activeTrackColor: Colors.redAccent,
-                                onChanged: (value) => setState(() => _autoScroll = value),
-                              ),
-                            ],
-                          ),
-                        ),
-                        PopupMenuButton<double>(
-                          tooltip: 'Vitesse de lecture',
-                          initialValue: _playbackRate,
-                          onSelected: (value) {
-                            setState(() => _playbackRate = value);
-                            player.setRate(value);
+              child: Slider(
+                min: 0,
+                max: durationMs > 0 ? durationMs.toDouble() : 1,
+                value: positionMs.toDouble(),
+                onChanged: durationMs <= 0 ? null : (value) => player.seek(Duration(milliseconds: value.round())),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              _barIcon(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, _isPlaying ? 'Pause' : 'Lecture', _togglePlayback),
+              const SizedBox(width: 4),
+              Text('${_formatPlaybackTime(_position)} / ${_formatPlaybackTime(_duration)}', style: white),
+              const Spacer(),
+              Flexible(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  reverse: true,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Défilement automatique', style: white),
+                      Transform.scale(
+                        scale: 0.72,
+                        child: Switch(
+                          value: _autoScroll,
+                          activeTrackColor: ReemColors.primary,
+                          activeColor: Colors.white,
+                          onChanged: (value) {
+                            setState(() => _autoScroll = value);
+                            AppSettings.instance.update(() => AppSettings.instance.autoNext = value);
                           },
-                          itemBuilder: (context) => const [
-                            PopupMenuItem(value: 0.75, child: Text('0.75x')),
-                            PopupMenuItem(value: 1.0, child: Text('1.0x · Normal')),
-                            PopupMenuItem(value: 1.25, child: Text('1.25x')),
-                            PopupMenuItem(value: 1.5, child: Text('1.5x')),
-                            PopupMenuItem(value: 2.0, child: Text('2.0x')),
-                          ],
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                            child: Text(rateLabel, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                          ),
                         ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: _showVolumeSlider ? 'Masquer le volume' : 'Régler le volume',
-                          onPressed: () => setState(() => _showVolumeSlider = !_showVolumeSlider),
-                          icon: Icon(_volume == 0 ? Icons.volume_off : Icons.volume_up, color: Colors.white, size: 19),
+                      ),
+                      PopupMenuButton<double>(
+                        tooltip: 'Vitesse de lecture',
+                        initialValue: _playbackRate,
+                        onSelected: (value) {
+                          setState(() => _playbackRate = value);
+                          player.setRate(value);
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(value: 0.75, child: Text('0.75x')),
+                          PopupMenuItem(value: 1.0, child: Text('1.0x · Normal')),
+                          PopupMenuItem(value: 1.25, child: Text('1.25x')),
+                          PopupMenuItem(value: 1.5, child: Text('1.5x')),
+                          PopupMenuItem(value: 2.0, child: Text('2.0x')),
+                        ],
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          child: Text(rateLabel, style: white),
                         ),
-                        if (_showVolumeSlider)
-                          SizedBox(
-                            width: 84,
-                            child: Slider(
-                              min: 0,
-                              max: 100,
-                              value: _volume,
-                              activeColor: Colors.white,
-                              onChanged: (value) {
-                                setState(() => _volume = value);
-                                player.setVolume(value);
-                              },
+                      ),
+                      _barIcon(
+                        _captionsOn ? Icons.closed_caption_rounded : Icons.closed_caption_off_rounded,
+                        _captionsOn ? 'Masquer la légende' : 'Afficher la légende',
+                        () => setState(() => _captionsOn = !_captionsOn),
+                        active: _captionsOn,
+                      ),
+                      MouseRegion(
+                        onEnter: (_) => setState(() => _showVolumeSlider = true),
+                        onExit: (_) => setState(() => _showVolumeSlider = false),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 160),
+                              child: _showVolumeSlider
+                                  ? SizedBox(
+                                      width: 84,
+                                      child: SliderTheme(
+                                        data: SliderTheme.of(context).copyWith(
+                                          trackHeight: 3,
+                                          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
+                                          overlayShape: SliderComponentShape.noOverlay,
+                                          activeTrackColor: Colors.white,
+                                          inactiveTrackColor: Colors.white30,
+                                          thumbColor: Colors.white,
+                                        ),
+                                        child: Slider(
+                                          min: 0,
+                                          max: 100,
+                                          value: _volume,
+                                          onChanged: (value) {
+                                            setState(() => _volume = value);
+                                            player.setVolume(_effectiveVolume);
+                                          },
+                                        ),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
                             ),
-                          ),
-                        IconButton(
-                          tooltip: 'Télécharger la vidéo',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: _isDownloading ? null : _downloadVideo,
-                          icon: _isDownloading
-                              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                              : const Icon(Icons.download_outlined, color: Colors.white, size: 19),
+                            _barIcon(_volume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                                _volume == 0 ? 'Activer le son' : 'Couper le son', _toggleMute),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Plus d’options',
+                        color: const Color(0xFF1F1F23),
+                        icon: const Icon(Icons.more_horiz_rounded, color: Colors.white, size: 22),
+                        onSelected: (v) async {
+                          switch (v) {
+                            case 'download':
+                              if (!_isDownloading) _downloadVideo();
+                              break;
+                            case 'copy':
+                              await Clipboard.setData(ClipboardData(text: widget.video.videoUrl));
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lien copié')));
+                              }
+                              break;
+                            case 'fav':
+                              _toggleFavorite();
+                              break;
+                            case 'share':
+                              _showVideoActions();
+                              break;
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          const PopupMenuItem(value: 'download', child: _MenuRow(Icons.download_outlined, 'Télécharger la vidéo')),
+                          const PopupMenuItem(value: 'copy', child: _MenuRow(Icons.link_rounded, 'Copier le lien')),
+                          PopupMenuItem(
+                            value: 'fav',
+                            child: _MenuRow(_isFavorited ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                                _isFavorited ? 'Retirer des favoris' : 'Ajouter aux favoris'),
+                          ),
+                          const PopupMenuItem(value: 'share', child: _MenuRow(Icons.share_rounded, 'Partager')),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
+              ),
             ],
           ),
+        ],
       ),
     );
   }
@@ -1477,10 +1548,6 @@ void _applyStoredInteraction() {
             children: [
               _buildAuthorAvatar(),
               SizedBox(height: _compactUi ? 8 : 16),
-              if (_compactUi && (widget.onPrevious != null || widget.onNext != null)) ...[
-                _buildNavArrows(),
-                const SizedBox(height: 4),
-              ],
               _buildActionButton(
                 _isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                 _formatCount(_likesCount),
@@ -1520,6 +1587,36 @@ void _applyStoredInteraction() {
             ],
           ),
         ),
+        if (_captionsOn && ((widget.video.description ?? widget.video.title).toString().trim().isNotEmpty))
+          Positioned(
+            left: 24,
+            right: 90,
+            bottom: 120,
+            child: IgnorePointer(
+              child: Center(
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(8)),
+                  child: Text(
+                    (widget.video.description ?? widget.video.title).toString(),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        // Flèches haut / bas (ordinateur) : au-dessus de la colonne des boutons, comme TikTok web
+        if (_compactUi && (widget.onPrevious != null || widget.onNext != null))
+          Positioned(
+            right: 14,
+            top: 0,
+            bottom: 20 + _navInset + 318,
+            child: Align(alignment: Alignment.center, child: _buildNavArrows()),
+          ),
         if (MediaQuery.sizeOf(context).width < 768) _buildProgressLine(),
       ],
     );
@@ -1678,29 +1775,37 @@ void _applyStoredInteraction() {
   bool get _compactUi => MediaQuery.sizeOf(context).width >= 768;
 
   Widget _buildNavArrows() {
-    Widget arrow(IconData icon, VoidCallback? cb, String tip) => Tooltip(
-          message: tip,
+    Widget arrow(IconData icon, VoidCallback? cb, String tip) {
+      final on = cb != null;
+      return Tooltip(
+        message: tip,
+        child: Material(
+          color: Colors.white.withValues(alpha: on ? 0.16 : 0.08),
+          shape: const CircleBorder(),
           child: InkWell(
             customBorder: const CircleBorder(),
-            onTap: cb == null ? null : () { HapticFeedback.selectionClick(); cb(); },
-            child: Container(
-              width: 30,
-              height: 30,
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.black.withValues(alpha: 0.38),
-                border: Border.all(color: Colors.white.withValues(alpha: cb == null ? 0.12 : 0.3)),
-              ),
-              child: Icon(icon, size: 20, color: Colors.white.withValues(alpha: cb == null ? 0.3 : 1)),
+            onTap: on
+                ? () {
+                    HapticFeedback.selectionClick();
+                    cb();
+                  }
+                : null,
+            child: SizedBox(
+              width: 40,
+              height: 40,
+              child: Icon(icon, size: 26, color: Colors.white.withValues(alpha: on ? 1 : 0.35)),
             ),
           ),
-        );
-    return Row(
+        ),
+      );
+    }
+
+    return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        arrow(Icons.chevron_left_rounded, widget.onPrevious, 'Vidéo précédente'),
-        arrow(Icons.chevron_right_rounded, widget.onNext, 'Vidéo suivante'),
+        arrow(Icons.keyboard_arrow_up_rounded, widget.onPrevious, 'Vidéo précédente'),
+        const SizedBox(height: 12),
+        arrow(Icons.keyboard_arrow_down_rounded, widget.onNext, 'Vidéo suivante'),
       ],
     );
   }
@@ -1735,4 +1840,19 @@ void _applyStoredInteraction() {
       ),
     );
   }
+}
+
+class _MenuRow extends StatelessWidget {
+  const _MenuRow(this.icon, this.label);
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          Icon(icon, size: 19, color: Colors.white),
+          const SizedBox(width: 12),
+          Text(label, style: const TextStyle(color: Colors.white, fontSize: 14)),
+        ],
+      );
 }

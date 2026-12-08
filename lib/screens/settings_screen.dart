@@ -11,7 +11,10 @@ import 'login_screen.dart';
 /// Paramètres de l'application. Tous les réglages sont enregistrés sur l'appareil
 /// et appliqués tout de suite (thème, lecture, notifications affichées, confidentialité...).
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, this.onLogout});
+  const SettingsScreen({super.key, this.onLogout, this.embedded = false});
+
+  /// true : affiché dans la fenêtre latérale du fil (PC), sans barre ni retour -> la vidéo continue de jouer
+  final bool embedded;
 
   /// Déconnexion (fournie par le fil, qui remet l'app en mode invité)
   final VoidCallback? onLogout;
@@ -170,7 +173,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
     if (confirm != true || !mounted) return;
-    Navigator.of(context).pop();
+    if (!widget.embedded) Navigator.of(context).pop();
     widget.onLogout?.call();
   }
 
@@ -256,9 +259,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final photo = absoluteMediaUrl(user?['profile_photo_path']?.toString());
     final name = user?['name']?.toString() ?? 'Utilisateur';
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Paramètres')),
-      body: Align(
+    final content = Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 680),
@@ -483,7 +484,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
-      ),
     );
+    if (widget.embedded) return Material(color: Colors.transparent, child: content);
+    return Scaffold(appBar: AppBar(title: const Text('Paramètres')), body: content);
   }
 }
