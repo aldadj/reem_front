@@ -1,0 +1,527 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+import '../services/auth_service.dart';
+import '../services/live_service.dart';
+import '../services/reem_filters.dart';
+import '../services/session_manager.dart';
+import '../theme/reem_theme.dart';
+import '../utils/media_url.dart';
+import 'auth_screen.dart';
+import 'live_screens.dart';
+import 'mini_dramas_screen.dart';
+import 'upload_screen.dart';
+
+Map<String, String> _h() => {
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      if (SessionManager().authToken != null) 'Authorization': 'Bearer ${SessionManager().authToken}',
+    };
+
+Uri _u(String p) => Uri.parse('${AuthService.baseUrl}$p');
+
+Future<dynamic> _getJson(String path) async {
+  try {
+    final r = await http.get(_u(path), headers: _h()).timeout(const Duration(seconds: 25));
+    if (r.statusCode == 200) return jsonDecode(r.body);
+  } catch (_) {}
+  return null;
+}
+
+String _n(dynamic v) {
+  final n = int.tryParse('$v') ?? 0;
+  if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)} M';
+  if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)} k';
+  return '$n';
+}
+
+Widget _needLogin(BuildContext context, String what) => Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.lock_outline_rounded, size: 48, color: ReemColors.textMuted),
+          const SizedBox(height: 12),
+          Text('Connecte-toi pour $what.', textAlign: TextAlign.center),
+          const SizedBox(height: 14),
+          ElevatedButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AuthScreen())), child: const Text('Se connecter')),
+        ]),
+      ),
+    );
+
+Widget _body(Widget child) => Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 720), child: child));
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REEM STUDIO : tableau de bord du créateur
+// ─────────────────────────────────────────────────────────────────────────────
+
+class StudioScreen extends StatefulWidget {
+  const StudioScreen({super.key});
+
+  @override
+  State<StudioScreen> createState() => _StudioScreenState();
+}
+
+class _StudioScreenState extends State<StudioScreen> {
+  Map<String, dynamic>? _data;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (SessionManager().isAuthenticated) {
+      final d = await _getJson('/studio/overview');
+      if (d is Map) _data = Map<String, dynamic>.from(d);
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Widget _stat(IconData icon, String label, dynamic value) => Container(
+        width: 150,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: ReemColors.border)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: ReemColors.primary, size: 22),
+          const SizedBox(height: 8),
+          Text(_n(value), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+          Text(label, style: const TextStyle(color: ReemColors.textMuted, fontSize: 12.5)),
+        ]),
+      );
+
+  Widget _action(IconData icon, String label, VoidCallback onTap) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 150,
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+          decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(16)),
+          child: Row(children: [
+            Icon(icon, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(child: Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13))),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final t = _data?['totals'] is Map ? Map<String, dynamic>.from(_data!['totals'] as Map) : <String, dynamic>{};
+    final videos = [for (final v in (_data?['videos'] as List? ?? [])) if (v is Map) Map<String, dynamic>.from(v)];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Reem Studio')),
+      body: !SessionManager().isAuthenticated
+          ? _needLogin(context, 'voir ton Studio')
+          : _loading
+              ? const Center(child: CircularProgressIndicator())
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: _body(ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      Wrap(spacing: 10, runSpacing: 10, children: [
+                        _action(Icons.video_call_rounded, 'Publier une vidéo', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UploadScreen())).then((_) => _load())),
+                        _action(Icons.sensors_rounded, 'Passer en direct', () => goLiveFlow(context)),
+                        _action(Icons.movie_filter_rounded, 'Mini-dramas', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MiniDramasScreen()))),
+                        _action(Icons.trending_up_rounded, 'Promouvoir', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PromoteScreen()))),
+                      ]),
+                      const SizedBox(height: 18),
+                      const Text('Vue d’ensemble', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 10),
+                      Wrap(spacing: 10, runSpacing: 10, children: [
+                        _stat(Icons.play_circle_outline_rounded, 'Vidéos', t['videos']),
+                        _stat(Icons.remove_red_eye_outlined, 'Vues', t['views']),
+                        _stat(Icons.favorite_border_rounded, 'J’aime', t['likes']),
+                        _stat(Icons.chat_bubble_outline_rounded, 'Commentaires', t['comments']),
+                        _stat(Icons.repeat_rounded, 'Partages', t['reposts']),
+                        _stat(Icons.people_outline_rounded, 'Abonnés', t['followers']),
+                        _stat(Icons.person_add_alt_outlined, 'Abonnements', t['following']),
+                        _stat(Icons.sensors_rounded, 'Lives', t['lives']),
+                        _stat(Icons.movie_filter_outlined, 'Séries', t['series']),
+                      ]),
+                      const SizedBox(height: 22),
+                      const Text('Mes vidéos', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      if (videos.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Aucune vidéo publiée.', style: TextStyle(color: ReemColors.textMuted))),
+                      for (final v in videos)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: SizedBox(
+                              width: 50,
+                              height: 66,
+                              child: v['thumbnail_path'] != null
+                                  ? Image.network(absoluteMediaUrl('${v['thumbnail_path']}') ?? '', fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: ReemColors.surfaceHigh))
+                                  : const ColoredBox(color: ReemColors.surfaceHigh),
+                            ),
+                          ),
+                          title: Text('${v['title'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                          subtitle: Text('${_n(v['views'])} vues · ${_n(v['likes'])} j’aime · ${_n(v['comments'])} comm. · ${_n(v['reposts'])} partages'),
+                        ),
+                    ],
+                  )),
+                ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// OUTILS LIVE
+// ─────────────────────────────────────────────────────────────────────────────
+
+class LiveToolsScreen extends StatefulWidget {
+  const LiveToolsScreen({super.key});
+
+  @override
+  State<LiveToolsScreen> createState() => _LiveToolsScreenState();
+}
+
+class _LiveToolsScreenState extends State<LiveToolsScreen> {
+  List<LiveInfo> _history = [];
+  final _title = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (!SessionManager().isAuthenticated) return;
+    final h = await LiveService().mine();
+    if (mounted) setState(() => _history = h);
+  }
+
+  String _dur(LiveInfo l) {
+    if (l.startedAt == null || l.endedAt == null) return '—';
+    final s = l.endedAt!.difference(l.startedAt!).inSeconds;
+    return s >= 3600 ? '${s ~/ 3600} h ${(s % 3600) ~/ 60} min' : '${s ~/ 60} min';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Outils LIVE')),
+      body: !SessionManager().isAuthenticated
+          ? _needLogin(context, 'passer en direct')
+          : _body(ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(18)),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Passer en direct', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _title,
+                      maxLength: 120,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(hintText: 'Titre du live (facultatif)', hintStyle: TextStyle(color: Colors.white70), counterText: ''),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                        onPressed: () => goLiveFlow(context, title: _title.text.trim()).then((_) => _load()),
+                        icon: const Icon(Icons.sensors_rounded),
+                        label: const Text('Démarrer le live'),
+                      ),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveListScreen())),
+                  icon: const Icon(Icons.live_tv_rounded),
+                  label: const Text('Voir les lives en cours'),
+                ),
+                const SizedBox(height: 22),
+                const Text('Mes lives', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                if (_history.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Tu n’as pas encore fait de live.', style: TextStyle(color: ReemColors.textMuted))),
+                for (final l in _history)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(backgroundColor: l.status == 'live' ? ReemColors.like : ReemColors.surfaceHigh, child: const Icon(Icons.sensors_rounded, color: Colors.white)),
+                    title: Text(l.title.isEmpty ? 'Live sans titre' : l.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text('${l.startedAt != null ? '${l.startedAt!.toLocal()}'.substring(0, 16) : ''} · ${_dur(l)} · pic ${l.peakViewers} spectateur(s)'),
+                  ),
+              ],
+            )),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PROMOUVOIR UNE PUBLICATION (demande envoyée à l'équipe REEM)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class PromoteScreen extends StatefulWidget {
+  const PromoteScreen({super.key});
+
+  @override
+  State<PromoteScreen> createState() => _PromoteScreenState();
+}
+
+class _PromoteScreenState extends State<PromoteScreen> {
+  List<Map<String, dynamic>> _videos = [];
+  List<Map<String, dynamic>> _requests = [];
+  int? _videoId;
+  int _budget = 2500;
+  int _days = 3;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!SessionManager().isAuthenticated) return;
+    final o = await _getJson('/studio/overview');
+    final p = await _getJson('/promotions');
+    if (!mounted) return;
+    setState(() {
+      if (o is Map) _videos = [for (final v in (o['videos'] as List? ?? [])) if (v is Map) Map<String, dynamic>.from(v)];
+      if (p is List) _requests = [for (final r in p) if (r is Map) Map<String, dynamic>.from(r)];
+      _videoId ??= _videos.isNotEmpty ? int.tryParse('${_videos.first['id']}') : null;
+    });
+  }
+
+  Future<void> _send() async {
+    if (_videoId == null) return;
+    setState(() => _busy = true);
+    try {
+      final r = await http.post(_u('/promotions'), headers: _h(), body: jsonEncode({'video_id': _videoId, 'budget': _budget, 'days': _days}));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(r.statusCode == 201 ? 'Demande envoyée. L’équipe REEM te contactera.' : 'Envoi impossible.')));
+      if (r.statusCode == 201) _load();
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Envoi impossible.')));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _chips<T>(List<T> values, T current, String Function(T) label, ValueChanged<T> on) => Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [for (final v in values) ChoiceChip(label: Text(label(v)), selected: v == current, onSelected: (_) => on(v))],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Promouvoir la publication')),
+      body: !SessionManager().isAuthenticated
+          ? _needLogin(context, 'promouvoir une vidéo')
+          : _body(ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text('Choisis la vidéo à mettre en avant, ton budget et la durée. L’équipe REEM valide ta demande et te contacte pour le paiement.', style: TextStyle(color: ReemColors.textMuted, height: 1.4)),
+                const SizedBox(height: 16),
+                if (_videos.isEmpty)
+                  const Text('Publie d’abord une vidéo.')
+                else
+                  DropdownButtonFormField<int>(
+                    value: _videoId,
+                    decoration: const InputDecoration(labelText: 'Vidéo'),
+                    items: [for (final v in _videos) DropdownMenuItem(value: int.tryParse('${v['id']}'), child: Text('${v['title']}', maxLines: 1, overflow: TextOverflow.ellipsis))],
+                    onChanged: (v) => setState(() => _videoId = v),
+                  ),
+                const SizedBox(height: 16),
+                const Text('Budget', style: TextStyle(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                _chips<int>(const [1000, 2500, 5000, 10000, 25000], _budget, (v) => '$v F', (v) => setState(() => _budget = v)),
+                const SizedBox(height: 16),
+                const Text('Durée', style: TextStyle(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                _chips<int>(const [1, 3, 7, 14], _days, (v) => '$v jour(s)', (v) => setState(() => _days = v)),
+                const SizedBox(height: 20),
+                ElevatedButton(onPressed: _busy || _videoId == null ? null : _send, child: const Text('Envoyer la demande')),
+                if (_requests.isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  const Text('Mes demandes', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                  for (final r in _requests)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.trending_up_rounded),
+                      title: Text('${r['budget']} F · ${r['days']} jour(s)'),
+                      subtitle: Text(switch ('${r['status']}') { 'approved' => 'Acceptée', 'rejected' => 'Refusée', _ => 'En attente' }),
+                    ),
+                ],
+              ],
+            )),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MES POINTS REEM (« pièces »)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class WalletScreen extends StatefulWidget {
+  const WalletScreen({super.key});
+
+  @override
+  State<WalletScreen> createState() => _WalletScreenState();
+}
+
+class _WalletScreenState extends State<WalletScreen> {
+  Map<String, dynamic>? _bal;
+  List<Map<String, dynamic>> _tx = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (!SessionManager().isAuthenticated) return;
+    final b = await _getJson('/user/points/balance');
+    final h = await _getJson('/user/points/history');
+    if (!mounted) return;
+    setState(() {
+      if (b is Map) _bal = Map<String, dynamic>.from(b);
+      final list = h is Map ? h['data'] : h;
+      if (list is List) _tx = [for (final e in list) if (e is Map) Map<String, dynamic>.from(e)];
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mes pièces (points REEM)')),
+      body: !SessionManager().isAuthenticated
+          ? _needLogin(context, 'voir tes points')
+          : _body(ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(20)),
+                  child: Column(children: [
+                    const Icon(Icons.toll_rounded, color: Colors.white, size: 40),
+                    const SizedBox(height: 6),
+                    Text('${_bal?['points'] ?? 0}', style: const TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w900)),
+                    Text('${_bal?['level'] ?? ''}', style: const TextStyle(color: Colors.white70)),
+                  ]),
+                ),
+                const SizedBox(height: 12),
+                const Text('Tu gagnes des points en publiant des vidéos (+10), quand on aime tes vidéos (+2) et en invitant des amis (+50).', style: TextStyle(color: ReemColors.textMuted, height: 1.4)),
+                const SizedBox(height: 20),
+                const Text('Historique', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                if (_tx.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Aucun mouvement.', style: TextStyle(color: ReemColors.textMuted))),
+                for (final t in _tx)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${t['description'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                    trailing: Text('+${t['points_amount'] ?? 0}', style: const TextStyle(color: ReemColors.gold, fontWeight: FontWeight.w900)),
+                  ),
+              ],
+            )),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// EFFETS REEM : tous les filtres ; « Essayer » ouvre la caméra avec le filtre
+// ─────────────────────────────────────────────────────────────────────────────
+
+class EffectsScreen extends StatelessWidget {
+  const EffectsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final all = ReemFilters.all;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Effets REEM')),
+      body: GridView.builder(
+        padding: const EdgeInsets.all(14),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 150, mainAxisSpacing: 14, crossAxisSpacing: 14, childAspectRatio: 0.82),
+        itemCount: all.length,
+        itemBuilder: (context, i) {
+          final f = all[i];
+          return GestureDetector(
+            onTap: () {
+              if (!SessionManager().isAuthenticated) {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const AuthScreen()));
+                return;
+              }
+              Navigator.push(context, MaterialPageRoute(builder: (_) => UploadScreen(initialFilter: i)));
+            },
+            child: Column(children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: ColorFiltered(
+                    colorFilter: f.colorFilter,
+                    child: const DecoratedBox(
+                      decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFC371), Color(0xFFE05A8A), Color(0xFF3E6FD9), Color(0xFF2AA876)])),
+                      child: SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+              const Text('Essayer', style: TextStyle(color: ReemColors.primary, fontSize: 11.5, fontWeight: FontWeight.w700)),
+            ]),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CENTRE D'AIDE
+// ─────────────────────────────────────────────────────────────────────────────
+
+class HelpScreen extends StatelessWidget {
+  const HelpScreen({super.key});
+
+  static const _faq = <(String, String)>[
+    ('Comment publier une vidéo ?', 'Touche « Importer » (ou le + sur mobile), filme ou choisis une vidéo dans la galerie, ajoute un son ou un filtre, puis publie.'),
+    ('Quelle différence entre Amis et Suivis ?', 'Amis : les personnes que tu suis et qui te suivent aussi. Suivis : les personnes que tu suis et qui ne te suivent pas (encore).'),
+    ('Comment passer en direct ?', 'Dans la caméra, touche l’onglet LIVE, ou ouvre Plus › Outils LIVE. Les spectateurs te trouvent dans LIVE et voient un anneau rouge autour de ton profil.'),
+    ('Comment publier un mini-drama ?', 'Ouvre Mini-dramas › Créer une série. Ajoute tes épisodes (2 minutes maximum chacun) puis publie la saison : tous les épisodes sortent en même temps.'),
+    ('Comment utiliser un son de la bibliothèque ?', 'Dans la caméra touche « Ajouter un son », choisis un titre REEM MUSIC, coupe-le à la bonne partie et enregistre.'),
+    ('Mon compte ou mes vidéos posent problème', 'Utilise le bouton « Signaler » sur la vidéo concernée, ou modifie ton profil dans Plus › Réglages généraux.'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Centre d’aide')),
+      body: _body(ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          for (final q in _faq)
+            Card(
+              color: ReemColors.surface,
+              child: ExpansionTile(
+                shape: const Border(),
+                title: Text(q.$1, style: const TextStyle(fontWeight: FontWeight.w700)),
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                expandedAlignment: Alignment.centerLeft,
+                children: [Text(q.$2, style: const TextStyle(color: ReemColors.textSecondary, height: 1.4))],
+              ),
+            ),
+        ],
+      )),
+    );
+  }
+}

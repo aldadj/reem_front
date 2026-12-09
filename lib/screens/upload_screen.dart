@@ -24,6 +24,7 @@ import 'publish_launcher.dart';
 import '../services/video_edit_service.dart';
 import '../theme/reem_theme.dart';
 import 'story_preview_screen.dart';
+import 'live_screens.dart';
 
 enum _CaptureMode { video, photo }
 
@@ -32,8 +33,11 @@ enum _CaptureMode { video, photo }
 ///  - en bas, une ligne avec les vidéos du téléphone (le « + » ouvre toute la galerie) ;
 ///  - après le tournage ou l'import, l'éditeur s'ouvre et la vidéo démarre seule.
 class UploadScreen extends StatefulWidget {
-  const UploadScreen({super.key, this.storyMode = false});
+  const UploadScreen({super.key, this.storyMode = false, this.initialFilter = 0});
 final bool storyMode;
+
+  /// Filtre présélectionné (depuis « Effets REEM »)
+  final int initialFilter;
 
   @override
   State<UploadScreen> createState() => _UploadScreenState();
@@ -55,7 +59,11 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   _CaptureMode _mode = _CaptureMode.video;
   bool _isInitializing = true;
   bool _isRecording = false;
-  bool _fillFrame = true; // true : l'image remplit le cadre 9:16 (comme TikTok) · false : image entière
+  // Remplir le cadre (recadre) ou garder l'image entière. Téléphone : on remplit (comme TikTok).
+  // Ordinateur (grand cadre) : image entière par défaut, donc AUCUN zoom ; le bouton permet de changer.
+  bool? _fillOverride;
+  bool _wide = false;
+  bool get _fillFrame => _fillOverride ?? !_wide;
   Size? _previewSize; // taille de l'aperçu mesurée une fois : elle ne bouge plus pendant l'enregistrement
   bool _isBusy = false;
   bool _torchOn = false; // flash : torche (arrière) ou lumière d'écran (avant)
@@ -128,6 +136,12 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
       _isInitializing = false;
     }
     if (_supportsGallery) _loadGallery();
+    if (widget.initialFilter > 0 && widget.initialFilter < ReemFilters.all.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _setFilter(widget.initialFilter, toast: true);
+      });
+    }
     if (kIsWeb) {
       // Au retour de l'éditeur (qui retire le filtre de la page), on remet celui de la caméra
       _lookTimer = Timer.periodic(const Duration(milliseconds: 800), (_) {
@@ -153,6 +167,7 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
     if (kIsWeb) applyVideoLook(null);
     _trayScroll.dispose();
     _filterPager.dispose();
+    _liveTitle.dispose();
     _soundPlayer?.dispose();
     for (final url in _blobUrls) {
       revokeBlobUrl(url);
@@ -1016,9 +1031,11 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     return LayoutBuilder(
       builder: (context, box) {
         final wide = box.maxWidth > 560 && box.maxWidth / box.maxHeight > 0.8;
+        _wide = wide;
         if (!wide) return content;
-        final fh = math.max(300.0, box.maxHeight - 28);
-        final fw = math.min(fh * 9 / 16, box.maxWidth - 24);
+        // Ordinateur : un grand cadre horizontal (format de la webcam), image entière, sans zoom
+        final fh = math.max(320.0, box.maxHeight - 28);
+        final fw = math.min(box.maxWidth - 40, math.max(fh * 9 / 16, (fh - 90) * 16 / 9));
         final mq = MediaQuery.of(context);
         return Container(
           decoration: const BoxDecoration(
@@ -1275,7 +1292,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
             tool(
               _fillFrame ? Icons.crop_portrait_rounded : Icons.crop_landscape_rounded,
               _fillFrame ? 'Remplir le cadre' : 'Image entière',
-              () => setState(() => _fillFrame = !_fillFrame),
+              () => setState(() => _fillOverride = !_fillFrame),
               active: !_fillFrame,
             ),
         ],
@@ -1499,7 +1516,28 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     );
   }
 
-  // Écran « LIVE » : le direct demande un serveur de streaming, pas encore branché
+  // Passer en direct : la caméra est libérée pour LiveKit, puis relancée au retour
+  final TextEditingController _liveTitle = TextEditingController();
+
+  Future<void> _startLive() async {
+    await goLiveFlow(
+      context,
+      title: _liveTitle.text.trim(),
+      beforeHost: () async {
+        final old = _controller;
+        _controller = null;
+        if (mounted) setState(() {});
+        await old?.dispose();
+      },
+      afterHost: () async {
+        if (mounted) {
+          setState(() => _bottomTab = 1);
+          await _initializeCamera();
+        }
+      },
+    );
+  }
+
   Widget _buildLiveOverlay() {
     return Positioned.fill(
       child: Container(
@@ -1507,12 +1545,12 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0x66000000), Color(0xB3000000)],
+            colors: [Color(0x66000000), Color(0xCC000000)],
           ),
         ),
         child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 28),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1522,22 +1560,37 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                   decoration: const BoxDecoration(shape: BoxShape.circle, gradient: ReemColors.gradient),
                   child: const Icon(Icons.sensors_rounded, color: Colors.white, size: 42),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
                 const Text('LIVE', style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 2)),
-                const SizedBox(height: 10),
-                const Text(
-                  'Les lives arrivent bientôt sur REEM.\nTu pourras passer en direct depuis cet écran.',
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _liveTitle,
+                  maxLength: 120,
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white70, fontSize: 15, height: 1.4),
-                ),
-                const SizedBox(height: 22),
-                GestureDetector(
-                  onTap: () => setState(() => _bottomTab = 1),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 12),
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(26)),
-                    child: const Text('Retour à la caméra', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w800)),
+                  style: const TextStyle(color: Colors.white, fontSize: 16),
+                  decoration: InputDecoration(
+                    hintText: 'Titre de ton live (facultatif)',
+                    hintStyle: const TextStyle(color: Colors.white60),
+                    counterText: '',
+                    filled: true,
+                    fillColor: Colors.white12,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
                   ),
+                ),
+                const SizedBox(height: 16),
+                GestureDetector(
+                  onTap: _startLive,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(28)),
+                    child: const Text('Passer en direct', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                GestureDetector(
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveListScreen())),
+                  child: const Text('Voir les lives en cours', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700, decoration: TextDecoration.underline)),
                 ),
               ],
             ),

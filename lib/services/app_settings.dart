@@ -8,7 +8,7 @@ class AppSettings extends ChangeNotifier {
 
   static final AppSettings instance = AppSettings._();
 
-  ThemeMode themeMode = ThemeMode.system;
+  ThemeMode themeMode = ThemeMode.dark; // sombre par défaut
 
   // Lecture
   bool autoplay = true; // les vidéos du fil démarrent toutes seules
@@ -31,9 +31,10 @@ class AppSettings extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       _prefs = prefs;
+      // nouvelle clé : l'ancien réglage « appareil » ne s'impose plus, le sombre est le thème par défaut
       themeMode = ThemeMode.values.firstWhere(
-        (mode) => mode.name == prefs.getString('themeMode'),
-        orElse: () => ThemeMode.system,
+        (mode) => mode.name == prefs.getString('themeMode2'),
+        orElse: () => ThemeMode.dark,
       );
       autoplay = prefs.getBool('autoplay') ?? true;
       autoNext = prefs.getBool('autoNext') ?? false;
@@ -49,7 +50,7 @@ class AppSettings extends ChangeNotifier {
   void _save() {
     final prefs = _prefs;
     if (prefs == null) return;
-    prefs.setString('themeMode', themeMode.name);
+    prefs.setString('themeMode2', themeMode.name);
     prefs.setBool('autoplay', autoplay);
     prefs.setBool('autoNext', autoNext);
     prefs.setBool('showLikeNotifications', showLikeNotifications);

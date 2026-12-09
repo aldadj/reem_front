@@ -28,6 +28,8 @@ import '../models/video.dart' as app_models; // On ajoute l'alias "app_models" i
 import 'reem_nav_bar.dart';
 import 'video_comments_panel.dart';
 import 'reem_polish.dart';
+import '../services/live_service.dart';
+import '../screens/live_screens.dart' show openLive;
 import '../services/reem_audio.dart';
 import '../services/pending_sound.dart';
 import '../screens/upload_screen.dart';
@@ -1700,7 +1702,7 @@ void _applyStoredInteraction() {
     );
 
     // Petit « + » au bord du rond tant qu'on ne suit pas l'auteur : un toucher suffit pour s'abonner
-    final showPlus = !_isOwnVideo && !_authorFollowed;
+    final showPlus = !_isOwnVideo && !_authorFollowed && LiveRegistry.of(widget.video.authorId) == null;
     return SizedBox(
       width: 52,
       height: 62,
@@ -1708,7 +1710,47 @@ void _applyStoredInteraction() {
         clipBehavior: Clip.none,
         alignment: Alignment.topCenter,
         children: [
-          StoryRing(userId: widget.video.authorId == 0 ? null : widget.video.authorId, child: avatar),
+          ValueListenableBuilder<Map<int, LiveInfo>>(
+            valueListenable: LiveRegistry.byUser,
+            builder: (context, lives, _) {
+              final live = widget.video.authorId == 0 ? null : lives[widget.video.authorId];
+              if (live == null) {
+                return StoryRing(userId: widget.video.authorId == 0 ? null : widget.video.authorId, child: avatar);
+              }
+              // La personne est EN DIRECT : anneau rouge + pastille LIVE, un toucher ouvre le live
+              return GestureDetector(
+                onTap: () => openLive(context, live),
+                child: SizedBox(
+                  width: 52,
+                  height: 58,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.topCenter,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [ReemColors.like, ReemColors.accent])),
+                        child: CircleAvatar(
+                          radius: 22,
+                          backgroundColor: ReemColors.surfaceHigh,
+                          backgroundImage: hasPhoto ? NetworkImage(photo!) : null,
+                          child: hasPhoto ? null : Text(initial, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
+                        ),
+                      ),
+                      Positioned(
+                        bottom: 0,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(5), border: Border.all(color: Colors.white, width: 1.2)),
+                          child: const Text('LIVE', style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
           Positioned(
             bottom: 0,
             child: AnimatedOpacity(

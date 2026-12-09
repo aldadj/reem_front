@@ -22,6 +22,10 @@ import 'auth_screen.dart';
 import 'login_screen.dart';
 import 'messages_screen.dart';
 import '../services/inbox_service.dart';
+import '../services/live_service.dart';
+import 'live_screens.dart';
+import 'mini_dramas_screen.dart';
+import 'tools_screens.dart';
 
 import 'story_viewer_screen.dart';
 import '../services/story_service.dart';
@@ -87,6 +91,8 @@ class _FeedScreenState extends State<FeedScreen> {
   @override
   void initState() {
     super.initState();
+    LiveRegistry.start();
+    LiveRegistry.byUser.addListener(_onLivesChanged);
     _tabsControllerAuth = _sessionManager.isAuthenticated;
     _mobileTabsController = PageController(initialPage: _tabsControllerAuth ? 2 : 1);
     _fetchVideos();
@@ -251,6 +257,10 @@ class _FeedScreenState extends State<FeedScreen> {
     } catch (e) {
       print('Erreur vidéos suivies : $e');
     }
+  }
+
+  void _onLivesChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _fetchUnreadMessages() async {
@@ -561,7 +571,9 @@ class _FeedScreenState extends State<FeedScreen> {
               itemBuilder: (context, index) {
                 if (index >= navItems.length) return _buildFollowedSection(collapsed);
                 final item = navItems[index];
-                final selected = item.$3 == 4
+                final selected = item.$3 == 9
+                    ? _desktopPanel == 'live'
+                    : item.$3 == 4
                     ? _desktopPanel == 'messages'
                     : item.$3 == 5
                         ? _desktopPanel == 'activity'
@@ -589,8 +601,11 @@ class _FeedScreenState extends State<FeedScreen> {
                           )
                         : null,
                     onTap: () {
-                      if (item.$3 >= 8) {
-                        setState(() => _desktopPanel = 'soon:${item.$2}');
+                      if (item.$3 == 8) {
+                        setState(() => _desktopPanel = null);
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => const MiniDramasScreen()));
+                      } else if (item.$3 == 9) {
+                        setState(() => _desktopPanel = _desktopPanel == 'live' ? null : 'live');
                       } else if (item.$3 == 4 || item.$3 == 5) {
                         final key = item.$3 == 4 ? 'messages' : 'activity';
                         setState(() => _desktopPanel = _desktopPanel == key ? null : key);
@@ -639,6 +654,11 @@ class _FeedScreenState extends State<FeedScreen> {
   void _openFollowedProfile(Map<String, dynamic> u) {
     final id = int.tryParse('${u['id']}');
     if (id == null) return;
+    final live = LiveRegistry.of(id);
+    if (live != null) {
+      openLive(context, live);
+      return;
+    }
     Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(userId: id)));
   }
 
@@ -689,6 +709,12 @@ class _FeedScreenState extends State<FeedScreen> {
                     child: Text('${u['name'] ?? ''}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: text, fontWeight: FontWeight.w600, fontSize: 14)),
                   ),
+                  if (LiveRegistry.of(int.tryParse('${u['id']}')) != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(5)),
+                      child: const Text('LIVE', style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w900)),
+                    ),
                 ],
               ),
             ),
@@ -720,7 +746,9 @@ class _FeedScreenState extends State<FeedScreen> {
     final isSoon = panel.startsWith('soon:');
     final title = panel == 'following'
         ? (_isEnglish ? 'Followed accounts' : 'Comptes suivis')
-        : panel == 'settings'
+        : panel == 'live'
+            ? 'LIVE'
+            : panel == 'settings'
             ? (_isEnglish ? 'General settings' : 'Réglages généraux')
             : isSoon
                 ? panel.substring(5)
@@ -778,7 +806,9 @@ class _FeedScreenState extends State<FeedScreen> {
     }
 
     Widget body;
-    if (panel == 'settings') {
+    if (panel == 'live') {
+      body = const LiveListView(columns: 2);
+    } else if (panel == 'settings') {
       body = SettingsScreen(embedded: true, onLogout: _logout);
     } else if (isSoon) {
       body = Center(
@@ -913,27 +943,21 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
           const Divider(height: 24),
           section(_isEnglish ? 'Tools' : 'Outils'),
-          _buildMoreItem(Icons.video_library_outlined, 'Reem Studio', () {
-            act(() {
-              if (_sessionManager.isAuthenticated) {
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const UploadScreen())).then((_) => _fetchVideos());
-              } else {
-                _openLoginScreen();
-              }
-            });
-          }, text),
-          _buildMoreItem(Icons.auto_awesome_outlined, _isEnglish ? 'Create Reem effects' : 'Crée des effets Reem',
-              () => setState(() => _desktopPanel = 'soon:${_isEnglish ? 'Effects' : 'Effets Reem'}'), text),
+          _buildMoreItem(Icons.video_library_outlined, 'Reem Studio', () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const StudioScreen()))), text),
+          _buildMoreItem(Icons.auto_awesome_outlined, _isEnglish ? 'Create Reem effects' : 'Effets REEM',
+              () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const EffectsScreen()))), text),
           _buildMoreItem(Icons.trending_up_rounded, _isEnglish ? 'Promote a post' : 'Promouvoir la publication',
-              () => setState(() => _desktopPanel = 'soon:${_isEnglish ? 'Promote' : 'Promotion'}'), text),
+              () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const PromoteScreen()))), text),
           _buildMoreItem(Icons.live_tv_outlined, _isEnglish ? 'LIVE tools' : 'Outils LIVE',
-              () => setState(() => _desktopPanel = 'soon:LIVE'), text),
-          _buildMoreItem(Icons.toll_outlined, _isEnglish ? 'Get coins' : 'Obtenir des pièces',
-              () => setState(() => _desktopPanel = 'soon:${_isEnglish ? 'Coins' : 'Pièces'}'), text),
+              () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveToolsScreen()))), text),
+          _buildMoreItem(Icons.movie_filter_outlined, 'Mini-dramas',
+              () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const MiniDramasScreen()))), text),
+          _buildMoreItem(Icons.toll_outlined, _isEnglish ? 'My coins' : 'Obtenir des pièces',
+              () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()))), text),
           _buildMoreItem(Icons.storefront_outlined, _isEnglish ? 'Sell on Reem' : 'Vendre sur Reem',
               () => setState(() => _desktopPanel = 'soon:${_isEnglish ? 'Sell' : 'Vendre'}'), text),
           _buildMoreItem(Icons.help_outline, _isEnglish ? 'Help center' : 'Centre d’aide',
-              () => setState(() => _desktopPanel = 'soon:${_isEnglish ? 'Help' : 'Aide'}'), text),
+              () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpScreen()))), text),
           const Divider(height: 24),
           if (_sessionManager.isAuthenticated)
             _buildMoreItem(Icons.logout, _isEnglish ? 'Log out' : 'Déconnexion', () => act(_logout), text)
@@ -953,7 +977,7 @@ class _FeedScreenState extends State<FeedScreen> {
         color: context.reem.sidebar,
         elevation: 12,
         child: SizedBox(
-          width: panel == 'settings' ? 440 : 340,
+          width: panel == 'settings' ? 440 : (panel == 'live' ? 420 : 340),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1290,13 +1314,24 @@ class _FeedScreenState extends State<FeedScreen> {
                   top: 0,
                   bottom: 0,
                   child: IconButton(
-                    tooltip: 'Tendances',
-                    onPressed: _openTrending,
-                    icon: Icon(
-                      Icons.local_fire_department_rounded,
-                      color: (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0) ? ReemColors.accent : const Color(0xFFFFB067),
-                      size: 28,
-                      shadows: (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0) ? null : reemTextShadow,
+                    tooltip: 'Menu',
+                    onPressed: _showMobileMenu,
+                    icon: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Icon(
+                          Icons.grid_view_rounded,
+                          color: (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0) ? context.reem.text : Colors.white,
+                          size: 27,
+                          shadows: (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0) ? null : reemTextShadow,
+                        ),
+                        if (LiveRegistry.byUser.value.isNotEmpty)
+                          Positioned(
+                            right: -3,
+                            top: -3,
+                            child: Container(width: 10, height: 10, decoration: BoxDecoration(color: ReemColors.like, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5))),
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -1320,6 +1355,142 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  // ── Menu mobile / web mobile : les mêmes fonctions que le menu du PC ──
+  void _push(Widget page) => Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+
+  void _showMobileMenu() {
+    final lives = LiveRegistry.byUser.value.length;
+    final items = <(IconData, String, VoidCallback, bool)>[
+      (Icons.sensors_rounded, 'LIVE', () => _push(const LiveListScreen()), lives > 0),
+      (Icons.movie_filter_outlined, 'Mini-dramas', () => _push(const MiniDramasScreen()), false),
+      (Icons.local_fire_department_rounded, 'Tendances', _openTrending, false),
+      (Icons.people_alt_outlined, 'Comptes suivis', _showFollowedSheet, false),
+      (Icons.video_library_outlined, 'Reem Studio', () => _push(const StudioScreen()), false),
+      (Icons.live_tv_outlined, 'Outils LIVE', () => _push(const LiveToolsScreen()), false),
+      (Icons.auto_awesome_outlined, 'Effets REEM', () => _push(const EffectsScreen()), false),
+      (Icons.trending_up_rounded, 'Promouvoir', () => _push(const PromoteScreen()), false),
+      (Icons.toll_outlined, 'Mes pièces', () => _push(const WalletScreen()), false),
+      (Icons.settings_outlined, 'Réglages', _showDesktopSettings, false),
+      (Icons.help_outline_rounded, 'Aide', () => _push(const HelpScreen()), false),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.reem.sidebar,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 40, height: 4, decoration: BoxDecoration(color: context.reem.border, borderRadius: BorderRadius.circular(2))),
+              const SizedBox(height: 14),
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.05,
+                children: [
+                  for (final it in items)
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        it.$3();
+                      },
+                      child: Container(
+                        decoration: BoxDecoration(color: context.reem.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: context.reem.border)),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Icon(it.$1, size: 30, color: ReemColors.primary),
+                                if (it.$4)
+                                  Positioned(
+                                    right: -6,
+                                    top: -4,
+                                    child: Container(width: 11, height: 11, decoration: const BoxDecoration(color: ReemColors.like, shape: BoxShape.circle)),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(it.$2, textAlign: TextAlign.center, style: TextStyle(color: context.reem.text, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showFollowedSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.reem.sidebar,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.7,
+        minChildSize: 0.4,
+        maxChildSize: 0.95,
+        builder: (context, controller) => Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: this.context.reem.border, borderRadius: BorderRadius.circular(2))),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Comptes suivis', style: TextStyle(color: this.context.reem.text, fontSize: 20, fontWeight: FontWeight.w800)),
+              ),
+            ),
+            Expanded(
+              child: _followedUsers.isEmpty
+                  ? Center(child: Text(_sessionManager.isAuthenticated ? 'Tu ne suis personne pour le moment.' : 'Connecte-toi pour voir tes abonnements.', style: TextStyle(color: this.context.reem.textMuted)))
+                  : ListView.builder(
+                      controller: controller,
+                      itemCount: _followedUsers.length,
+                      itemBuilder: (context, i) {
+                        final u = _followedUsers[i];
+                        final live = LiveRegistry.of(int.tryParse('${u['id']}'));
+                        return ListTile(
+                          leading: _followedAvatar(u, 22),
+                          title: Text('${u['name'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: this.context.reem.text, fontWeight: FontWeight.w700)),
+                          trailing: live != null
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                  decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(8)),
+                                  child: const Text('LIVE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12)),
+                                )
+                              : Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                                  decoration: BoxDecoration(color: this.context.reem.surfaceHigh, borderRadius: BorderRadius.circular(10)),
+                                  child: Text('Voir', style: TextStyle(color: this.context.reem.text, fontWeight: FontWeight.w700)),
+                                ),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _openFollowedProfile(u);
+                          },
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1876,6 +2047,7 @@ class _FeedScreenState extends State<FeedScreen> {
   @override
   void dispose() {
     _isFeedVisible.dispose();
+    LiveRegistry.byUser.removeListener(_onLivesChanged);
     _visibleVideoIndex.dispose();
     _feedPageController.dispose();
     _mobileTabsController.dispose();

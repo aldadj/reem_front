@@ -2,6 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -42,6 +43,7 @@
 	</array>
 
 	<!-- Autorisations demandées une seule fois, au lancement -->
+	
 	<key>NSCameraUsageDescription</key>
 	<string>La caméra permet d’enregistrer des vidéos à publier sur Reem.</string>
 	<key>NSMicrophoneUsageDescription</key>
