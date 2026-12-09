@@ -20,13 +20,28 @@ import '../widgets/story_ring.dart';
 import 'story_viewer_screen.dart';
 import 'upload_screen.dart';
 
+/// both = ancien écran à deux onglets (mobile) ; conversations / notifications = panneau latéral (PC)
+enum MessagesMode { both, conversations, notifications }
+
 class MessagesScreen extends StatefulWidget {
   final ValueChanged<int>? onUnreadCountChanged;
+  final MessagesMode mode;
+
+  /// Panneau latéral : fermer (croix) et agrandir (plein écran, facultatif)
+  final VoidCallback? onClose;
+  final VoidCallback? onExpand;
 
   /// Espace réservé en bas pour la barre de navigation flottante.
   final double bottomInset;
 
-  const MessagesScreen({super.key, this.onUnreadCountChanged, this.bottomInset = 0});
+  const MessagesScreen({
+    super.key,
+    this.onUnreadCountChanged,
+    this.bottomInset = 0,
+    this.mode = MessagesMode.both,
+    this.onClose,
+    this.onExpand,
+  });
 
   @override
   State<MessagesScreen> createState() => _MessagesScreenState();
@@ -39,6 +54,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   final TextEditingController _search = TextEditingController();
   String _query = '';
   bool _onlyUnread = false;
+  String _notifFilter = 'all'; // all | like | comment | mention | follow
 
   bool _isLoading = true;
   List<dynamic> _notifications = [];
@@ -372,8 +388,132 @@ class _MessagesScreenState extends State<MessagesScreen> {
     return date == null ? '' : DateLabels.notificationStamp(date);
   }
 
+  // ── Panneau latéral (PC) : même contenu, présenté comme TikTok web ──
+  Widget _panelChip(String label, String value) {
+    final on = _notifFilter == value;
+    return GestureDetector(
+      onTap: () => setState(() => _notifFilter = value),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: on ? context.reem.text : context.reem.surfaceHigh,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: on ? context.reem.sidebar : context.reem.text,
+            fontWeight: FontWeight.w700,
+            fontSize: 13.5,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _panelButton(IconData icon, String tip, VoidCallback? onTap) {
+    return Tooltip(
+      message: tip,
+      child: Material(
+        color: context.reem.surfaceHigh,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(width: 36, height: 36, child: Icon(icon, color: context.reem.text, size: 19)),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPanel() {
+    final isConv = widget.mode == MessagesMode.conversations;
+    final signedIn = _session.isAuthenticated;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 14, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isConv ? 'Messages' : 'Notifications',
+                  style: TextStyle(color: context.reem.text, fontSize: 21, fontWeight: FontWeight.w800),
+                ),
+              ),
+              if (signedIn && isConv) ...[
+                _panelButton(Icons.edit_square, 'Nouveau message', _showNewMessageSheet),
+                const SizedBox(width: 8),
+              ],
+              if (signedIn && !isConv) ...[
+                PopupMenuButton<String>(
+                  tooltip: 'Plus',
+                  color: context.reem.surfaceHigh,
+                  offset: const Offset(0, 42),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  onSelected: (value) {
+                    switch (value) {
+                      case 'read':
+                        _markAllRead();
+                      case 'clear':
+                        _clearNotifications();
+                      case 'refresh':
+                        _loadData(showSpinner: true);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    _menuItem('read', Icons.done_all_rounded, 'Tout marquer comme lu'),
+                    _menuItem('clear', Icons.delete_sweep_rounded, 'Effacer les notifications'),
+                    _menuItem('refresh', Icons.refresh_rounded, 'Actualiser'),
+                  ],
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(color: context.reem.surfaceHigh, shape: BoxShape.circle),
+                    child: Icon(Icons.more_horiz_rounded, color: context.reem.text, size: 19),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              if (widget.onExpand != null) ...[
+                _panelButton(Icons.open_in_full_rounded, 'Agrandir', widget.onExpand),
+                const SizedBox(width: 8),
+              ],
+              _panelButton(Icons.close_rounded, 'Fermer', widget.onClose),
+            ],
+          ),
+        ),
+        if (!isConv && signedIn)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _panelChip('Toutes les activités', 'all'),
+                _panelChip('J’aime', 'like'),
+                _panelChip('Commentaires', 'comment'),
+                _panelChip('Mentions et étiquettes', 'mention'),
+                _panelChip('Followers', 'follow'),
+              ],
+            ),
+          ),
+        Expanded(
+          child: !signedIn
+              ? _buildGuest()
+              : _isLoading
+                  ? const Center(child: CircularProgressIndicator())
+                  : (isConv ? _buildConversations() : _buildNotifications()),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.mode != MessagesMode.both) return Material(color: Colors.transparent, child: _buildPanel());
     if (!_session.isAuthenticated) return _buildGuest();
 
     return DefaultTabController(
@@ -828,8 +968,25 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   Widget _buildNotifications() {
-    final source = _onlyUnread ? _notifications.where((n) => n['read_at'] == null).toList() : _notifications;
-    final entries = <Object>['__filters__'];
+    bool matches(dynamic n) {
+      final t = '${n['type']}';
+      switch (_notifFilter) {
+        case 'like':
+          return t == 'like' || t == 'favorite';
+        case 'comment':
+          return t == 'comment';
+        case 'mention':
+          return t.contains('mention') || t.contains('tag');
+        case 'follow':
+          return t == 'follow';
+        default:
+          return true;
+      }
+    }
+
+    var source = _onlyUnread ? _notifications.where((n) => n['read_at'] == null).toList() : List<dynamic>.from(_notifications);
+    if (_notifFilter != 'all') source = source.where(matches).toList();
+    final entries = <Object>[if (widget.mode == MessagesMode.both) '__filters__'];
     String? lastGroup;
     for (final item in source) {
       final date = DateLabels.parse(item['created_at']);
@@ -858,7 +1015,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   return Padding(
                     padding: const EdgeInsets.all(40),
                     child: Center(
-                      child: Text('Tout est lu 🎉', style: TextStyle(color: context.reem.textMuted, fontSize: 15)),
+                      child: Text(_notifFilter != 'all' ? 'Aucune notification de ce type' : 'Tout est lu 🎉', style: TextStyle(color: context.reem.textMuted, fontSize: 15)),
                     ),
                   );
                 }

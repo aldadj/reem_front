@@ -83,6 +83,10 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   String? _toastText;
   Timer? _toastTimer;
   final ScrollController _trayScroll = ScrollController();
+  // Carrousel de filtres autour du déclencheur (comme TikTok) · onglets du bas : 0 LIVE · 1 CAMERA
+  final PageController _filterPager = PageController(viewportFraction: 0.2);
+  int _bottomTab = 1;
+  bool _toolsExpanded = true;
   late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(seconds: 6))..repeat();
   bool _grid = false;
   Timer? _lookTimer;
@@ -148,6 +152,7 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
     _spin.dispose();
     if (kIsWeb) applyVideoLook(null);
     _trayScroll.dispose();
+    _filterPager.dispose();
     _soundPlayer?.dispose();
     for (final url in _blobUrls) {
       revokeBlobUrl(url);
@@ -590,10 +595,18 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     setState(() => _filterIndex = next);
     _applyLook();
     if (toast) _showToast(ReemFilters.all[next].name);
-    if (_trayScroll.hasClients) {
-      final target = (next * 74.0 - 120).clamp(0.0, _trayScroll.position.maxScrollExtent);
-      _trayScroll.animateTo(target, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+    if (_filterPager.hasClients && (_filterPager.page?.round() ?? next) != next) {
+      _filterPager.animateToPage(next, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
     }
+  }
+
+  // Le carrousel a été glissé du doigt : le filtre centré devient le filtre actif
+  void _onPagerChanged(int i) {
+    if (i == _filterIndex) return;
+    HapticFeedback.selectionClick();
+    setState(() => _filterIndex = i);
+    _applyLook();
+    _showToast(ReemFilters.all[i].name);
   }
 
   // ---------------------------------------------------------------------------
@@ -633,7 +646,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
   }
 
   // Bouton Galerie (à gauche, comme un appareil photo) : photos et vidéos du téléphone
-  Future<void> _openGallery() async {
+  Future<void> _openGallery({bool multi = false}) async {
     if (_isRecording || _isProcessing) return;
 
     if (!_supportsGallery) {
@@ -642,14 +655,14 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     }
     if (!await _ensureGalleryAccess() || !mounted) return;
 
-    final result = await showModalBottomSheet<_PickerResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: ReemColors.background,
-      builder: (_) => Theme(
-        data: ReemTheme.dark(),
-        child: _GalleryPickerSheet(maxItems: widget.storyMode ? 1 : _maxItems),
+    // Page plein écran « Récents » : s'ouvre directement sur toutes les photos et vidéos
+    final result = await Navigator.of(context).push<_PickerResult>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => Theme(
+          data: ReemTheme.dark(),
+          child: _GalleryPickerPage(maxItems: widget.storyMode ? 1 : _maxItems, startMulti: multi),
+        ),
       ),
     );
     if (!mounted || result == null) return;
@@ -812,7 +825,28 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
   Widget _buildBody(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: _framed(context, Stack(
+      body: _framed(context, Column(
+        children: [
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(top: math.max(MediaQuery.paddingOf(context).top, 8.0)),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(28),
+                child: LayoutBuilder(builder: (context, box) => _buildPreview(box.biggest)),
+              ),
+            ),
+          ),
+          _buildBottomNav(),
+        ],
+      )),
+    );
+  }
+
+  /// Aperçu arrondi : caméra + boutons posés dessus (barre du haut, outils à droite, filtres + déclencheur)
+  Widget _buildPreview(Size size) {
+    return ColoredBox(
+      color: Colors.black,
+      child: Stack(
         fit: StackFit.expand,
         children: [
           // Aperçu plein écran : un balayage à gauche / droite change de filtre
@@ -826,7 +860,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               if (_showFilters) {
                 setState(() => _showFilters = false);
               } else if (_supportsCamera) {
-                _focusAt(d.localPosition, MediaQuery.sizeOf(context));
+                _focusAt(d.localPosition, size);
               }
             },
             child: _buildBackground(),
@@ -874,7 +908,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
             Positioned(
               left: 0,
               right: 0,
-              bottom: 230,
+              bottom: 200,
               child: IgnorePointer(
                 child: Center(
                   child: Container(
@@ -891,27 +925,22 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               left: 0,
               right: 0,
               top: 0,
-              child: SafeArea(
-                bottom: false,
-                child: LinearProgressIndicator(
-                  value: (_seconds / _maxSeconds).clamp(0.0, 1.0),
-                  minHeight: 4,
-                  color: ReemColors.accent,
-                  backgroundColor: Colors.white24,
-                ),
+              child: LinearProgressIndicator(
+                value: (_seconds / _maxSeconds).clamp(0.0, 1.0),
+                minHeight: 4,
+                color: ReemColors.accent,
+                backgroundColor: Colors.white24,
               ),
             ),
-          SafeArea(
-            child: Column(
-              children: [
-                _buildTopBar(),
-                Expanded(
-                  child: Align(alignment: Alignment.centerRight, child: _buildSideTools()),
-                ),
-                _buildBottomArea(),
-              ],
-            ),
+          if (_bottomTab == 0) _buildLiveOverlay(),
+          Column(
+            children: [
+              _buildTopBar(),
+              const Spacer(),
+              if (_bottomTab == 1) _buildBottomArea(),
+            ],
           ),
+          if (_bottomTab == 1) Positioned(right: 10, top: 12, child: _buildSideTools()),
           // Nom du filtre qui apparaît quand on balaye
           if (_toastText != null)
             Center(
@@ -977,7 +1006,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               ),
             ),
         ],
-      )),
+      ),
     );
   }
 
@@ -1112,40 +1141,32 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     return GestureDetector(
       onTap: _pickSound,
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 240),
-        padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+        constraints: const BoxConstraints(maxWidth: 210),
+        padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              ReemColors.primary.withValues(alpha: has ? 0.75 : 0.45),
-              ReemColors.accent.withValues(alpha: has ? 0.75 : 0.45),
-            ],
-          ),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
-          boxShadow: [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.35), blurRadius: 14)],
+          color: Colors.black.withValues(alpha: 0.42),
+          borderRadius: BorderRadius.circular(26),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const _EqualizerBars(),
-            const SizedBox(width: 8),
+            const Icon(Icons.music_note_rounded, color: Colors.white, size: 19),
+            const SizedBox(width: 6),
             Flexible(
               child: Text(
-                has ? (_sound!.title.isEmpty ? 'Son choisi' : _sound!.title) : 'Choisir un son',
+                has ? (_sound!.title.isEmpty ? 'Son choisi' : _sound!.title) : 'Ajouter un son',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800),
+                style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
               ),
             ),
-            const SizedBox(width: 6),
-            if (has)
+            if (has) ...[
+              const SizedBox(width: 6),
               GestureDetector(
                 onTap: _clearSound,
                 child: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
-              )
-            else
-              const Icon(Icons.search_rounded, color: Colors.white, size: 17),
+              ),
+            ],
           ],
         ),
       ),
@@ -1153,23 +1174,26 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
   }
 
   Widget _buildTopBar() {
-    final canFlip = _supportsCamera && !_isRecording && _cameras.length > 1;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _glass(
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onTap: _isRecording ? null : () => Navigator.of(context).pop(),
-            child: const Icon(Icons.close_rounded, color: Colors.white, size: 24),
+            child: const Padding(
+              padding: EdgeInsets.all(4),
+              child: Icon(Icons.close_rounded, color: Colors.white, size: 32, shadows: reemTextShadow),
+            ),
           ),
           Expanded(
             child: Column(
               children: [
-                if (!widget.storyMode && _supportsCamera) _buildSoundPill(),
-                const SizedBox(height: 8),
+                if (!widget.storyMode && _supportsCamera && _bottomTab == 1) _buildSoundPill(),
                 if (_isRecording)
                   Container(
+                    margin: const EdgeInsets.only(top: 6),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(20)),
                     child: Row(
@@ -1187,333 +1211,241 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               ],
             ),
           ),
-          _glass(
-            onTap: canFlip ? _flipCamera : null,
-            child: Icon(Icons.cameraswitch_rounded, color: canFlip ? Colors.white : Colors.white30, size: 24),
-          ),
+          // place réservée : les outils (retourner, flash…) sont posés à droite, au-dessus
+          const SizedBox(width: 44),
         ],
       ),
     );
   }
 
-  // Capsule d'outils à droite : flash, minuteur, durée, grille
+  // Colonne d'icônes à droite (sans cadre, comme TikTok) : retourner, flash, minuteur, grille…
   Widget _buildSideTools() {
-    if (!_supportsCamera || _controller == null) return const SizedBox.shrink();
+    if (!_supportsCamera) return const SizedBox.shrink();
+    final canFlip = !_isRecording && _cameras.length > 1;
 
-    Widget tool(IconData icon, String label, VoidCallback? onTap, {bool active = false}) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: active ? ReemColors.gradient : null,
-                  boxShadow: active ? [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.5), blurRadius: 12)] : null,
+    Widget tool(IconData icon, String tip, VoidCallback? onTap, {bool active = false, String? badge}) {
+      return Tooltip(
+        message: tip,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  icon,
+                  size: 29,
+                  color: onTap == null ? Colors.white38 : (active ? ReemColors.accent : Colors.white),
+                  shadows: reemTextShadow,
                 ),
-                child: Icon(icon, color: onTap == null ? Colors.white30 : Colors.white, size: 22),
-              ),
-              const SizedBox(height: 2),
-              Text(label, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700, shadows: reemTextShadow)),
-            ],
+                if (badge != null)
+                  Positioned(
+                    right: -6,
+                    bottom: -4,
+                    child: Text(badge, style: const TextStyle(color: ReemColors.accent, fontSize: 11, fontWeight: FontWeight.w900, shadows: reemTextShadow)),
+                  ),
+              ],
+            ),
           ),
         ),
       );
     }
 
-    return Container(
-      margin: const EdgeInsets.only(right: 10),
-      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 3),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          tool(_torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded, 'Flash', _toggleTorch, active: _torchOn),
-          if (!widget.storyMode) ...[
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        tool(Icons.cameraswitch_rounded, 'Retourner la caméra', canFlip ? _flipCamera : null),
+        if (_controller != null) tool(_torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded, 'Flash', _toggleTorch, active: _torchOn),
+        if (_toolsExpanded && _controller != null) ...[
+          Container(width: 22, height: 1, margin: const EdgeInsets.symmetric(vertical: 3), color: Colors.white30),
+          if (!widget.storyMode)
             tool(
-              Icons.timer_rounded,
-              _timerSeconds == 0 ? 'Minuteur' : '$_timerSeconds s',
+              Icons.timer_outlined,
+              'Minuteur',
               _isRecording || _mode == _CaptureMode.photo
                   ? null
                   : () => setState(() => _timerSeconds = _timerSeconds == 0 ? 3 : (_timerSeconds == 3 ? 10 : 0)),
               active: _timerSeconds > 0,
+              badge: _timerSeconds > 0 ? '$_timerSeconds' : null,
             ),
-            tool(
-              Icons.hourglass_bottom_rounded,
-              '$_durationChoice s',
-              _isRecording ? null : () => setState(() => _durationChoice = _durationChoice == 15 ? 30 : (_durationChoice == 30 ? 60 : 15)),
-            ),
-          ],
           tool(Icons.grid_on_rounded, 'Grille', () => setState(() => _grid = !_grid), active: _grid),
-          // Webcam d'ordinateur (image large) : remplir le cadre 9:16 ou garder toute l'image
           if (_sourceLandscape && !_isRecording)
             tool(
               _fillFrame ? Icons.crop_portrait_rounded : Icons.crop_landscape_rounded,
-              _fillFrame ? 'Remplir' : 'Entier',
+              _fillFrame ? 'Remplir le cadre' : 'Image entière',
               () => setState(() => _fillFrame = !_fillFrame),
               active: !_fillFrame,
             ),
+        ],
+        if (_controller != null)
+          tool(_toolsExpanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_up_rounded,
+              _toolsExpanded ? 'Réduire' : 'Plus d’outils', () => setState(() => _toolsExpanded = !_toolsExpanded)),
+      ],
+    );
+  }
+
+  // Bas de l'aperçu : durées / PHOTO, puis carrousel de filtres avec le déclencheur au centre
+  Widget _buildBottomArea() {
+    return Container(
+      padding: const EdgeInsets.only(top: 30, bottom: 14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.45)],
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_supportsCamera) _buildModeSwitch(),
+          const SizedBox(height: 12),
+          _buildShutterRow(),
         ],
       ),
     );
   }
 
-  // Filtres toujours visibles au-dessus du déclencheur (touche un cercle ou balaie l'écran)
-  Widget _buildFilterTray() {
+  // 60s · 30s · 15s · PHOTO : le choix actif est dans une pastille blanche
+  Widget _buildModeSwitch() {
+    if (_isRecording) return const SizedBox(height: 34);
+    Widget item(String label, bool selected, VoidCallback onTap) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? Colors.black : Colors.white,
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              shadows: selected ? null : reemTextShadow,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final video = _mode == _CaptureMode.video;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (widget.storyMode)
+          item('VIDÉO', video, () => setState(() => _mode = _CaptureMode.video))
+        else
+          for (final d in const [60, 30, 15])
+            item('${d}s', video && _durationChoice == d, () => setState(() {
+                  _mode = _CaptureMode.video;
+                  _durationChoice = d;
+                })),
+        if (!kIsWeb) item('PHOTO', !video, () => setState(() => _mode = _CaptureMode.photo)),
+      ],
+    );
+  }
+
+  Widget _buildShutterRow() {
+    final showCarousel = !widget.storyMode && _supportsCamera && !_isRecording;
     return SizedBox(
-      height: 82,
-      child: ListView.builder(
-        controller: _trayScroll,
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        itemCount: ReemFilters.all.length,
-        itemBuilder: (context, i) {
-          final f = ReemFilters.all[i];
-          final selected = i == _filterIndex;
-          return GestureDetector(
-            onTap: () => _setFilter(i, toast: false),
-            child: SizedBox(
-              width: 66,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    width: selected ? 52 : 44,
-                    height: selected ? 52 : 44,
-                    padding: const EdgeInsets.all(2.5),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: selected ? ReemColors.gradient : null,
-                      color: selected ? null : Colors.white30,
-                      boxShadow: selected ? [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.6), blurRadius: 12)] : null,
-                    ),
-                    child: ClipOval(
-                      child: ColorFiltered(
-                        colorFilter: f.colorFilter,
-                        child: const DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [Color(0xFFFFC371), Color(0xFFE05A8A), Color(0xFF3E6FD9), Color(0xFF2AA876)],
+      height: 88,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (showCarousel)
+            Positioned.fill(
+              child: PageView.builder(
+                controller: _filterPager,
+                itemCount: ReemFilters.all.length,
+                onPageChanged: _onPagerChanged,
+                itemBuilder: (context, i) {
+                  final f = ReemFilters.all[i];
+                  final selected = i == _filterIndex;
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _filterPager.animateToPage(i, duration: const Duration(milliseconds: 240), curve: Curves.easeOut),
+                    child: Center(
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 160),
+                        opacity: selected ? 0 : 1,
+                        child: Container(
+                          width: 50,
+                          height: 50,
+                          padding: const EdgeInsets.all(2),
+                          decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                          child: ClipOval(
+                            child: ColorFiltered(
+                              colorFilter: f.colorFilter,
+                              child: const DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [Color(0xFFFFC371), Color(0xFFE05A8A), Color(0xFF3E6FD9), Color(0xFF2AA876)],
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    f.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: selected ? Colors.white : Colors.white70,
-                      fontSize: 10,
-                      fontWeight: selected ? FontWeight.w900 : FontWeight.w600,
-                      shadows: reemTextShadow,
-                    ),
-                  ),
-                ],
+                  );
+                },
               ),
             ),
-          );
-        },
-      ),
-    );
-  }
-
-  // Bouton rond à droite du déclencheur : choisir / changer le son (aussi pendant l'enregistrement)
-  Widget _buildSoundButton() {
-    final has = _sound != null;
-    return GestureDetector(
-      onTap: widget.storyMode ? null : _pickSound,
-      child: SizedBox(
-        width: 64,
-        child: widget.storyMode
-            ? const SizedBox.shrink()
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 54,
-                    height: 54,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: has ? ReemColors.gradient : null,
-                      color: has ? null : Colors.black45,
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.55), width: 1.5),
-                      boxShadow: has ? [BoxShadow(color: ReemColors.accent.withValues(alpha: 0.5), blurRadius: 14)] : null,
-                    ),
-                    child: const Icon(Icons.library_music_rounded, color: Colors.white, size: 26),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text('Sons', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: reemTextShadow)),
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _buildBottomArea() {
-    return Container(
-      padding: const EdgeInsets.only(top: 6, bottom: 12),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.55)],
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AnimatedSize(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOut,
-            child: !widget.storyMode && _supportsCamera && !_isRecording
-                ? _buildFilterTray()
-                : const SizedBox(width: double.infinity),
-          ),
-          if (_supportsCamera && !kIsWeb) ...[
-            _buildModeSwitch(),
-            const SizedBox(height: 12),
-          ],
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _buildGalleryButton(),
-                if (_supportsCamera) _buildShutter() else const SizedBox(width: 92),
-                _supportsCamera ? _buildSoundButton() : const SizedBox(width: 64),
-              ],
-            ),
-          ),
+          _buildShutter(),
         ],
       ),
     );
   }
 
-  // Choix VIDÉO / PHOTO : texte qui s'illumine avec un point dégradé dessous
-  Widget _buildModeSwitch() {
-    Widget option(_CaptureMode mode, String label) {
-      final selected = _mode == mode;
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _isRecording ? null : () => setState(() => _mode = mode),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 200),
-                style: TextStyle(
-                  color: selected ? Colors.white : Colors.white60,
-                  fontWeight: selected ? FontWeight.w900 : FontWeight.w700,
-                  fontSize: selected ? 15 : 13,
-                  letterSpacing: 1.2,
-                  shadows: reemTextShadow,
-                ),
-                child: Text(label),
-              ),
-              const SizedBox(height: 4),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: selected ? 22 : 0,
-                height: 4,
-                decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(2)),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [option(_CaptureMode.video, 'VIDÉO'), option(_CaptureMode.photo, 'PHOTO')],
-    );
-  }
-
-  // Déclencheur : anneau dégradé qui tourne, halo lumineux, point rouge qui devient carré
+  // Déclencheur : anneau blanc ; disque rouge (vidéo) ou blanc (photo) ; carré rouge pendant l'enregistrement
   Widget _buildShutter() {
     final isPhoto = _mode == _CaptureMode.photo;
     return GestureDetector(
       onTap: _onShutterTap,
       child: SizedBox(
-        width: 98,
-        height: 98,
+        width: 84,
+        height: 84,
         child: Stack(
           alignment: Alignment.center,
           children: [
             Container(
-              width: 92,
-              height: 92,
+              width: 80,
+              height: 80,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: (_isRecording ? ReemColors.like : ReemColors.primary).withValues(alpha: 0.55),
-                    blurRadius: _isRecording ? 26 : 22,
-                    spreadRadius: 1,
-                  ),
-                ],
+                border: Border.all(color: Colors.white, width: 4.5),
               ),
-            ),
-            RotationTransition(
-              turns: _spin,
-              child: Container(
-                width: 92,
-                height: 92,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: SweepGradient(
-                    colors: [ReemColors.primary, Color(0xFFD56BB5), ReemColors.accent, Color(0xFFD56BB5), ReemColors.primary],
-                  ),
-                ),
-              ),
-            ),
-            Container(
-              width: 82,
-              height: 82,
-              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0E0A18)),
             ),
             if (_isRecording)
               SizedBox(
-                width: 88,
-                height: 88,
+                width: 80,
+                height: 80,
                 child: CircularProgressIndicator(
                   value: (_seconds / _maxSeconds).clamp(0.0, 1.0),
                   strokeWidth: 5,
-                  color: Colors.white,
-                  backgroundColor: Colors.white12,
+                  color: ReemColors.like,
+                  backgroundColor: Colors.white24,
                 ),
               ),
             AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              width: _isRecording ? 32 : 68,
-              height: _isRecording ? 32 : 68,
+              width: _isRecording ? 32 : 64,
+              height: _isRecording ? 32 : 64,
               decoration: BoxDecoration(
                 color: isPhoto ? Colors.white : ReemColors.like,
-                borderRadius: BorderRadius.circular(_isRecording ? 9 : 34),
+                borderRadius: BorderRadius.circular(_isRecording ? 9 : 32),
               ),
-              child: !_isRecording && !isPhoto
-                  ? const Icon(Icons.videocam_rounded, color: Colors.white, size: 30)
-                  : null,
             ),
           ],
         ),
@@ -1521,39 +1453,119 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     );
   }
 
-  // À gauche du déclencheur : galerie (photos et vidéos du téléphone)
-  Widget _buildGalleryButton() {
-    return GestureDetector(
-      onTap: _isRecording ? null : _openGallery,
-      child: SizedBox(
-        width: 64,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 54,
-              height: 54,
-              padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(
-                gradient: ReemColors.gradient,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: _latestAsset != null
-                    ? _AssetThumb(asset: _latestAsset!, showDuration: false)
-                    : const ColoredBox(
-                        color: Color(0xFF0E0A18),
-                        child: Icon(Icons.photo_library_rounded, color: Colors.white, size: 26),
-                      ),
-              ),
+  // Barre noire sous l'aperçu : galerie à gauche, onglets LIVE · CAMERA · CREATE au centre
+  Widget _buildBottomNav() {
+    Widget tab(String label, bool selected, VoidCallback? onTap) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? Colors.white : Colors.white54,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.4,
             ),
-            const SizedBox(height: 4),
-            const Text(
-              'Galerie',
-              style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: reemTextShadow),
+          ),
+        ),
+      );
+    }
+
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    return Container(
+      color: Colors.black,
+      padding: EdgeInsets.fromLTRB(18, 6, 18, math.max(bottom, 8)),
+      child: SizedBox(
+        height: 54,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Align(alignment: Alignment.centerLeft, child: _buildGalleryButton()),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!widget.storyMode)
+                  tab('LIVE', _bottomTab == 0, _isRecording ? null : () => setState(() => _bottomTab = 0)),
+                tab('CAMERA', _bottomTab == 1, () => setState(() => _bottomTab = 1)),
+                if (!widget.storyMode) tab('CREATE', false, _isRecording ? null : () => _openGallery(multi: true)),
+              ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  // Écran « LIVE » : le direct demande un serveur de streaming, pas encore branché
+  Widget _buildLiveOverlay() {
+    return Positioned.fill(
+      child: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x66000000), Color(0xB3000000)],
+          ),
+        ),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 84,
+                  height: 84,
+                  decoration: const BoxDecoration(shape: BoxShape.circle, gradient: ReemColors.gradient),
+                  child: const Icon(Icons.sensors_rounded, color: Colors.white, size: 42),
+                ),
+                const SizedBox(height: 18),
+                const Text('LIVE', style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 2)),
+                const SizedBox(height: 10),
+                const Text(
+                  'Les lives arrivent bientôt sur REEM.\nTu pourras passer en direct depuis cet écran.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70, fontSize: 15, height: 1.4),
+                ),
+                const SizedBox(height: 22),
+                GestureDetector(
+                  onTap: () => setState(() => _bottomTab = 1),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 12),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(26)),
+                    child: const Text('Retour à la caméra', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Miniature de la dernière photo / vidéo (ouvre « Récents »)
+  Widget _buildGalleryButton() {
+    return GestureDetector(
+      onTap: _isRecording ? null : () => _openGallery(),
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.white, width: 2),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: _latestAsset != null
+              ? _AssetThumb(asset: _latestAsset!, showDuration: false)
+              : const ColoredBox(
+                  color: Color(0xFF1B1B1F),
+                  child: Icon(Icons.photo_library_rounded, color: Colors.white, size: 22),
+                ),
         ),
       ),
     );
@@ -1626,36 +1638,44 @@ class _AssetThumbState extends State<_AssetThumb> {
   }
 }
 
-/// Galerie complète : photos et vidéos du téléphone, défilement infini,
-/// sélection de plusieurs éléments (assemblés dans l'ordre).
-class _GalleryPickerSheet extends StatefulWidget {
-  const _GalleryPickerSheet({required this.maxItems});
+/// Galerie « Récents » (page plein écran) : Tous · Vidéos · Photos · Live Photos.
+/// Un toucher importe tout de suite ; « Sélectionner » permet d'en assembler plusieurs.
+class _GalleryPickerPage extends StatefulWidget {
+  const _GalleryPickerPage({required this.maxItems, this.startMulti = false});
 
   final int maxItems;
+  final bool startMulti;
 
   @override
-  State<_GalleryPickerSheet> createState() => _GalleryPickerSheetState();
+  State<_GalleryPickerPage> createState() => _GalleryPickerPageState();
 }
 
-class _GalleryPickerSheetState extends State<_GalleryPickerSheet> {
+class _GalleryPickerPageState extends State<_GalleryPickerPage> {
   static const int _pageSize = 60;
 
   final ScrollController _scroll = ScrollController();
   final List<AssetEntity> _assets = [];
   final List<AssetEntity> _selected = [];
+  List<AssetPathEntity> _albums = [];
   AssetPathEntity? _album;
-  RequestType _type = RequestType.common;
+  String? _albumId;
+  int _tab = 0; // 0 Tous · 1 Vidéos · 2 Photos · 3 Live Photos
+  late bool _multi;
   int _page = 0;
   bool _loading = false;
   bool _hasMore = true;
 
+  bool get _hasLive => defaultTargetPlatform == TargetPlatform.iOS;
+  RequestType get _type => _tab == 1 ? RequestType.video : (_tab == 2 || _tab == 3) ? RequestType.image : RequestType.common;
+
   @override
   void initState() {
     super.initState();
+    _multi = widget.startMulti && widget.maxItems > 1;
     _scroll.addListener(() {
-      if (_scroll.hasClients && _scroll.position.extentAfter < 600) _loadMore();
+      if (_scroll.hasClients && _scroll.position.extentAfter < 700) _loadMore();
     });
-    _loadType(RequestType.common);
+    _reload();
   }
 
   @override
@@ -1664,19 +1684,30 @@ class _GalleryPickerSheetState extends State<_GalleryPickerSheet> {
     super.dispose();
   }
 
-  Future<void> _loadType(RequestType type) async {
+  Future<void> _reload() async {
     setState(() {
-      _type = type;
       _assets.clear();
       _page = 0;
       _hasMore = true;
       _loading = true;
     });
-    final albums = await PhotoManager.getAssetPathList(type: type, onlyAll: true);
+    final albums = await PhotoManager.getAssetPathList(type: _type, onlyAll: false);
     if (!mounted) return;
-    _album = albums.isNotEmpty ? albums.first : null;
+    _albums = albums;
+    AssetPathEntity? pick;
+    for (final a in albums) {
+      if (_albumId != null && a.id == _albumId) pick = a;
+    }
+    if (pick == null) {
+      for (final a in albums) {
+        if (a.isAll) pick = a;
+      }
+    }
+    pick ??= albums.isNotEmpty ? albums.first : null;
+    _album = pick;
+    _albumId = pick?.id;
     _loading = false;
-    if (_album == null) {
+    if (pick == null) {
       setState(() => _hasMore = false);
       return;
     }
@@ -1687,160 +1718,196 @@ class _GalleryPickerSheetState extends State<_GalleryPickerSheet> {
     if (_loading || !_hasMore || _album == null) return;
     _loading = true;
     try {
-      final next = await _album!.getAssetListPaged(page: _page, size: _pageSize);
-      if (!mounted) return;
-      setState(() {
-        _assets.addAll(next);
+      var added = 0;
+      while (added < 24 && _hasMore) {
+        final next = await _album!.getAssetListPaged(page: _page, size: _pageSize);
+        if (!mounted) return;
         _page++;
         _hasMore = next.length >= _pageSize;
-      });
+        final items = _tab == 3 ? next.where((a) => a.isLivePhoto).toList() : next;
+        added += items.length;
+        setState(() => _assets.addAll(items));
+      }
     } finally {
       _loading = false;
+      if (mounted) setState(() {});
     }
   }
 
-  void _toggle(AssetEntity asset) {
+  void _onTapAsset(AssetEntity asset) {
+    if (!_multi) {
+      Navigator.pop(context, _PickerResult(assets: [asset]));
+      return;
+    }
     setState(() {
       if (_selected.contains(asset)) {
         _selected.remove(asset);
-      } else if (widget.maxItems == 1) {
-        _selected..clear()..add(asset);
       } else if (_selected.length < widget.maxItems) {
         _selected.add(asset);
       }
     });
   }
 
-  Widget _chip(String label, RequestType type) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(
-        label: Text(label),
-        selected: _type == type,
-        selectedColor: ReemColors.primary,
-        backgroundColor: ReemColors.surface,
-        labelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-        side: BorderSide.none,
-        onSelected: (_) => _loadType(type),
+  Widget _tabButton(String label, int index) {
+    final on = _tab == index;
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (_tab == index) return;
+          _tab = index;
+          _reload();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 11),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: on ? Colors.white : Colors.transparent, width: 2)),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: on ? Colors.white : Colors.white54, fontWeight: on ? FontWeight.w800 : FontWeight.w600, fontSize: 15),
+          ),
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
-          child: Row(
-            children: [
-              IconButton(
-                icon: const Icon(Icons.close_rounded, color: Colors.white),
-                onPressed: () => Navigator.pop(context),
-              ),
-              const Expanded(
-                child: Text(
-                  'Galerie',
-                  style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
-                ),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(context, const _PickerResult(useFiles: true)),
-                child: const Text('Fichiers…'),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-          child: Row(
-            children: [
-              _chip('Tout', RequestType.common),
-              _chip('Vidéos', RequestType.video),
-              _chip('Photos', RequestType.image),
-            ],
-          ),
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Touche pour sélectionner. Plusieurs médias sont assemblés dans l’ordre.',
-              style: TextStyle(color: ReemColors.textMuted, fontSize: 12.5),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Expanded(
-          child: _assets.isEmpty
-              ? Center(
-                  child: _loading || _hasMore
-                      ? const CircularProgressIndicator()
-                      : const Text('Rien à afficher ici.', style: TextStyle(color: ReemColors.textMuted)),
-                )
-              : GridView.builder(
-                  controller: _scroll,
-                  padding: const EdgeInsets.all(2),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    mainAxisSpacing: 2,
-                    crossAxisSpacing: 2,
-                    childAspectRatio: 0.78,
+    final title = _album == null ? 'Récents' : (_album!.isAll ? 'Récents' : _album!.name);
+    return Scaffold(
+      backgroundColor: ReemColors.background,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 4, 12, 0),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28),
+                    onPressed: () => Navigator.pop(context),
                   ),
-                  itemCount: _assets.length,
-                  itemBuilder: (context, index) {
-                    final asset = _assets[index];
-                    final order = _selected.indexOf(asset);
-                    return GestureDetector(
-                      onTap: () => _toggle(asset),
-                      child: Stack(
-                        fit: StackFit.expand,
+                  PopupMenuButton<AssetPathEntity>(
+                    tooltip: 'Albums',
+                    color: const Color(0xFF1F1F23),
+                    onSelected: (a) {
+                      _albumId = a.id;
+                      _reload();
+                    },
+                    itemBuilder: (_) => [
+                      for (final a in _albums)
+                        PopupMenuItem(
+                          value: a,
+                          child: Text(a.isAll ? 'Récents' : a.name, style: const TextStyle(color: Colors.white)),
+                        ),
+                    ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(title, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                        const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Fichiers',
+                    icon: const Icon(Icons.folder_open_rounded, color: Colors.white70),
+                    onPressed: () => Navigator.pop(context, const _PickerResult(useFiles: true)),
+                  ),
+                  if (widget.maxItems > 1)
+                    GestureDetector(
+                      onTap: () => setState(() {
+                        _multi = !_multi;
+                        if (!_multi) _selected.clear();
+                      }),
+                      child: Row(
                         children: [
-                          _AssetThumb(asset: asset),
-                          if (order >= 0) Container(color: ReemColors.primary.withValues(alpha: 0.35)),
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: Container(
-                              width: 24,
-                              height: 24,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: order >= 0 ? ReemColors.primary : Colors.black38,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white, width: 1.5),
-                              ),
-                              child: order >= 0
-                                  ? Text(
-                                      '${order + 1}',
-                                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800),
-                                    )
-                                  : null,
-                            ),
-                          ),
+                          Icon(_multi ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                              color: _multi ? ReemColors.primary : Colors.white70, size: 22),
+                          const SizedBox(width: 6),
+                          const Text('Sélectionner', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
                         ],
                       ),
-                    );
-                  },
-                ),
-        ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-            child: SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: _selected.isEmpty
-                    ? null
-                    : () => Navigator.pop(context, _PickerResult(assets: List.of(_selected))),
-                child: Text(_selected.isEmpty ? 'Choisis une photo ou une vidéo' : 'Importer (${_selected.length})'),
+                    ),
+                ],
               ),
             ),
-          ),
+            Row(
+              children: [
+                _tabButton('Tous', 0),
+                _tabButton('Vidéos', 1),
+                _tabButton('Photos', 2),
+                if (_hasLive) _tabButton('Live Photos', 3),
+              ],
+            ),
+            Expanded(
+              child: _assets.isEmpty
+                  ? Center(
+                      child: _loading || _hasMore
+                          ? const CircularProgressIndicator()
+                          : const Text('Rien à afficher ici.', style: TextStyle(color: ReemColors.textMuted)),
+                    )
+                  : GridView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.only(top: 2, bottom: 8),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        mainAxisSpacing: 2,
+                        crossAxisSpacing: 2,
+                        childAspectRatio: 0.8,
+                      ),
+                      itemCount: _assets.length,
+                      itemBuilder: (context, index) {
+                        final asset = _assets[index];
+                        final order = _selected.indexOf(asset);
+                        return GestureDetector(
+                          onTap: () => _onTapAsset(asset),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              _AssetThumb(asset: asset),
+                              if (order >= 0) Container(color: ReemColors.primary.withValues(alpha: 0.35)),
+                              if (_multi)
+                                Positioned(
+                                  top: 6,
+                                  right: 6,
+                                  child: Container(
+                                    width: 24,
+                                    height: 24,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: order >= 0 ? ReemColors.primary : Colors.black38,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: Colors.white, width: 1.5),
+                                    ),
+                                    child: order >= 0
+                                        ? Text('${order + 1}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800))
+                                        : null,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+            if (_multi)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: _selected.isEmpty ? null : () => Navigator.pop(context, _PickerResult(assets: List.of(_selected))),
+                    child: Text(_selected.isEmpty ? 'Choisis des photos ou vidéos' : 'Importer (${_selected.length})'),
+                  ),
+                ),
+              ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

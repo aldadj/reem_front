@@ -21,6 +21,7 @@ import 'upload_screen.dart';
 import 'auth_screen.dart';
 import 'login_screen.dart';
 import 'messages_screen.dart';
+import '../services/inbox_service.dart';
 
 import 'story_viewer_screen.dart';
 import '../services/story_service.dart';
@@ -59,6 +60,7 @@ class _FeedScreenState extends State<FeedScreen> {
   bool _isSidebarCollapsed = false;
   /// Fenêtre latérale ouverte à côté du menu (ordinateur) : 'following' | 'more' | null
   String? _desktopPanel;
+  int _unreadMessagesCount = 0;
   List<Map<String, dynamic>> _followedUsers = [];
   
   // Le mode clair / sombre est global (Paramètres) : on le lit depuis le thème
@@ -92,6 +94,7 @@ class _FeedScreenState extends State<FeedScreen> {
     if (_sessionManager.isAuthenticated) {
       _fetchStories();
       _fetchFollowedUsers();
+      _fetchUnreadMessages();
     }
   }
 
@@ -248,6 +251,18 @@ class _FeedScreenState extends State<FeedScreen> {
     } catch (e) {
       print('Erreur vidéos suivies : $e');
     }
+  }
+
+  Future<void> _fetchUnreadMessages() async {
+    if (!_sessionManager.isAuthenticated) return;
+    try {
+      final list = await InboxService().fetchConversations();
+      var n = 0;
+      for (final c in list) {
+        if (c is Map) n += int.tryParse('${c['unread_count'] ?? 0}') ?? 0;
+      }
+      if (mounted) setState(() => _unreadMessagesCount = n);
+    } catch (_) {}
   }
 
   Future<void> _fetchFollowedUsers() async {
@@ -546,7 +561,12 @@ class _FeedScreenState extends State<FeedScreen> {
               itemBuilder: (context, index) {
                 if (index >= navItems.length) return _buildFollowedSection(collapsed);
                 final item = navItems[index];
-                final selected = _desktopSection == item.$3;
+                final selected = item.$3 == 4
+                    ? _desktopPanel == 'messages'
+                    : item.$3 == 5
+                        ? _desktopPanel == 'activity'
+                        : _desktopSection == item.$3 && _desktopPanel == null;
+                final badge = item.$3 == 4 ? _unreadMessagesCount : item.$3 == 5 ? _unreadNotificationsCount : 0;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 4),
                   child: ListTile(
@@ -560,12 +580,25 @@ class _FeedScreenState extends State<FeedScreen> {
                     leadingAndTrailingTextStyle: TextStyle(color: textColor),
                     leading: Tooltip(message: item.$2, child: Icon(item.$1, color: selected ? ReemColors.primary : textColor)),
                     title: collapsed ? null : Text(item.$2, style: TextStyle(color: textColor, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
-                    trailing: !collapsed && item.$3 == 4 && _unreadNotificationsCount > 0
-                        ? Text('$_unreadNotificationsCount', style: const TextStyle(color: ReemColors.primary))
+                    trailing: !collapsed && badge > 0
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(10)),
+                            child: Text(badge > 99 ? '99+' : '$badge',
+                                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                          )
                         : null,
-                    onTap: () => item.$3 >= 8
-                        ? setState(() => _desktopPanel = 'soon:${item.$2}')
-                        : _selectDesktopSection(item.$3),
+                    onTap: () {
+                      if (item.$3 >= 8) {
+                        setState(() => _desktopPanel = 'soon:${item.$2}');
+                      } else if (item.$3 == 4 || item.$3 == 5) {
+                        final key = item.$3 == 4 ? 'messages' : 'activity';
+                        setState(() => _desktopPanel = _desktopPanel == key ? null : key);
+                        if (_desktopPanel == null && item.$3 == 4) _fetchUnreadMessages();
+                      } else {
+                        _selectDesktopSection(item.$3);
+                      }
+                    },
                   ),
                 );
               },
@@ -693,6 +726,56 @@ class _FeedScreenState extends State<FeedScreen> {
                 ? panel.substring(5)
                 : (_isEnglish ? 'More' : 'Plus');
     void close() => setState(() => _desktopPanel = null);
+
+    if (panel == 'messages' || panel == 'activity') {
+      final isMsg = panel == 'messages';
+      return TweenAnimationBuilder<double>(
+        key: ValueKey(panel),
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        builder: (context, t, child) => Transform.translate(offset: Offset(-36 * (1 - t), 0), child: Opacity(opacity: t, child: child)),
+        child: Material(
+          color: context.reem.sidebar,
+          elevation: 12,
+          child: SizedBox(
+            width: 390,
+            child: MessagesScreen(
+              mode: isMsg ? MessagesMode.conversations : MessagesMode.notifications,
+              onClose: () {
+                close();
+                if (isMsg) _fetchUnreadMessages();
+              },
+              onExpand: isMsg
+                  ? () {
+                      close();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (ctx) => Scaffold(
+                            backgroundColor: context.reem.sidebar,
+                            body: SafeArea(
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 760),
+                                  child: MessagesScreen(
+                                    mode: MessagesMode.conversations,
+                                    onClose: () => Navigator.pop(ctx),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ).then((_) => _fetchUnreadMessages());
+                    }
+                  : null,
+              onUnreadCountChanged: _updateUnreadNotificationsCount,
+            ),
+          ),
+        ),
+      );
+    }
 
     Widget body;
     if (panel == 'settings') {
