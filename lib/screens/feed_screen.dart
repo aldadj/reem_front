@@ -26,6 +26,8 @@ import '../services/live_service.dart';
 import 'live_screens.dart';
 import 'mini_dramas_screen.dart';
 import 'tools_screens.dart';
+import 'economy_screens.dart';
+import 'market_screens.dart';
 
 import 'story_viewer_screen.dart';
 import '../services/story_service.dart';
@@ -1010,9 +1012,9 @@ class _FeedScreenState extends State<FeedScreen> {
           _buildMoreItem(Icons.movie_filter_outlined, 'Mini-dramas',
               () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const MiniDramasScreen()))), text),
           _buildMoreItem(Icons.toll_outlined, _isEnglish ? 'My coins' : 'Obtenir des pièces',
-              () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()))), text),
+              () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const CoinsScreen()))), text),
           _buildMoreItem(Icons.storefront_outlined, _isEnglish ? 'Sell on Reem' : 'Vendre sur Reem',
-              () => setState(() => _desktopPanel = 'soon:${_isEnglish ? 'Sell' : 'Vendre'}'), text),
+              () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const MarketScreen()))), text),
           _buildMoreItem(Icons.help_outline, _isEnglish ? 'Help center' : 'Centre d’aide',
               () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpScreen()))), text),
           const Divider(height: 24),
@@ -1609,7 +1611,9 @@ class _FeedScreenState extends State<FeedScreen> {
                       Divider(height: 1, color: rc.border),
                       row(Icons.trending_up_rounded, 'Promouvoir', 'Booste tes vidéos', () => go(() => _push(const PromoteScreen())), ReemColors.accent),
                       Divider(height: 1, color: rc.border),
-                      row(Icons.toll_rounded, 'Mes pièces', 'Ton solde de points REEM', () => go(() => _push(const WalletScreen())), ReemColors.gold),
+                      row(Icons.toll_rounded, 'Mes pièces', 'Acheter, gagner et retirer', () => go(() => _push(const CoinsScreen())), ReemColors.gold),
+                      Divider(height: 1, color: rc.border),
+                      row(Icons.storefront_rounded, 'Vendre sur REEM', 'Boutique, ventes et achats', () => go(() => _push(const MarketScreen())), ReemColors.primary),
                     ],
                   ),
                 ),

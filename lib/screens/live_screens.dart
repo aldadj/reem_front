@@ -11,6 +11,7 @@ import '../services/session_manager.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
 import 'auth_screen.dart';
+import 'economy_screens.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Entrées : passer en direct / regarder un live
@@ -82,6 +83,67 @@ class _Heart {
   _Heart(this.id, this.dx);
   final int id;
   final double dx;
+}
+
+class _GiftFx {
+  _GiftFx(this.id, this.emoji, this.text);
+  final int id;
+  final String emoji;
+  final String text;
+}
+
+/// Bandeaux de cadeaux reçus (en haut à gauche) + gros emoji qui monte
+class _GiftOverlay extends StatelessWidget {
+  const _GiftOverlay(this.items);
+  final List<_GiftFx> items;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    return IgnorePointer(
+      child: Stack(
+        children: [
+          Positioned(
+            left: 12,
+            top: MediaQuery.paddingOf(context).top + 64,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final g in items.take(3))
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.fromLTRB(12, 6, 14, 6),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [Color(0xCC8F55FF), Color(0xCCFF8A2B)]),
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text(g.emoji, style: const TextStyle(fontSize: 22)),
+                      const SizedBox(width: 8),
+                      Text(g.text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)),
+                    ]),
+                  ),
+              ],
+            ),
+          ),
+          Center(
+            child: TweenAnimationBuilder<double>(
+              key: ValueKey(items.last.id),
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 1600),
+              builder: (context, t, _) => Opacity(
+                opacity: (1 - t).clamp(0.0, 1.0),
+                child: Transform.translate(
+                  offset: Offset(0, -140 * t),
+                  child: Transform.scale(scale: 0.6 + t, child: Text(items.last.emoji, style: const TextStyle(fontSize: 110))),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Sur grand écran : cadre vertical 9:16 centré (comme une vidéo TikTok)
@@ -198,7 +260,9 @@ mixin _LiveRoomMixin<T extends StatefulWidget> on State<T> {
   EventsListener<RoomEvent>? events;
   final List<_ChatMsg> messages = [];
   final List<_Heart> hearts = [];
+  final List<_GiftFx> giftFx = [];
   int _heartId = 0;
+  int _giftId = 0;
   bool connected = false;
   String? error;
 
@@ -236,6 +300,9 @@ mixin _LiveRoomMixin<T extends StatefulWidget> on State<T> {
       } else if (e.topic == 'chat') {
         if (!mounted) return;
         setState(() => messages.add(_ChatMsg('${map['n']}', '${map['m']}')));
+      } else if (e.topic == 'gift') {
+        // Animation seulement : l'argent a déjà été réglé par le serveur chez l'envoyeur
+        showGift('${map['e']}', '${map['n']}', '${map['g']}', int.tryParse('${map['q']}') ?? 1);
       }
     } catch (_) {}
   }
@@ -247,6 +314,21 @@ mixin _LiveRoomMixin<T extends StatefulWidget> on State<T> {
     Future.delayed(const Duration(milliseconds: 1900), () {
       if (mounted) setState(() => hearts.removeWhere((x) => x.id == h.id));
     });
+  }
+
+  void showGift(String emoji, String sender, String name, int qty) {
+    if (!mounted) return;
+    final g = _GiftFx(_giftId++, emoji, '$sender · $name${qty > 1 ? ' ×$qty' : ''}');
+    setState(() => giftFx.add(g));
+    Future.delayed(const Duration(milliseconds: 3600), () {
+      if (mounted) setState(() => giftFx.removeWhere((x) => x.id == g.id));
+    });
+  }
+
+  /// Après un envoi réussi : on prévient tout le monde dans la salle
+  void announceGift(GiftSent s) {
+    showGift(s.emoji, s.sender, s.name, s.quantity);
+    sendData('gift', {'e': s.emoji, 'n': s.sender, 'g': s.name, 'q': s.quantity});
   }
 
   Future<void> sendData(String topic, Map<String, dynamic> payload) async {
@@ -484,6 +566,7 @@ class _LiveHostScreenState extends State<LiveHostScreen> with _LiveRoomMixin<Liv
                 ),
               ),
               _FloatingHearts(hearts),
+            _GiftOverlay(giftFx),
             ],
           ),
         ),
@@ -688,6 +771,13 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with _LiveRoomMixin
                         ),
                         const SizedBox(width: 8),
                         GestureDetector(
+                          onTap: connected && !ended
+                              ? () => showGiftSheet(context, targetType: 'live', targetId: widget.live.id, onSent: announceGift)
+                              : null,
+                          child: const CircleAvatar(radius: 22, backgroundColor: Color(0xFFFFB020), child: Icon(Icons.card_giftcard_rounded, color: Colors.white, size: 23)),
+                        ),
+                        const SizedBox(width: 8),
+                        GestureDetector(
                           onTap: connected && !ended ? sendHeart : null,
                           child: const CircleAvatar(radius: 22, backgroundColor: ReemColors.like, child: Icon(Icons.favorite_rounded, color: Colors.white, size: 24)),
                         ),
@@ -698,6 +788,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with _LiveRoomMixin
               ),
             ),
             _FloatingHearts(hearts),
+            _GiftOverlay(giftFx),
           ],
         ),
       ),

@@ -33,6 +33,7 @@ import '../screens/live_screens.dart' show openLive;
 import '../services/reem_audio.dart';
 import '../services/pending_sound.dart';
 import '../screens/upload_screen.dart';
+import '../screens/economy_screens.dart' show showGiftSheet;
 import 'music_library_sheet.dart' show PickedSound;
 import '../services/discover_service.dart';
 import '../services/music_library_service.dart';
@@ -1574,6 +1575,13 @@ void _applyStoredInteraction() {
                 _isReposted ? ReemColors.accent : Colors.white,
                 onTap: _toggleRepost,
               ),
+              if (widget.video.authorId != 0 && '${widget.video.authorId}' != '${SessionManager().currentUser?['id']}')
+                _buildActionButton(
+                  Icons.card_giftcard_rounded,
+                  'Cadeau',
+                  ReemColors.gold,
+                  onTap: _sendGift,
+                ),
               _buildActionButton(
                 Icons.share_rounded,
                 'Partager',
@@ -1814,6 +1822,22 @@ void _applyStoredInteraction() {
   }
 
   /// Sur ordinateur (écran large) les boutons sont plus petits pour tenir en hauteur.
+  void _sendGift() {
+    final id = int.tryParse('${widget.video.id}');
+    if (id == null) return;
+    showGiftSheet(
+      context,
+      targetType: 'video',
+      targetId: id,
+      onSent: (g) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text('${g.emoji} Cadeau envoyé !')));
+      },
+    );
+  }
+
   bool get _compactUi => MediaQuery.sizeOf(context).width >= 768;
 
   Widget _buildNavArrows() {

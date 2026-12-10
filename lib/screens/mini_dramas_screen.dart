@@ -13,6 +13,7 @@ import '../services/session_manager.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
 import 'auth_screen.dart';
+import 'economy_screens.dart';
 
 const int kMaxEpisodeSeconds = 120;
 
@@ -196,6 +197,8 @@ class _SeriesCreateScreenState extends State<SeriesCreateScreen> {
   final _title = TextEditingController();
   final _desc = TextEditingController();
   int _season = 1;
+  final _price = TextEditingController(text: '0');
+  int _free = 1;
   PlatformFile? _cover;
   bool _busy = false;
 
@@ -203,6 +206,7 @@ class _SeriesCreateScreenState extends State<SeriesCreateScreen> {
   void dispose() {
     _title.dispose();
     _desc.dispose();
+    _price.dispose();
     super.dispose();
   }
 
@@ -222,7 +226,9 @@ class _SeriesCreateScreenState extends State<SeriesCreateScreen> {
         ..headers.addAll(_hdr(json: false))
         ..fields['title'] = _title.text.trim()
         ..fields['description'] = _desc.text.trim()
-        ..fields['season_number'] = '$_season';
+        ..fields['season_number'] = '$_season'
+        ..fields['price_coins'] = '${int.tryParse(_price.text.trim()) ?? 0}'
+        ..fields['free_episodes'] = '$_free';
       final c = _cover;
       if (c != null) {
         if (kIsWeb && c.bytes != null) {
@@ -284,6 +290,20 @@ class _SeriesCreateScreenState extends State<SeriesCreateScreen> {
                 Text('$_season', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                 IconButton(onPressed: _season < 50 ? () => setState(() => _season++) : null, icon: const Icon(Icons.add_circle_outline)),
               ]),
+              const SizedBox(height: 10),
+              const Text('Prix de la saison', style: TextStyle(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _price,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Prix en pièces (0 = gratuite)', helperText: 'Tu reçois 70 % de la valeur en F CFA quand un spectateur débloque ta saison.'),
+              ),
+              Row(children: [
+                const Expanded(child: Text('Épisodes gratuits au début', style: TextStyle(fontWeight: FontWeight.w700))),
+                IconButton(onPressed: _free > 0 ? () => setState(() => _free--) : null, icon: const Icon(Icons.remove_circle_outline)),
+                Text('$_free', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                IconButton(onPressed: _free < 30 ? () => setState(() => _free++) : null, icon: const Icon(Icons.add_circle_outline)),
+              ]),
               const SizedBox(height: 6),
               const Text(
                 'Tu ajouteras ensuite tes épisodes (2 minutes maximum chacun). La saison est publiée EN BLOC : tous les épisodes apparaissent en même temps.',
@@ -319,6 +339,16 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   List<Map<String, dynamic>> get _eps => [for (final e in (_s?['episodes'] as List? ?? [])) if (e is Map) Map<String, dynamic>.from(e)];
   bool get _mine => _s?['user'] is Map && '${(_s!['user'] as Map)['id']}' == '${SessionManager().currentUser?['id']}';
   bool get _draft => _s?['status'] != 'published';
+  int get _price => int.tryParse('${_s?['price_coins']}') ?? 0;
+  bool get _unlocked => _s?['unlocked'] == true || _mine;
+
+  Future<void> _unlock() async {
+    final ok = await unlockSeriesFlow(context, seriesId: widget.id, price: _price, title: '${_s?['title']}');
+    if (ok) {
+      _toast('Saison débloquée !');
+      _load();
+    }
+  }
 
   @override
   void initState() {
@@ -465,9 +495,32 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                           Text('${s['description']}', style: const TextStyle(height: 1.4)),
                         ],
                         const SizedBox(height: 16),
+                        if (_price > 0)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(color: ReemColors.gold.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12), border: Border.all(color: ReemColors.gold.withValues(alpha: 0.4))),
+                            child: Row(children: [
+                              const Icon(Icons.toll_rounded, color: ReemColors.gold),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _mine
+                                      ? 'Saison payante : $_price pièces · ${s['free_episodes']} épisode(s) gratuit(s)'
+                                      : (_unlocked ? 'Saison débloquée' : '${s['free_episodes']} épisode(s) gratuit(s), puis $_price pièces pour toute la saison'),
+                                  style: const TextStyle(fontWeight: FontWeight.w700, height: 1.3),
+                                ),
+                              ),
+                            ]),
+                          ),
+                        if (!_unlocked && !_draft && _price > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: ElevatedButton.icon(onPressed: _unlock, icon: const Icon(Icons.lock_open_rounded), label: Text('Débloquer la saison · $_price pièces')),
+                          ),
                         if (eps.isNotEmpty && !_draft || (_mine && eps.isNotEmpty))
                           ElevatedButton.icon(
-                            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EpisodePlayerScreen(title: '${s['title']}', episodes: eps))),
+                            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EpisodePlayerScreen(title: '${s['title']}', episodes: eps, seriesId: widget.id, price: _price))).then((_) => _load()),
                             icon: const Icon(Icons.play_arrow_rounded),
                             label: const Text('Regarder la saison'),
                           ),
@@ -502,8 +555,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                             subtitle: Text(_fmt(int.tryParse('${eps[i]['duration_seconds']}') ?? 0)),
                             trailing: _mine && _draft
                                 ? IconButton(onPressed: () => _remove(eps[i]), icon: const Icon(Icons.close_rounded, color: ReemColors.like))
-                                : const Icon(Icons.play_circle_outline_rounded),
-                            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EpisodePlayerScreen(title: '${s['title']}', episodes: eps, start: i))),
+                                : Icon(eps[i]['locked'] == true ? Icons.lock_rounded : Icons.play_circle_outline_rounded, color: eps[i]['locked'] == true ? ReemColors.gold : null),
+                            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => EpisodePlayerScreen(title: '${s['title']}', episodes: eps, start: i, seriesId: widget.id, price: _price))).then((_) => _load()),
                           ),
                       ],
                     ),
@@ -530,10 +583,12 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class EpisodePlayerScreen extends StatefulWidget {
-  const EpisodePlayerScreen({super.key, required this.title, required this.episodes, this.start = 0});
+  const EpisodePlayerScreen({super.key, required this.title, required this.episodes, this.start = 0, this.seriesId, this.price = 0});
   final String title;
   final List<Map<String, dynamic>> episodes;
   final int start;
+  final int? seriesId;
+  final int price;
 
   @override
   State<EpisodePlayerScreen> createState() => _EpisodePlayerScreenState();
@@ -543,6 +598,7 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
   late final Player _player = Player();
   late final VideoController _video = VideoController(_player);
   late int _i = widget.start;
+  late List<Map<String, dynamic>> _eps = widget.episodes;
   StreamSubscription<bool>? _doneSub;
 
   @override
@@ -554,14 +610,35 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
     _open();
   }
 
+  bool get _locked => _eps[_i]['locked'] == true || _eps[_i]['video_path'] == null;
+
   void _open() {
-    final url = absoluteMediaUrl('${widget.episodes[_i]['video_path']}') ?? '';
+    if (_locked) {
+      _player.pause();
+      return;
+    }
+    final url = absoluteMediaUrl('${_eps[_i]['video_path']}') ?? '';
     _player.open(Media(url));
+  }
+
+  Future<void> _unlock() async {
+    final id = widget.seriesId;
+    if (id == null) return;
+    final ok = await unlockSeriesFlow(context, seriesId: id, price: widget.price, title: widget.title);
+    if (!ok || !mounted) return;
+    final r = await http.get(_uri('/series/$id'), headers: _hdr());
+    if (r.statusCode == 200 && mounted) {
+      final list = (jsonDecode(r.body) as Map)['episodes'];
+      if (list is List) {
+        setState(() => _eps = [for (final e in list) if (e is Map) Map<String, dynamic>.from(e)]);
+        _open();
+      }
+    }
   }
 
   void _go(int d) {
     final n = _i + d;
-    if (n < 0 || n >= widget.episodes.length || !mounted) return;
+    if (n < 0 || n >= _eps.length || !mounted) return;
     setState(() => _i = n);
     _open();
   }
@@ -575,7 +652,7 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ep = widget.episodes[_i];
+    final ep = _eps[_i];
     return Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
@@ -590,6 +667,21 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
           fit: StackFit.expand,
           children: [
             Center(child: AspectRatio(aspectRatio: 9 / 16, child: Video(controller: _video, fit: BoxFit.cover, controls: NoVideoControls))),
+            if (_locked)
+              Container(
+                color: const Color(0xEE0B0714),
+                alignment: Alignment.center,
+                padding: const EdgeInsets.all(28),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.lock_rounded, color: ReemColors.gold, size: 56),
+                  const SizedBox(height: 12),
+                  Text('${ep['title']} est verrouillé', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 8),
+                  Text('Débloque toute la saison pour ${widget.price} pièces.', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+                  const SizedBox(height: 18),
+                  ElevatedButton.icon(onPressed: _unlock, icon: const Icon(Icons.lock_open_rounded), label: Text('Débloquer · ${widget.price} pièces')),
+                ]),
+              ),
             SafeArea(
               child: Column(
                 children: [
@@ -598,7 +690,7 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
                     child: Row(children: [
                       IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
                       Expanded(child: Text('${widget.title} · ${ep['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, shadows: reemTextShadow))),
-                      Text('${_i + 1}/${widget.episodes.length}', style: const TextStyle(color: Colors.white70)),
+                      Text('${_i + 1}/${_eps.length}', style: const TextStyle(color: Colors.white70)),
                     ]),
                   ),
                   const Spacer(),
@@ -607,7 +699,7 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
                     child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       IconButton(iconSize: 34, onPressed: _i > 0 ? () => _go(-1) : null, icon: const Icon(Icons.skip_previous_rounded, color: Colors.white)),
                       const SizedBox(width: 24),
-                      IconButton(iconSize: 34, onPressed: _i < widget.episodes.length - 1 ? () => _go(1) : null, icon: const Icon(Icons.skip_next_rounded, color: Colors.white)),
+                      IconButton(iconSize: 34, onPressed: _i < _eps.length - 1 ? () => _go(1) : null, icon: const Icon(Icons.skip_next_rounded, color: Colors.white)),
                     ]),
                   ),
                 ],
