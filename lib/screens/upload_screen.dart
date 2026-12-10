@@ -25,6 +25,7 @@ import '../services/video_edit_service.dart';
 import '../theme/reem_theme.dart';
 import 'story_preview_screen.dart';
 import 'live_screens.dart';
+import 'tools_screens.dart';
 
 enum _CaptureMode { video, photo }
 
@@ -33,8 +34,11 @@ enum _CaptureMode { video, photo }
 ///  - en bas, une ligne avec les vidéos du téléphone (le « + » ouvre toute la galerie) ;
 ///  - après le tournage ou l'import, l'éditeur s'ouvre et la vidéo démarre seule.
 class UploadScreen extends StatefulWidget {
-  const UploadScreen({super.key, this.storyMode = false, this.initialFilter = 0});
+  const UploadScreen({super.key, this.storyMode = false, this.initialFilter = 0, this.startOnLive = false});
 final bool storyMode;
+
+  /// Ouvre directement l'onglet LIVE de la caméra (bouton LIVE du menu)
+  final bool startOnLive;
 
   /// Filtre présélectionné (depuis « Effets REEM »)
   final int initialFilter;
@@ -129,6 +133,7 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   @override
   void initState() {
     super.initState();
+    if (widget.startOnLive && !widget.storyMode) _bottomTab = 0;
     WidgetsBinding.instance.addObserver(this);
     if (_supportsCamera) {
       _initializeCamera();
@@ -1538,6 +1543,28 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     );
   }
 
+  Widget _liveChip(IconData icon, String label, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.14),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: Colors.white24),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white, size: 18),
+            const SizedBox(width: 7),
+            Text(label, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildLiveOverlay() {
     return Positioned.fill(
       child: Container(
@@ -1587,10 +1614,14 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                     child: const Text('Passer en direct', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900)),
                   ),
                 ),
-                const SizedBox(height: 12),
-                GestureDetector(
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveListScreen())),
-                  child: const Text('Voir les lives en cours', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700, decoration: TextDecoration.underline)),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _liveChip(Icons.build_circle_outlined, 'Outils LIVE', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveToolsScreen()))),
+                    const SizedBox(width: 10),
+                    _liveChip(Icons.live_tv_rounded, 'Lives en cours', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveListScreen()))),
+                  ],
                 ),
               ],
             ),

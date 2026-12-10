@@ -30,6 +30,7 @@ import 'tools_screens.dart';
 import 'story_viewer_screen.dart';
 import '../services/story_service.dart';
 import '../widgets/story_bar.dart';
+import '../widgets/feed_stories_header.dart';
 import '../services/story_registry.dart';
 import '../services/push_service.dart';
 import '../widgets/reem_nav_bar.dart';
@@ -84,6 +85,14 @@ class _FeedScreenState extends State<FeedScreen> {
     ValueNotifier<bool>(false),
   ];
   final ValueNotifier<int> _visibleVideoIndex = ValueNotifier<int>(0);
+  // Ligne de stories de « Amis » (1) et « Suivis » (3) : 0 rangée · 1 une ligne · 2 grande
+  final List<ValueNotifier<int>> _storyMode = [
+    ValueNotifier<int>(1),
+    ValueNotifier<int>(1),
+    ValueNotifier<int>(1),
+    ValueNotifier<int>(1),
+  ];
+  double _storyPull = 0;
   final ValueNotifier<bool> _isFeedVisible = ValueNotifier<bool>(true);
   final SessionManager _sessionManager = SessionManager();
   final AuthService _authService = AuthService();
@@ -305,6 +314,54 @@ class _FeedScreenState extends State<FeedScreen> {
     StoryRegistry.refresh();
     final groups = await StoryService().fetchStories();
     if (mounted) setState(() => _storyGroups = groups);
+  }
+
+  Future<void> _refreshStoriesQuiet() async {
+    if (!_sessionManager.isAuthenticated) return;
+    final groups = await StoryService().fetchStories();
+    if (mounted) setState(() => _storyGroups = groups);
+  }
+
+  void _openStoryGroup(StoryGroup g) {
+    final i = _storyGroups.indexOf(g);
+    if (i >= 0) _openStoryViewer(i);
+  }
+
+  /// Tirer vers le bas au début du fil : la ligne de stories s'agrandit.
+  /// Pousser vers le haut : elle se range (Suivis) ou devient deux mini-cercles (Amis).
+  bool _onStoryScroll(int tab, ScrollNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final mode = _storyMode[tab];
+    if (n is OverscrollNotification) {
+      if (n.overscroll < 0) {
+        _storyPull += -n.overscroll;
+        if (_storyPull > 30 && mode.value != 2) {
+          mode.value = 2;
+          _refreshStoriesQuiet();
+        }
+      }
+    } else if (n is ScrollUpdateNotification) {
+      final px = n.metrics.pixels;
+      if (px < -30) {
+        if (mode.value != 2) mode.value = 2;
+      } else if (px > 20 && mode.value != 0) {
+        mode.value = 0;
+      }
+    } else if (n is ScrollEndNotification) {
+      _storyPull = 0;
+      if (n.metrics.pixels <= 1 && mode.value == 0) mode.value = 1;
+    }
+    return false;
+  }
+
+  Future<void> _openLiveCamera() async {
+    if (!_sessionManager.isAuthenticated) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const AuthScreen()));
+      return;
+    }
+    _isFeedVisible.value = false;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const UploadScreen(startOnLive: true)));
+    if (mounted) _isFeedVisible.value = true;
   }
 
   Future<void> _openStoryViewer(int index) async {
@@ -1313,25 +1370,38 @@ class _FeedScreenState extends State<FeedScreen> {
                   left: 6,
                   top: 0,
                   bottom: 0,
-                  child: IconButton(
-                    tooltip: 'Menu',
-                    onPressed: _showMobileMenu,
-                    icon: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Icon(
-                          Icons.grid_view_rounded,
-                          color: (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0) ? context.reem.text : Colors.white,
-                          size: 27,
-                          shadows: (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0) ? null : reemTextShadow,
+                  child: Center(
+                    child: GestureDetector(
+                      onTap: _showMobileMenu,
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0) ? context.reem.surface : Colors.black.withOpacity(0.28),
+                                border: Border.all(color: (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0) ? context.reem.border : Colors.white24),
+                              ),
+                              child: Icon(
+                                Icons.apps_rounded,
+                                color: (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0) ? context.reem.text : Colors.white,
+                                size: 22,
+                              ),
+                            ),
+                            if (LiveRegistry.byUser.value.isNotEmpty)
+                              Positioned(
+                                right: -1,
+                                top: -1,
+                                child: Container(width: 11, height: 11, decoration: BoxDecoration(color: ReemColors.like, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5))),
+                              ),
+                          ],
                         ),
-                        if (LiveRegistry.byUser.value.isNotEmpty)
-                          Positioned(
-                            right: -3,
-                            top: -3,
-                            child: Container(width: 10, height: 10, decoration: BoxDecoration(color: ReemColors.like, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5))),
-                          ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -1363,75 +1433,199 @@ class _FeedScreenState extends State<FeedScreen> {
 
   void _showMobileMenu() {
     final lives = LiveRegistry.byUser.value.length;
-    final items = <(IconData, String, VoidCallback, bool)>[
-      (Icons.sensors_rounded, 'LIVE', () => _push(const LiveListScreen()), lives > 0),
-      (Icons.movie_filter_outlined, 'Mini-dramas', () => _push(const MiniDramasScreen()), false),
-      (Icons.local_fire_department_rounded, 'Tendances', _openTrending, false),
-      (Icons.people_alt_outlined, 'Comptes suivis', _showFollowedSheet, false),
-      (Icons.video_library_outlined, 'Reem Studio', () => _push(const StudioScreen()), false),
-      (Icons.live_tv_outlined, 'Outils LIVE', () => _push(const LiveToolsScreen()), false),
-      (Icons.auto_awesome_outlined, 'Effets REEM', () => _push(const EffectsScreen()), false),
-      (Icons.trending_up_rounded, 'Promouvoir', () => _push(const PromoteScreen()), false),
-      (Icons.toll_outlined, 'Mes pièces', () => _push(const WalletScreen()), false),
-      (Icons.settings_outlined, 'Réglages', _showDesktopSettings, false),
-      (Icons.help_outline_rounded, 'Aide', () => _push(const HelpScreen()), false),
-    ];
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.reem.sidebar,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    final rc = context.reem;
+
+    Widget hero({required IconData icon, required String title, required String subtitle, required Gradient gradient, required VoidCallback onTap, String? badge}) {
+      return GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(gradient: gradient, borderRadius: BorderRadius.circular(20)),
+          child: Row(
             children: [
-              Container(width: 40, height: 4, decoration: BoxDecoration(color: context.reem.border, borderRadius: BorderRadius.circular(2))),
-              const SizedBox(height: 14),
-              GridView.count(
-                crossAxisCount: 3,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 1.05,
-                children: [
-                  for (final it in items)
-                    GestureDetector(
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        it.$3();
-                      },
-                      child: Container(
-                        decoration: BoxDecoration(color: context.reem.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: context.reem.border)),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Icon(it.$1, size: 30, color: ReemColors.primary),
-                                if (it.$4)
-                                  Positioned(
-                                    right: -6,
-                                    top: -4,
-                                    child: Container(width: 11, height: 11, decoration: const BoxDecoration(color: ReemColors.like, shape: BoxShape.circle)),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(it.$2, textAlign: TextAlign.center, style: TextStyle(color: context.reem.text, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(color: Colors.white.withOpacity(0.2), shape: BoxShape.circle),
+                child: Icon(icon, color: Colors.white, size: 26),
               ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(color: Colors.white, fontSize: 16.5, fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                  ],
+                ),
+              ),
+              if (badge != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+                  child: Text(badge, style: const TextStyle(color: ReemColors.like, fontWeight: FontWeight.w900, fontSize: 12.5)),
+                ),
+              const Icon(Icons.chevron_right_rounded, color: Colors.white, size: 26),
             ],
           ),
         ),
-      ),
+      );
+    }
+
+    Widget card(IconData icon, String label, VoidCallback onTap, Color tint) {
+      return Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+            decoration: BoxDecoration(color: rc.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: rc.border)),
+            child: Column(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: tint.withOpacity(0.16), borderRadius: BorderRadius.circular(14)),
+                  child: Icon(icon, color: tint, size: 25),
+                ),
+                const SizedBox(height: 9),
+                Text(label, textAlign: TextAlign.center, style: TextStyle(color: rc.text, fontSize: 13, fontWeight: FontWeight.w700)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget row(IconData icon, String label, String hint, VoidCallback onTap, Color tint) {
+      return GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: tint.withOpacity(0.15), borderRadius: BorderRadius.circular(12)),
+                child: Icon(icon, color: tint, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: TextStyle(color: rc.text, fontSize: 14.5, fontWeight: FontWeight.w700)),
+                    Text(hint, style: TextStyle(color: rc.textMuted, fontSize: 12)),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: rc.textMuted),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget section(String t) => Padding(
+          padding: const EdgeInsets.fromLTRB(2, 18, 2, 8),
+          child: Text(t.toUpperCase(), style: TextStyle(color: rc.textMuted, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+        );
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: rc.sidebar,
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) {
+        void go(VoidCallback f) {
+          Navigator.pop(ctx);
+          f();
+        }
+
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: rc.border, borderRadius: BorderRadius.circular(2)))),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    ShaderMask(
+                      shaderCallback: (r) => ReemColors.gradient.createShader(r),
+                      child: const Text('REEM', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+                    ),
+                    const Spacer(),
+                    GestureDetector(
+                      onTap: () => Navigator.pop(ctx),
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(color: rc.surface, shape: BoxShape.circle),
+                        child: Icon(Icons.close_rounded, color: rc.text, size: 20),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                hero(
+                  icon: Icons.sensors_rounded,
+                  title: 'Passer en LIVE',
+                  subtitle: 'Ouvre la caméra en direct',
+                  gradient: const LinearGradient(colors: [ReemColors.like, Color(0xFFFF8A2B)], begin: Alignment.centerLeft, end: Alignment.centerRight),
+                  onTap: () => go(_openLiveCamera),
+                ),
+                const SizedBox(height: 10),
+                hero(
+                  icon: Icons.live_tv_rounded,
+                  title: 'Lives en cours',
+                  subtitle: lives > 0 ? 'Choisis un direct à regarder' : 'Personne n’est en direct pour l’instant',
+                  gradient: const LinearGradient(colors: [Color(0xFF5B2EC9), ReemColors.primary], begin: Alignment.centerLeft, end: Alignment.centerRight),
+                  badge: lives > 0 ? '$lives en direct' : null,
+                  onTap: () => go(() => _push(const LiveListScreen())),
+                ),
+                section('Découvrir'),
+                Row(
+                  children: [
+                    card(Icons.movie_filter_rounded, 'Mini-dramas', () => go(() => _push(const MiniDramasScreen())), ReemColors.primary),
+                    const SizedBox(width: 10),
+                    card(Icons.local_fire_department_rounded, 'Tendances', () => go(_openTrending), ReemColors.accent),
+                  ],
+                ),
+                section('Créateur'),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                  decoration: BoxDecoration(color: rc.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: rc.border)),
+                  child: Column(
+                    children: [
+                      row(Icons.video_library_rounded, 'Reem Studio', 'Tes vidéos, vues et statistiques', () => go(() => _push(const StudioScreen())), ReemColors.primary),
+                      Divider(height: 1, color: rc.border),
+                      row(Icons.auto_awesome_rounded, 'Effets REEM', 'Filtres et effets pour la caméra', () => go(() => _push(const EffectsScreen())), const Color(0xFFE05CFF)),
+                      Divider(height: 1, color: rc.border),
+                      row(Icons.trending_up_rounded, 'Promouvoir', 'Booste tes vidéos', () => go(() => _push(const PromoteScreen())), ReemColors.accent),
+                      Divider(height: 1, color: rc.border),
+                      row(Icons.toll_rounded, 'Mes pièces', 'Ton solde de points REEM', () => go(() => _push(const WalletScreen())), ReemColors.gold),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: () => go(() => _push(const HelpScreen())),
+                    icon: Icon(Icons.help_outline_rounded, color: rc.textMuted, size: 18),
+                    label: Text('Aide et questions fréquentes', style: TextStyle(color: rc.textMuted, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1496,6 +1690,55 @@ class _FeedScreenState extends State<FeedScreen> {
 
   Widget _buildMobileVideoPage(int tab) {
     if (tab == 0) return _buildCommunityGrid(overlayTop: true);
+    final body = _buildMobilePagerBody(tab);
+    if ((tab != 1 && tab != 3) || !_sessionManager.isAuthenticated) return body;
+
+    final emptyTab = (tab == 1 ? _friendsVideos : _followingVideos).isEmpty;
+    final top = MediaQuery.paddingOf(context).top + 52;
+    final others = [
+      for (final g in _storyGroups)
+        if (!g.isMe && (tab == 1 ? g.isFriend : !g.isFriend)) g,
+    ];
+    StoryGroup? mine;
+    for (final g in _storyGroups) {
+      if (g.isMe) mine = g;
+    }
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: emptyTab
+              ? Padding(padding: EdgeInsets.only(top: top + 120), child: body)
+              : NotificationListener<ScrollNotification>(onNotification: (n) => _onStoryScroll(tab, n), child: body),
+        ),
+        Positioned(
+          top: top,
+          left: 0,
+          right: 0,
+          child: ValueListenableBuilder<int>(
+            valueListenable: _storyMode[tab],
+            builder: (context, mode, _) => FeedStoriesHeader(
+              groups: others,
+              mine: mine,
+              mode: emptyTab ? 2 : mode,
+              showMini: tab == 1,
+              onOpen: _openStoryGroup,
+              onOpenMine: () {
+                final i = _storyGroups.indexWhere((g) => g.isMe);
+                if (i >= 0) _openStoryViewer(i);
+              },
+              onAdd: _addStory,
+              onExpand: () => _storyMode[tab].value = 1,
+              onCollapse: () => _storyMode[tab].value = 0,
+              onLive: (live) => openLive(context, live),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMobilePagerBody(int tab) {
 
     final videos = switch (tab) {
       0 => _exploreVideos,

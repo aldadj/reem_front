@@ -47,10 +47,11 @@ class StoryItem {
 
 /// Les stories d'une personne.
 class StoryGroup {
-  StoryGroup({required this.user, required this.isMe, required this.stories});
+  StoryGroup({required this.user, required this.isMe, required this.stories, this.isFriend = false});
 
   final Map<String, dynamic> user;
   final bool isMe;
+  final bool isFriend; // abonnement réciproque (Amis)
   final List<StoryItem> stories;
 
   int get userId => int.tryParse('${user['id']}') ?? -1;
@@ -62,6 +63,7 @@ class StoryGroup {
     return StoryGroup(
       user: Map<String, dynamic>.from(json['user'] as Map),
       isMe: json['is_me'] == true,
+      isFriend: json['is_friend'] == true,
       stories: (json['stories'] as List)
           .map((item) => StoryItem.fromJson(Map<String, dynamic>.from(item as Map)))
           .toList(),
