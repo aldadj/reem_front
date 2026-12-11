@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_sign_in/google_sign_in.dart';
 
 /// Connexion / inscription avec Google.
@@ -41,8 +42,16 @@ class GoogleSignInService {
 
     // Pas d'« await » avant signIn() : sur iPhone/Safari la fenêtre Google doit s'ouvrir directement après le clic,
     // sinon le navigateur la bloque et la connexion paraît « annulée ».
-    final account = await _googleSignIn.signIn();
-    if (account == null) return null;
+    GoogleSignInAccount? account;
+    try {
+      account = await _googleSignIn.signIn();
+    } on PlatformException catch (e) {
+      throw 'Google [${e.code}] ${e.message ?? ''}'.trim();
+    }
+    if (account == null) {
+      // Le message est volontairement différent de l'ancien pour savoir quelle version du site tu utilises.
+      throw 'La fenêtre Google a été fermée ou bloquée (v3). Autorise les pop-ups pour ce site, puis réessaie.';
+    }
 
     final auth = await account.authentication;
     final id = auth.idToken;
