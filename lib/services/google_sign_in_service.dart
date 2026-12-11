@@ -9,7 +9,7 @@ class GoogleSignInService {
 
   // TODO: Remplacez cette valeur par votre OAuth 2.0 Client ID Web Google.
   static const String _googleClientId =
-      'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com';
+      '28531208566-n0ausg06c8ij4vquj7l54gosn4jrj3fh.apps.googleusercontent.com';
 
   // Sur le web, "serverClientId" n'est pas supporté : il faisait planter
   // l'écran de connexion (Assertion failed). On ne le donne que sur mobile.
