@@ -1,3 +1,4 @@
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
 
 import '../services/app_settings.dart';
@@ -184,6 +185,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     _settings.update(_settings.recentSearches.clear);
     _toast('Historique de recherche effacé.');
+  }
+
+  /// Ouvre la page publique (la même que celle donnée à Google) ; si elle ne s'ouvre pas, affiche un court résumé.
+  Future<void> _openPage(String page, String title, String? fallback) async {
+    final uri = Uri.parse('https://reem-front.pages.dev/$page');
+    var ok = false;
+    try {
+      ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!ok && mounted) _showText(title, fallback ?? 'Retrouve cette page sur $uri');
   }
 
   void _showText(String title, String body) {
@@ -420,25 +431,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _tile(
                   icon: Icons.description_outlined,
                   title: 'Conditions d’utilisation',
-                  onTap: () => _showText(
-                    'Conditions d’utilisation',
-                    'En utilisant Reem, tu t’engages à publier uniquement des contenus dont tu es l’auteur ou pour lesquels tu as les droits, '
-                    'et à respecter les autres membres.\n\n'
-                    'Les contenus violents, haineux, illégaux ou qui portent atteinte à la vie privée d’autrui ne sont pas autorisés et peuvent être supprimés. '
-                    'Un compte peut être suspendu en cas d’abus répété.\n\n'
-                    'Tu restes responsable de ce que tu publies et tu peux supprimer tes vidéos et ton compte à tout moment.',
-                  ),
+                  onTap: () => _openPage('conditions.html', 'Conditions d’utilisation', null),
                 ),
                 _tile(
                   icon: Icons.privacy_tip_outlined,
                   title: 'Confidentialité des données',
-                  onTap: () => _showText(
-                    'Confidentialité des données',
-                    'Reem enregistre les informations de ton profil (nom, photo, bio), tes vidéos, tes commentaires, tes j’aime, tes abonnements et tes messages '
-                    'pour faire fonctionner l’application.\n\n'
-                    'Tu choisis qui voit tes vidéos (tout le monde, tes amis ou toi seul). '
-                    'Tu peux modifier ton profil ou supprimer définitivement ton compte et toutes tes données depuis ces paramètres.',
-                  ),
+                  onTap: () => _openPage('confidentialite.html', 'Confidentialité des données', null),
                 ),
                 _tile(
                   icon: Icons.info_outline_rounded,

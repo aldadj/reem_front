@@ -6,7 +6,8 @@ import '../services/story_service.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
 
-/// Ligne de stories posée en haut des onglets « Suivis » et « Amis » (mobile).
+/// Ligne de stories des onglets « Suivis » et « Amis » (mobile), posée sur un bandeau noir en haut
+/// qui repousse la vidéo vers le bas.
 ///
 ///  - [mode] 0 : repliée (rien, ou deux mini-cercles en haut à gauche si [showMini])
 ///  - [mode] 1 : une ligne de stories (début du fil)
@@ -22,14 +23,12 @@ class FeedStoriesHeader extends StatelessWidget {
     required this.onAdd,
     required this.onExpand,
     required this.onCollapse,
-    this.showMini = false,
     this.onLive,
   });
 
   final List<StoryGroup> groups; // les autres personnes (sans moi)
   final StoryGroup? mine;
   final int mode;
-  final bool showMini;
   final ValueChanged<StoryGroup> onOpen;
   final VoidCallback onOpenMine;
   final VoidCallback onAdd;
@@ -53,13 +52,7 @@ class FeedStoriesHeader extends StatelessWidget {
           curve: Curves.easeOutCubic,
           height: height,
           clipBehavior: Clip.hardEdge,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.black.withOpacity(open ? 0.55 : 0), Colors.black.withOpacity(0)],
-            ),
-          ),
+          decoration: const BoxDecoration(color: Colors.black),
           child: IgnorePointer(
             ignoring: !open,
             child: AnimatedOpacity(
@@ -119,29 +112,6 @@ class FeedStoriesHeader extends StatelessWidget {
           ),
         ),
 
-        // Amis : quand la ligne est rangée, deux tout petits cercles en haut à gauche
-        if (!open && showMini && groups.isNotEmpty)
-          Positioned(
-            left: 14,
-            top: 4,
-            child: GestureDetector(
-              onTap: onExpand,
-              behavior: HitTestBehavior.opaque,
-              child: SizedBox(
-                width: 26.0 + 16.0 * ((groups.length > 1 ? 2 : 1) - 1),
-                height: 28,
-                child: Stack(
-                  children: [
-                    for (var i = (groups.length > 1 ? 1 : 0); i >= 0; i--)
-                      Positioned(
-                        left: 16.0 * i,
-                        child: _MiniRing(group: groups[i]),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
       ],
     );
   }
@@ -300,6 +270,67 @@ class _Tile extends StatelessWidget {
                 shadows: reemTextShadow,
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Rangée repliée de « Amis » : deux tout petits cercles en haut à gauche.
+class FeedStoriesMini extends StatelessWidget {
+  const FeedStoriesMini({super.key, required this.groups, required this.onTap});
+
+  final List<StoryGroup> groups;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (groups.isEmpty) return const SizedBox.shrink();
+    final two = groups.length > 1;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 26.0 + (two ? 16.0 : 0),
+        height: 28,
+        child: Stack(
+          children: [
+            for (var i = two ? 1 : 0; i >= 0; i--) Positioned(left: 16.0 * i, child: _MiniRing(group: groups[i])),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Pastille « 2 LIVE · 67 Stories ▾ » quand le bandeau est rangé (Suivis), comme sur TikTok.
+class FeedStoriesPill extends StatelessWidget {
+  const FeedStoriesPill({super.key, required this.groups, required this.onTap});
+
+  final List<StoryGroup> groups;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (groups.isEmpty) return const SizedBox.shrink();
+    final lives = groups.where((g) => LiveRegistry.of(g.userId) != null).length;
+    final label = [
+      if (lives > 0) '$lives LIVE',
+      '${groups.length} ${groups.length > 1 ? 'Stories' : 'Story'}',
+    ].join('  |  ');
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
+        decoration: BoxDecoration(color: Colors.black.withOpacity(0.55), borderRadius: BorderRadius.circular(20)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
+            const SizedBox(width: 4),
+            const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white, size: 18),
           ],
         ),
       ),

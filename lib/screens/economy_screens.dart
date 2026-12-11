@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show HapticFeedback;
-import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
 
 import '../services/economy_service.dart';
 import '../services/session_manager.dart';
 import '../theme/reem_theme.dart';
 import 'auth_screen.dart';
+import 'admin_payments_screen.dart';
 import 'tools_screens.dart' show WalletScreen;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -34,7 +34,7 @@ Future<void> offerBuyCoins(BuildContext context, {String? text}) async {
     builder: (ctx) => AlertDialog(
       backgroundColor: ReemColors.surface,
       title: const Text('Il te faut des pièces'),
-      content: Text(text ?? 'Tu n’as pas assez de pièces pour cette action. Tu peux en acheter avec Orange Money, Moov ou Wave.'),
+      content: Text(text ?? 'Tu n’as pas assez de pièces pour cette action. Tu peux en acheter avec Orange Money ou Moov Money.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),
         ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Acheter des pièces')),
@@ -64,6 +64,7 @@ class _CoinsScreenState extends State<CoinsScreen> {
   List<Map<String, dynamic>> _tx = [];
   bool _loading = true;
   bool _buying = false;
+  List<Map<String, dynamic>> _orders = [];
 
   @override
   void initState() {
@@ -78,9 +79,11 @@ class _CoinsScreenState extends State<CoinsScreen> {
     }
     final w = await WalletInfo.load();
     final t = await Api.get('/wallet/transactions');
+    final o = await Api.get('/payments');
     if (!mounted) return;
     setState(() {
       _w = w ?? _w;
+      if (o.json is List) _orders = [for (final e in o.json as List) if (e is Map) Map<String, dynamic>.from(e)];
       final d = t.map['data'];
       if (d is List) _tx = [for (final e in d) if (e is Map) Map<String, dynamic>.from(e)];
       _loading = false;
@@ -97,17 +100,12 @@ class _CoinsScreenState extends State<CoinsScreen> {
       _snack(context, r.message);
       return;
     }
-    final url = '${r.map['checkout_url']}';
-    final id = int.tryParse('${r.map['payment_id']}') ?? 0;
-    final opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    if (!opened) {
-      if (mounted) _snack(context, 'Impossible d’ouvrir la page de paiement.');
-      return;
-    }
+    final sent = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => PayInstructionsScreen(payment: r.map, pack: pack)),
+    );
     if (!mounted) return;
-    final res = await showDialog<String>(context: context, barrierDismissible: false, builder: (_) => _PayWaitDialog(paymentId: id));
-    if (!mounted) return;
-    if (res == 'completed') _snack(context, 'Paiement reçu : tes pièces sont ajoutées !');
+    if (sent == true) _snack(context, 'Demande envoyée ! Tes pièces arrivent dès que le paiement est vérifié.');
     _load();
   }
 
@@ -118,6 +116,15 @@ class _CoinsScreenState extends State<CoinsScreen> {
       appBar: AppBar(
         title: const Text('Mes pièces'),
         actions: [
+          if (_w?.isAdmin == true)
+            IconButton(
+              tooltip: 'Administration',
+              icon: const Icon(Icons.admin_panel_settings_outlined),
+              onPressed: () async {
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminPaymentsScreen()));
+                _load();
+              },
+            ),
           TextButton(
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen())),
             child: const Text('Points REEM'),
@@ -189,7 +196,7 @@ class _CoinsScreenState extends State<CoinsScreen> {
                       const Text('Acheter des pièces', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 4),
                       Text(
-                        'Paiement par Orange Money, Moov, Wave ou carte. Les pièces servent à envoyer des cadeaux, débloquer des séries et acheter dans la boutique.',
+                        'Paiement par Orange Money ou Moov Money (transfert vers nos numéros, puis vérification). Les pièces servent à envoyer des cadeaux, débloquer des séries et acheter dans la boutique.',
                         style: const TextStyle(color: ReemColors.textMuted, height: 1.35, fontSize: 13),
                       ),
                       const SizedBox(height: 10),
@@ -214,6 +221,11 @@ class _CoinsScreenState extends State<CoinsScreen> {
                               ),
                             ),
                           ),
+                      if (_orders.any((o) => '${o['status']}' != 'completed')) ...[
+                        const SizedBox(height: 18),
+                        const Text('Mes achats en cours', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                        for (final o in _orders.where((o) => '${o['status']}' != 'completed').take(6)) _orderTile(o),
+                      ],
                       const SizedBox(height: 18),
                       const Text('Historique', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                       if (_tx.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Aucun mouvement.', style: TextStyle(color: ReemColors.textMuted))),
@@ -221,6 +233,32 @@ class _CoinsScreenState extends State<CoinsScreen> {
                     ],
                   )),
                 ),
+    );
+  }
+
+  Widget _orderTile(Map<String, dynamic> o) {
+    final st = '${o['status']}';
+    final (label, color) = switch (st) {
+      'submitted' => ('En vérification', ReemColors.accent),
+      'pending' => ('À payer', ReemColors.primary),
+      _ => ('Refusé', ReemColors.like),
+    };
+    final reason = '${o['reject_reason'] ?? ''}';
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text('${o['coins']} pièces · ${fcfa(int.tryParse('${o['amount_xof']}') ?? 0)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Text(st == 'rejected' && reason.isNotEmpty ? reason : (o['tx_ref'] != null ? 'Réf. ${o['tx_ref']}' : '${o['created_at'] ?? ''}'.split('T').first)),
+      onTap: st == 'pending'
+          ? () {
+              final pack = _w?.packs.where((p) => '${p['key']}' == '${o['pack_key']}').toList() ?? [];
+              if (pack.isNotEmpty) _buy(pack.first);
+            }
+          : null,
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),
+        child: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 12)),
+      ),
     );
   }
 
@@ -243,75 +281,168 @@ class _CoinsScreenState extends State<CoinsScreen> {
   }
 }
 
-/// Attente du paiement : vérifie toutes les 4 secondes auprès du serveur.
-class _PayWaitDialog extends StatefulWidget {
-  const _PayWaitDialog({required this.paymentId});
-  final int paymentId;
+/// Comment payer : envoyer l'argent à nos numéros, puis donner la référence reçue par SMS.
+class PayInstructionsScreen extends StatefulWidget {
+  const PayInstructionsScreen({super.key, required this.payment, required this.pack});
+  final Map<String, dynamic> payment;
+  final Map<String, dynamic> pack;
 
   @override
-  State<_PayWaitDialog> createState() => _PayWaitDialogState();
+  State<PayInstructionsScreen> createState() => _PayInstructionsScreenState();
 }
 
-class _PayWaitDialogState extends State<_PayWaitDialog> {
-  Timer? _timer;
-  bool _checking = false;
-  int _ticks = 0;
-  String _status = 'pending';
+class _PayInstructionsScreenState extends State<PayInstructionsScreen> {
+  final _ref = TextEditingController();
+  final _phone = TextEditingController();
+  String? _operator;
+  bool _busy = false;
+
+  List<Map<String, dynamic>> get _numbers {
+    final n = widget.payment['numbers'];
+    return n is List ? [for (final e in n) if (e is Map) Map<String, dynamic>.from(e)] : [];
+  }
+
+  int get _id => int.tryParse('${widget.payment['id']}') ?? 0;
+  int get _amount => int.tryParse('${widget.payment['amount_xof']}') ?? 0;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
-      _ticks++;
-      _check();
-    });
+    if (_numbers.isNotEmpty) _operator = '${_numbers.first['operator']}';
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _ref.dispose();
+    _phone.dispose();
     super.dispose();
   }
 
-  Future<void> _check() async {
-    if (_checking || !mounted) return;
-    _checking = true;
-    final r = await Api.get('/payments/${widget.paymentId}');
-    _checking = false;
+  Future<void> _submit() async {
+    final ref = _ref.text.trim();
+    if (ref.length < 6) {
+      _snack(context, 'Saisis la référence de la transaction (reçue par SMS).');
+      return;
+    }
+    setState(() => _busy = true);
+    final r = await Api.post('/payments/$_id/submit', {'tx_ref': ref, 'payer_phone': _phone.text.trim(), 'operator': _operator});
     if (!mounted) return;
-    final s = '${r.map['status'] ?? 'pending'}';
-    if (s != 'pending') {
-      _timer?.cancel();
-      Navigator.pop(context, s);
+    setState(() => _busy = false);
+    if (r.ok) {
+      Navigator.pop(context, true);
     } else {
-      setState(() => _status = s);
+      final errs = r.map['errors'];
+      final first = errs is Map && errs.isNotEmpty && errs.values.first is List ? '${(errs.values.first as List).first}' : null;
+      _snack(context, first ?? r.message);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: ReemColors.surface,
-      title: const Text('Paiement en cours'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: 4),
-          const CircularProgressIndicator(),
-          const SizedBox(height: 16),
-          Text(
-            _ticks > 45
-                ? 'Toujours en attente. Si tu as payé, appuie sur « J’ai payé » dans quelques instants.'
-                : 'Termine le paiement dans l’autre fenêtre, puis reviens ici. Tes pièces arrivent dès la confirmation.',
-            textAlign: TextAlign.center,
-            style: const TextStyle(height: 1.35),
-          ),
+  Future<void> _cancel() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ReemColors.surface,
+        title: const Text('Annuler cette demande ?'),
+        content: const Text('Si tu as déjà envoyé l’argent, ne l’annule pas : donne plutôt la référence.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Retour')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Annuler la demande')),
         ],
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, _status), child: const Text('Fermer')),
-        ElevatedButton(onPressed: _check, child: const Text('J’ai payé')),
-      ],
+    );
+    if (ok != true) return;
+    await Api.post('/payments/$_id/cancel');
+    if (mounted) Navigator.pop(context, false);
+  }
+
+  Widget _step(int n, String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(color: ReemColors.primary, shape: BoxShape.circle),
+            child: Text('$n', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: const TextStyle(height: 1.35))),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final name = '${widget.payment['account_name'] ?? ''}';
+    return Scaffold(
+      appBar: AppBar(title: const Text('Payer mes pièces')),
+      body: _page(ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(20)),
+            child: Column(children: [
+              Text('${widget.pack['coins']} pièces', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+              const SizedBox(height: 4),
+              Text(fcfa(_amount), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 34)),
+              const Text('à envoyer exactement', style: TextStyle(color: Colors.white70)),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          _step(1, 'Envoie ${fcfa(_amount)} par Orange Money ou Moov Money à l’un de ces numéros :'),
+          for (final n in _numbers)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: ReemColors.border)),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('${n['operator']}', style: const TextStyle(color: ReemColors.textMuted, fontSize: 12)),
+                    Text('+226 ${n['number']}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 20, letterSpacing: 1)),
+                  ]),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.copy_rounded),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: '${n['number']}'));
+                    _snack(context, 'Numéro copié');
+                  },
+                ),
+              ]),
+            ),
+          if (name.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10, left: 4), child: Text('Nom du compte : $name', style: const TextStyle(color: ReemColors.textMuted, fontSize: 12.5))),
+          _step(2, 'Tu reçois un SMS de confirmation avec une référence (ID de transaction).'),
+          _step(3, 'Saisis ci-dessous le numéro avec lequel tu as payé et cette référence. Nous vérifions, puis tes pièces sont ajoutées.'),
+          const SizedBox(height: 6),
+          if (_numbers.length > 1)
+            Wrap(spacing: 8, children: [
+              for (final n in _numbers)
+                ChoiceChip(
+                  label: Text('Payé via ${n['operator']}'),
+                  selected: _operator == '${n['operator']}',
+                  onSelected: (_) => setState(() => _operator = '${n['operator']}'),
+                ),
+            ]),
+          const SizedBox(height: 10),
+          TextField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Ton numéro (celui qui a payé)', prefixText: '+226  ')),
+          const SizedBox(height: 10),
+          TextField(controller: _ref, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Référence de la transaction')),
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: _busy ? null : _submit,
+            child: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('J’ai payé'),
+          ),
+          const SizedBox(height: 6),
+          TextButton(onPressed: _cancel, child: const Text('Annuler cette demande')),
+          const SizedBox(height: 4),
+          const Text(
+            'Ne partage jamais ton code secret. REEM ne te le demande jamais : seule la référence du SMS est nécessaire. Une même référence ne peut servir qu’une fois.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: ReemColors.textMuted, fontSize: 12, height: 1.35),
+          ),
+        ],
+      )),
     );
   }
 }
@@ -395,7 +526,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
     if (r.ok) {
       _amount.clear();
       final st = '${r.map['status']}';
-      _snack(context, st == 'success' ? 'Retrait envoyé !' : 'Retrait en cours : tu recevras l’argent dans quelques instants.');
+      _snack(context, st == 'success' ? 'Retrait envoyé !' : 'Demande envoyée : tu recevras l’argent sur ton numéro après vérification.');
     } else {
       _snack(context, r.message);
     }
@@ -403,7 +534,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
   }
 
   Future<void> _refresh(int id) async {
-    final r = await Api.post('/withdrawals/$id/refresh');
+    final r = await Api.post('/withdrawals/$id/cancel');
     if (!mounted) return;
     if (!r.ok) _snack(context, r.message);
     _load();
@@ -441,7 +572,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(color: ReemColors.accent.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-                        child: const Text('Un retrait est déjà en cours. Attends qu’il soit terminé pour en faire un autre.'),
+                        child: const Text('Un retrait est en attente de paiement. Attends qu’il soit payé (ou annule-le) pour en faire un autre.'),
                       )
                     else ...[
                       const Text('Recevoir sur', style: TextStyle(fontWeight: FontWeight.w800)),
@@ -494,16 +625,16 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
   Widget _item(Map<String, dynamic> x) {
     final st = '${x['status']}';
     final (label, color) = switch (st) {
-      'success' => ('Envoyé', Colors.green),
+      'success' => ('Payé', Colors.green),
       'failed' => ('Échoué', ReemColors.like),
-      _ => ('En cours', ReemColors.accent),
+      _ => ('En attente', ReemColors.accent),
     };
     return ListTile(
       contentPadding: EdgeInsets.zero,
       title: Text('${fcfa(int.tryParse('${x['payout_xof']}') ?? 0)} → ${x['phone']}', style: const TextStyle(fontWeight: FontWeight.w700)),
       subtitle: Text(st == 'failed' && x['failure_reason'] != null ? '${x['failure_reason']} (remboursé)' : '${x['created_at'] ?? ''}'.split('T').first),
       trailing: st == 'processing' || st == 'pending'
-          ? TextButton(onPressed: () => _refresh(int.parse('${x['id']}')), child: const Text('Actualiser'))
+          ? TextButton(onPressed: () => _refresh(int.parse('${x['id']}')), child: const Text('Annuler'))
           : Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),

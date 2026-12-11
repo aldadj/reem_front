@@ -1,0 +1,205 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+
+import '../models/picked_sound.dart';
+import '../theme/reem_theme.dart';
+import '../widgets/music_library_sheet.dart';
+
+class TextCardResult {
+  TextCardResult(this.bytes, this.sound);
+  final Uint8List bytes;
+  final PickedSound? sound;
+}
+
+/// Publier un texte : on écrit sur un fond de couleur, on peut ajouter un son, puis « Suivant ».
+class TextCardScreen extends StatefulWidget {
+  const TextCardScreen({super.key, this.initialSound});
+  final PickedSound? initialSound;
+
+  @override
+  State<TextCardScreen> createState() => _TextCardScreenState();
+}
+
+class _TextCardScreenState extends State<TextCardScreen> {
+  static const _backgrounds = <List<Color>>[
+    [Color(0xFF8F55FF), Color(0xFFFF8A2B)],
+    [Color(0xFF141E30), Color(0xFF243B55)],
+    [Color(0xFFFF512F), Color(0xFFDD2476)],
+    [Color(0xFF11998E), Color(0xFF38EF7D)],
+    [Color(0xFF396AFB), Color(0xFF6DD5FA)],
+    [Color(0xFFF7971E), Color(0xFFFFD200)],
+    [Color(0xFF000000), Color(0xFF1B1B1B)],
+  ];
+
+  final _controller = TextEditingController();
+  final _boundaryKey = GlobalKey();
+  final _focus = FocusNode();
+  int _bg = 0;
+  bool _capturing = false;
+  PickedSound? _sound;
+
+  @override
+  void initState() {
+    super.initState();
+    _sound = widget.initialSound;
+    _controller.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  double get _fontSize {
+    final n = _controller.text.length;
+    if (n < 40) return 34;
+    if (n < 100) return 28;
+    if (n < 200) return 22;
+    return 18;
+  }
+
+  Future<void> _pickSound() async {
+    _focus.unfocus();
+    final s = await showMusicLibrary(context);
+    if (s != null && mounted) setState(() => _sound = s);
+  }
+
+  Future<void> _next() async {
+    if (_controller.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Écris ton texte d\'abord')));
+      return;
+    }
+    _focus.unfocus();
+    setState(() => _capturing = true);
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    try {
+      final boundary = _boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
+      final ratio = 1080 / boundary.size.width;
+      final image = await boundary.toImage(pixelRatio: ratio);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (!mounted) return;
+      if (data == null) throw 'image vide';
+      Navigator.of(context).pop(TextCardResult(data.buffer.asUint8List(), _sound));
+    } catch (e) {
+      if (mounted) {
+        setState(() => _capturing = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Impossible de créer l\'image : $e')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(color: Colors.white, fontSize: _fontSize, fontWeight: FontWeight.w800, height: 1.25);
+    return Scaffold(
+      backgroundColor: Colors.black,
+      resizeToAvoidBottomInset: true,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                children: [
+                  IconButton(icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28), onPressed: () => Navigator.pop(context)),
+                  Expanded(
+                    child: Center(
+                      child: GestureDetector(
+                        onTap: _pickSound,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(20)),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            const Icon(Icons.music_note_rounded, color: Colors.white, size: 18),
+                            const SizedBox(width: 6),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 170),
+                              child: Text(_sound?.title ?? 'Ajouter un son', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                            ),
+                            if (_sound != null) ...[
+                              const SizedBox(width: 6),
+                              GestureDetector(onTap: () => setState(() => _sound = null), child: const Icon(Icons.close_rounded, color: Colors.white70, size: 16)),
+                            ],
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _next,
+                    style: TextButton.styleFrom(backgroundColor: ReemColors.like, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
+                    child: const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('Suivant', style: TextStyle(fontWeight: FontWeight.w700))),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 9 / 16,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(_capturing ? 0 : 14),
+                    child: RepaintBoundary(
+                      key: _boundaryKey,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _backgrounds[_bg]),
+                        ),
+                        padding: const EdgeInsets.all(26),
+                        alignment: Alignment.center,
+                        child: _capturing
+                            ? Text(_controller.text.trim(), textAlign: TextAlign.center, style: style)
+                            : TextField(
+                                controller: _controller,
+                                focusNode: _focus,
+                                autofocus: true,
+                                maxLines: null,
+                                maxLength: 400,
+                                textAlign: TextAlign.center,
+                                cursorColor: Colors.white,
+                                style: style,
+                                decoration: const InputDecoration(
+                                  border: InputBorder.none,
+                                  counterText: '',
+                                  hintText: 'Écris ici…',
+                                  hintStyle: TextStyle(color: Colors.white54, fontSize: 30, fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 56,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                itemCount: _backgrounds.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 10),
+                itemBuilder: (_, i) => GestureDetector(
+                  onTap: () => setState(() => _bg = i),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(colors: _backgrounds[i]),
+                      border: Border.all(color: i == _bg ? Colors.white : Colors.white24, width: i == _bg ? 3 : 1),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

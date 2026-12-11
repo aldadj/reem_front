@@ -18,6 +18,7 @@ import '../widgets/video_search_dialog.dart';
 import 'search_screen.dart';
 import '../models/video.dart' as app_models;
 import 'upload_screen.dart';
+import 'reem_music_screen.dart';
 import 'auth_screen.dart';
 import 'login_screen.dart';
 import 'messages_screen.dart';
@@ -508,6 +509,7 @@ class _FeedScreenState extends State<FeedScreen> {
         _mobileTabVisibility[tab].value = tab == index;
       }
     });
+    if (index == 1 || index == 3) _storyMode[index].value = 1;
     if (index == 0 && _exploreVideos.isEmpty) _fetchExploreVideos();
     if (index == 0 && _sessionManager.isAuthenticated) _fetchStories();
     if (index == 1 && _friendsVideos.isEmpty) _fetchFriendsVideos();
@@ -1011,6 +1013,8 @@ class _FeedScreenState extends State<FeedScreen> {
               () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveToolsScreen()))), text),
           _buildMoreItem(Icons.movie_filter_outlined, 'Mini-dramas',
               () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const MiniDramasScreen()))), text),
+          _buildMoreItem(Icons.library_music_outlined, 'REEM MUSIC',
+              () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReemMusicScreen(toCamera: true)))), text),
           _buildMoreItem(Icons.toll_outlined, _isEnglish ? 'My coins' : 'Obtenir des pièces',
               () => act(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const CoinsScreen()))), text),
           _buildMoreItem(Icons.storefront_outlined, _isEnglish ? 'Sell on Reem' : 'Vendre sur Reem',
@@ -1611,6 +1615,8 @@ class _FeedScreenState extends State<FeedScreen> {
                       Divider(height: 1, color: rc.border),
                       row(Icons.trending_up_rounded, 'Promouvoir', 'Booste tes vidéos', () => go(() => _push(const PromoteScreen())), ReemColors.accent),
                       Divider(height: 1, color: rc.border),
+                      row(Icons.library_music_rounded, 'REEM MUSIC', 'Choisis un son et filme direct', () => go(() => _push(const ReemMusicScreen(toCamera: true))), const Color(0xFFE05CFF)),
+                      Divider(height: 1, color: rc.border),
                       row(Icons.toll_rounded, 'Mes pièces', 'Acheter, gagner et retirer', () => go(() => _push(const CoinsScreen())), ReemColors.gold),
                       Divider(height: 1, color: rc.border),
                       row(Icons.storefront_rounded, 'Vendre sur REEM', 'Boutique, ventes et achats', () => go(() => _push(const MarketScreen())), ReemColors.primary),
@@ -1708,37 +1714,58 @@ class _FeedScreenState extends State<FeedScreen> {
       if (g.isMe) mine = g;
     }
 
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: emptyTab
-              ? Padding(padding: EdgeInsets.only(top: top + 120), child: body)
-              : NotificationListener<ScrollNotification>(onNotification: (n) => _onStoryScroll(tab, n), child: body),
-        ),
-        Positioned(
-          top: top,
-          left: 0,
-          right: 0,
-          child: ValueListenableBuilder<int>(
-            valueListenable: _storyMode[tab],
-            builder: (context, mode, _) => FeedStoriesHeader(
-              groups: others,
-              mine: mine,
-              mode: emptyTab ? 2 : mode,
-              showMini: tab == 1,
-              onOpen: _openStoryGroup,
-              onOpenMine: () {
-                final i = _storyGroups.indexWhere((g) => g.isMe);
-                if (i >= 0) _openStoryViewer(i);
-              },
-              onAdd: _addStory,
-              onExpand: () => _storyMode[tab].value = 1,
-              onCollapse: () => _storyMode[tab].value = 0,
-              onLive: (live) => openLive(context, live),
+    void expand() => _storyMode[tab].value = 1;
+    return ValueListenableBuilder<int>(
+      valueListenable: _storyMode[tab],
+      child: NotificationListener<ScrollNotification>(onNotification: (n) => _onStoryScroll(tab, n), child: body),
+      builder: (context, rawMode, pagerBody) {
+        final mode = emptyTab ? 2 : rawMode;
+        final rowH = mode == 0 ? 0.0 : (mode == 2 ? 118.0 : 90.0);
+        return Stack(
+          children: [
+            // Bandeau noir en haut : les stories ont leur place, la vidéo commence en dessous
+            Column(
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutCubic,
+                  height: mode == 0 ? 0 : top + rowH,
+                  width: double.infinity,
+                  color: Colors.black,
+                  clipBehavior: Clip.hardEdge,
+                  child: OverflowBox(
+                    alignment: Alignment.bottomCenter,
+                    minHeight: 0,
+                    maxHeight: top + 118,
+                    child: Padding(
+                      padding: EdgeInsets.only(top: top),
+                      child: FeedStoriesHeader(
+                        groups: others,
+                        mine: mine,
+                        mode: mode,
+                        onOpen: _openStoryGroup,
+                        onOpenMine: () {
+                          final i = _storyGroups.indexWhere((g) => g.isMe);
+                          if (i >= 0) _openStoryViewer(i);
+                        },
+                        onAdd: _addStory,
+                        onExpand: expand,
+                        onCollapse: () => _storyMode[tab].value = 0,
+                        onLive: (live) => openLive(context, live),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(child: pagerBody!),
+              ],
             ),
-          ),
-        ),
-      ],
+            if (mode == 0 && tab == 1)
+              Positioned(left: 14, top: top + 4, child: FeedStoriesMini(groups: others, onTap: expand)),
+            if (mode == 0 && tab == 3)
+              Positioned(top: top + 4, left: 0, right: 0, child: Center(child: FeedStoriesPill(groups: others, onTap: expand))),
+          ],
+        );
+      },
     );
   }
 

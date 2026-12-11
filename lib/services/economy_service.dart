@@ -88,6 +88,7 @@ class WalletInfo {
     required this.openWithdrawal,
     required this.methods,
     required this.packs,
+    this.isAdmin = false,
   });
 
   final int coins;
@@ -98,6 +99,7 @@ class WalletInfo {
   final bool openWithdrawal;
   final List<Map<String, dynamic>> methods;
   final List<Map<String, dynamic>> packs;
+  final bool isAdmin;
 
   static List<Map<String, dynamic>> _list(dynamic v) => v is List ? [for (final e in v) if (e is Map) Map<String, dynamic>.from(e)] : [];
 
@@ -110,6 +112,7 @@ class WalletInfo {
         openWithdrawal: j['has_open_withdrawal'] == true,
         methods: _list(j['withdraw_methods']),
         packs: _list(j['packs']),
+        isAdmin: j['is_admin'] == true,
       );
 
   static Future<WalletInfo?> load() async {

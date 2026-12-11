@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../services/auth_service.dart';
 import '../services/live_service.dart';
 import '../services/reem_filters.dart';
+import '../widgets/filter_thumb.dart';
 import '../services/session_manager.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
@@ -110,7 +111,6 @@ class _StudioScreenState extends State<StudioScreen> {
   @override
   Widget build(BuildContext context) {
     final t = _data?['totals'] is Map ? Map<String, dynamic>.from(_data!['totals'] as Map) : <String, dynamic>{};
-    final videos = [for (final v in (_data?['videos'] as List? ?? [])) if (v is Map) Map<String, dynamic>.from(v)];
     return Scaffold(
       appBar: AppBar(title: const Text('Reem Studio')),
       body: !SessionManager().isAuthenticated
@@ -142,26 +142,8 @@ class _StudioScreenState extends State<StudioScreen> {
                         _stat(Icons.sensors_rounded, 'Lives', t['lives']),
                         _stat(Icons.movie_filter_outlined, 'Séries', t['series']),
                       ]),
-                      const SizedBox(height: 22),
-                      const Text('Mes vidéos', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 6),
-                      if (videos.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Aucune vidéo publiée.', style: TextStyle(color: ReemColors.textMuted))),
-                      for (final v in videos)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: SizedBox(
-                              width: 50,
-                              height: 66,
-                              child: v['thumbnail_path'] != null
-                                  ? Image.network(absoluteMediaUrl('${v['thumbnail_path']}') ?? '', fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: ReemColors.surfaceHigh))
-                                  : const ColoredBox(color: ReemColors.surfaceHigh),
-                            ),
-                          ),
-                          title: Text('${v['title'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                          subtitle: Text('${_n(v['views'])} vues · ${_n(v['likes'])} j’aime · ${_n(v['comments'])} comm. · ${_n(v['reposts'])} partages'),
-                        ),
+                      const SizedBox(height: 18),
+                      _StudioCharts(series: _data?['series'] is Map ? Map<String, dynamic>.from(_data!['series'] as Map) : const {}),
                     ],
                   )),
                 ),
@@ -466,13 +448,7 @@ class EffectsScreen extends StatelessWidget {
               Expanded(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
-                  child: ColorFiltered(
-                    colorFilter: f.colorFilter,
-                    child: const DecoratedBox(
-                      decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFC371), Color(0xFFE05A8A), Color(0xFF3E6FD9), Color(0xFF2AA876)])),
-                      child: SizedBox.expand(),
-                    ),
-                  ),
+                  child: LayoutBuilder(builder: (context, c) => SizedBox.expand(child: FittedBox(fit: BoxFit.cover, child: FilterThumb(filter: f, index: i, size: 110)))),
                 ),
               ),
               const SizedBox(height: 6),
@@ -524,4 +500,144 @@ class HelpScreen extends StatelessWidget {
       )),
     );
   }
+}
+
+
+// Courbes de la « Vue d'ensemble » : une métrique à la fois, sur 7 ou 28 jours.
+class _StudioCharts extends StatefulWidget {
+  const _StudioCharts({required this.series});
+  final Map<String, dynamic> series;
+
+  @override
+  State<_StudioCharts> createState() => _StudioChartsState();
+}
+
+class _StudioChartsState extends State<_StudioCharts> {
+  static const _metrics = <(String, String, Color)>[
+    ('views', 'Vues', Color(0xFF8F55FF)),
+    ('likes', 'J’aime', Color(0xFFFF4D6D)),
+    ('comments', 'Commentaires', Color(0xFFFF8A2B)),
+    ('followers', 'Abonnés', Color(0xFF2AA876)),
+  ];
+  String _key = 'views';
+  int _days = 28;
+
+  List<double> _values(String key) {
+    final raw = widget.series[key];
+    final all = raw is List ? [for (final v in raw) (v is num ? v.toDouble() : double.tryParse('$v') ?? 0.0)] : <double>[];
+    if (all.length <= _days) return all;
+    return all.sublist(all.length - _days);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = _metrics.firstWhere((e) => e.$1 == _key);
+    final values = _values(_key);
+    final total = values.fold<double>(0, (a, b) => a + b);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: ReemColors.border)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            for (final e in _metrics)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(e.$2),
+                  selected: _key == e.$1,
+                  selectedColor: e.$3.withOpacity(0.28),
+                  onSelected: (_) => setState(() => _key = e.$1),
+                ),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        Row(children: [
+          Text(_n(total.round()), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: m.$3)),
+          const SizedBox(width: 8),
+          Text('${m.$2.toLowerCase()} sur $_days jours', style: const TextStyle(color: ReemColors.textMuted, fontSize: 12.5)),
+          const Spacer(),
+          for (final d in const [7, 28])
+            Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: GestureDetector(
+                onTap: () => setState(() => _days = d),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(color: _days == d ? m.$3 : Colors.transparent, borderRadius: BorderRadius.circular(14), border: Border.all(color: m.$3)),
+                  child: Text('${d}j', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _days == d ? Colors.white : m.$3)),
+                ),
+              ),
+            ),
+        ]),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 170,
+          width: double.infinity,
+          child: values.length < 2
+              ? const Center(child: Text('Pas encore assez de données.', style: TextStyle(color: ReemColors.textMuted)))
+              : CustomPaint(painter: _LinePainter(values, m.$3, ReemColors.textMuted)),
+        ),
+      ]),
+    );
+  }
+}
+
+class _LinePainter extends CustomPainter {
+  _LinePainter(this.values, this.color, this.muted);
+  final List<double> values;
+  final Color color;
+  final Color muted;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const left = 34.0, bottom = 20.0, top = 8.0;
+    final w = size.width - left, h = size.height - bottom - top;
+    var maxV = values.fold<double>(0, (a, b) => b > a ? b : a);
+    if (maxV < 4) maxV = 4;
+    final grid = Paint()..color = muted.withOpacity(0.18)..strokeWidth = 1;
+    for (var i = 0; i <= 4; i++) {
+      final y = top + h * i / 4;
+      canvas.drawLine(Offset(left, y), Offset(size.width, y), grid);
+      final tp = TextPainter(
+        text: TextSpan(text: _short(maxV * (4 - i) / 4), style: TextStyle(color: muted, fontSize: 10)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(left - tp.width - 6, y - tp.height / 2));
+    }
+    final pts = <Offset>[
+      for (var i = 0; i < values.length; i++) Offset(left + w * i / (values.length - 1), top + h * (1 - values[i] / maxV)),
+    ];
+    final line = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (var i = 1; i < pts.length; i++) {
+      final p0 = pts[i - 1], p1 = pts[i];
+      final cx = (p0.dx + p1.dx) / 2;
+      line.cubicTo(cx, p0.dy, cx, p1.dy, p1.dx, p1.dy);
+    }
+    final area = Path.from(line)..lineTo(pts.last.dx, top + h)..lineTo(pts.first.dx, top + h)..close();
+    canvas.drawPath(
+      area,
+      Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [color.withOpacity(0.35), color.withOpacity(0)]).createShader(Rect.fromLTWH(left, top, w, h)),
+    );
+    canvas.drawPath(line, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 2.6..strokeCap = StrokeCap.round);
+    canvas.drawCircle(pts.last, 4.5, Paint()..color = color);
+    // Dates : début, milieu, fin
+    final labels = {0: 'il y a ${values.length - 1} j', values.length ~/ 2: 'il y a ${values.length - 1 - values.length ~/ 2} j', values.length - 1: 'auj.'};
+    labels.forEach((i, text) {
+      final tp = TextPainter(text: TextSpan(text: text, style: TextStyle(color: muted, fontSize: 10)), textDirection: TextDirection.ltr)..layout();
+      final x = (pts[i].dx - tp.width / 2).clamp(left - 10, size.width - tp.width);
+      tp.paint(canvas, Offset(x, size.height - tp.height));
+    });
+  }
+
+  static String _short(double v) {
+    if (v >= 1000000) return '${(v / 1000000).toStringAsFixed(1)}M';
+    if (v >= 1000) return '${(v / 1000).toStringAsFixed(1)}k';
+    return v.round().toString();
+  }
+
+  @override
+  bool shouldRepaint(covariant _LinePainter old) => old.values != values || old.color != color;
 }

@@ -28,6 +28,7 @@ import '../widgets/music_lane.dart';
 import 'publish_details_screen.dart';
 import '../services/pending_sound.dart';
 import '../widgets/music_library_sheet.dart';
+import '../widgets/filter_thumb.dart';
 import 'publish_screen.dart';
 import 'web_publish_screen.dart';
 
@@ -1806,17 +1807,15 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                             ),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: ColorFiltered(
-                                colorFilter: filter.colorFilter,
-                                child: thumb != null
-                                    ? Image.file(File(thumb), fit: BoxFit.cover, width: 74, height: 86,
-                                        errorBuilder: (_, __, ___) => Container(color: ReemColors.surfaceHigh))
-                                    : webSample != null
-                                    ? Image.memory(webSample, fit: BoxFit.cover, width: 74, height: 86, cacheWidth: 150)
-                                    : Container(
-                                        decoration: const BoxDecoration(gradient: ReemColors.gradient),
-                                      ),
-                              ),
+                              child: (thumb == null && webSample == null)
+                                  ? SizedBox(width: 74, height: 86, child: FittedBox(fit: BoxFit.cover, child: FilterThumb(filter: filter, index: index, size: 86)))
+                                  : ColorFiltered(
+                                      colorFilter: filter.colorFilter,
+                                      child: thumb != null
+                                          ? Image.file(File(thumb), fit: BoxFit.cover, width: 74, height: 86,
+                                              errorBuilder: (_, __, ___) => Container(color: ReemColors.surfaceHigh))
+                                          : Image.memory(webSample!, fit: BoxFit.cover, width: 74, height: 86, cacheWidth: 150),
+                                    ),
                             ),
                           ),
                           const SizedBox(height: 5),

@@ -10,7 +10,9 @@ import '../services/music_library_service.dart';
 import '../services/music_preview_player.dart';
 import '../services/session_manager.dart';
 import '../theme/reem_theme.dart';
-import 'music_trim_screen.dart';
+import 'dart:math' as math;
+import '../services/pending_sound.dart';
+import 'upload_screen.dart';
 
 class _Category {
   const _Category(this.label, this.endpoint, {this.genre, this.needsAuth = false});
@@ -23,7 +25,10 @@ class _Category {
 
 /// REEM MUSIC : la bibliothèque musicale (recherche, catégories, écoute, favoris, « Utiliser »).
 class ReemMusicScreen extends StatefulWidget {
-  const ReemMusicScreen({super.key});
+  const ReemMusicScreen({super.key, this.toCamera = false});
+
+  /// true : « Utiliser » ouvre directement la caméra avec le son (sans autre fenêtre)
+  final bool toCamera;
 
   @override
   State<ReemMusicScreen> createState() => _ReemMusicScreenState();
@@ -50,6 +55,7 @@ class _ReemMusicScreenState extends State<ReemMusicScreen> with WidgetsBindingOb
   int _page = 1;
   bool _hasMore = false;
   bool _loading = true;
+  bool _preparing = false;
   bool _loadingMore = false;
   String? _error;
   int _requestId = 0;
@@ -221,13 +227,38 @@ class _ReemMusicScreenState extends State<ReemMusicScreen> with WidgetsBindingOb
   }
 
   Future<void> _use(ReemTrack track) async {
+    if (_preparing) return;
     await _preview.stop();
     if (!mounted) return;
-    final sound = await Navigator.of(context).push<PickedSound>(
-      MaterialPageRoute(builder: (_) => MusicTrimScreen(track: track)),
-    );
-    if (!mounted) return;
-    if (sound != null) Navigator.of(context).pop(sound);
+    setState(() => _preparing = true);
+    try {
+      final bytes = await _service.downloadAudio(track);
+      if (!mounted) return;
+      final total = track.duration > 0 ? track.duration : 30;
+      final clip = math.min(60, math.min(total, track.maxClipSeconds ?? 60));
+      final sound = PickedSound(
+        bytes: bytes,
+        fileName: 'reem_son_${track.id}.mp3',
+        title: '${track.title} · ${track.artistName}',
+        trackId: track.id,
+        artistName: track.artistName,
+        coverUrl: track.cover,
+        startMs: 0,
+        endMs: clip * 1000,
+        durationMs: total * 1000,
+        waveform: track.waveform,
+      );
+      if (widget.toCamera) {
+        PendingSound.set(sound);
+        Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const UploadScreen()));
+      } else {
+        Navigator.of(context).pop(sound);
+      }
+    } on MusicException catch (e) {
+      if (!mounted) return;
+      setState(() => _preparing = false);
+      _message(e.message);
+    }
   }
 
   Future<void> _importFromDevice() async {
@@ -251,20 +282,36 @@ class _ReemMusicScreenState extends State<ReemMusicScreen> with WidgetsBindingOb
       data: ReemTheme.dark(),
       child: Scaffold(
         backgroundColor: const Color(0xFF06030F),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: Column(
-                children: [
-                  _header(),
-                  _searchField(),
-                  _chips(),
-                  Expanded(child: _body()),
-                ],
+        body: Stack(
+          children: [
+            SafeArea(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: Column(
+                    children: [
+                      _header(),
+                      _searchField(),
+                      _chips(),
+                      Expanded(child: _body()),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
+            if (_preparing)
+              Positioned.fill(
+                child: Container(
+                  color: Colors.black54,
+                  alignment: Alignment.center,
+                  child: const Column(mainAxisSize: MainAxisSize.min, children: [
+                    CircularProgressIndicator(color: Colors.white),
+                    SizedBox(height: 14),
+                    Text('Préparation du son…', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                  ]),
+                ),
+              ),
+          ],
         ),
       ),
     );

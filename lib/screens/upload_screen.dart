@@ -26,6 +26,8 @@ import '../theme/reem_theme.dart';
 import 'story_preview_screen.dart';
 import 'live_screens.dart';
 import 'tools_screens.dart';
+import 'text_card_screen.dart';
+import '../widgets/filter_thumb.dart';
 
 enum _CaptureMode { video, photo }
 
@@ -81,6 +83,14 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   Timer? _focusTimer;
   int _seconds = 0;
   Timer? _timer;
+
+  // Tournage par morceaux : un appui = pause, un autre appui = reprise, ✓ = terminer
+  final List<String> _segPaths = [];
+  final List<WebMedia> _segWeb = [];
+  final List<int> _segSeconds = [];
+  bool _paused = false;
+  int _baseSeconds = 0; // secondes déjà filmées dans les morceaux terminés
+  int get _segCount => kIsWeb ? _segWeb.length : _segPaths.length;
 
   // Sons, filtres en direct, minuteur
   PickedSound? _sound;
@@ -191,7 +201,8 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
       final old = _controller;
       _controller = null;
       _isRecording = false;
-      _seconds = 0;
+      _paused = _segCount > 0;
+      _seconds = _segCount > 0 ? _baseSeconds : 0;
       if (mounted) setState(() {});
       old?.dispose();
     } else if (state == AppLifecycleState.resumed && _controller == null) {
@@ -450,31 +461,14 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     _isBusy = true;
     try {
       if (_isRecording) {
-        await _stopRecording();
-      } else {
-        await controller.startVideoRecording();
-        _reapplyTorch();
-        Future<void>.delayed(const Duration(milliseconds: 500), _reapplyTorch);
-        if (!mounted) return;
-        setState(() {
-          _isRecording = true;
-          _seconds = 0;
-          _showFilters = false;
-        });
-        // Le son choisi démarre avec l'enregistrement
-        if (_sound != null) {
-          await _soundPlayer?.seek(Duration(milliseconds: _sound?.startMs ?? 0));
-          await _soundPlayer?.play();
+        // Story : un seul plan, on termine. Vidéo : un appui = pause.
+        if (widget.storyMode) {
+          await _finishRecording();
+        } else {
+          await _pauseRecording();
         }
-        _timer?.cancel();
-        _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-          if (!mounted) return;
-          setState(() => _seconds++);
-          if (_seconds >= _maxSeconds && !_isBusy) {
-            _isBusy = true;
-            _stopRecording().whenComplete(() => _isBusy = false);
-          }
-        });
+      } else {
+        await _startSegment(controller);
       }
     } catch (e) {
       _showMessage('Erreur caméra : $e');
@@ -483,37 +477,183 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     }
   }
 
-  Future<void> _stopRecording() async {
+  Future<void> _startSegment(CameraController controller) async {
+    final resuming = _segCount > 0;
+    await controller.startVideoRecording();
+    _reapplyTorch();
+    Future<void>.delayed(const Duration(milliseconds: 500), _reapplyTorch);
+    if (!mounted) return;
+    setState(() {
+      _isRecording = true;
+      _paused = false;
+      if (!resuming) _seconds = 0;
+      _showFilters = false;
+    });
+    // Le son choisi démarre avec le tournage, et reprend là où il s'était arrêté
+    if (_sound != null) {
+      if (!resuming) await _soundPlayer?.seek(Duration(milliseconds: _sound?.startMs ?? 0));
+      await _soundPlayer?.play();
+    }
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _seconds++);
+      if (_seconds >= _maxSeconds && !_isBusy) {
+        _isBusy = true;
+        _finishRecording().whenComplete(() => _isBusy = false);
+      }
+    });
+  }
+
+  /// Arrête le morceau en cours et le range. Le son s'arrête aussi.
+  Future<bool> _endSegment() async {
     _timer?.cancel();
     final controller = _controller;
-    if (controller == null || !_isRecording) return;
-
-    try {
-      _soundPlayer?.pause();
-      final file = await controller.stopVideoRecording();
-      if (!mounted) return;
+    if (controller == null || !_isRecording) return false;
+    _soundPlayer?.pause();
+    final file = await controller.stopVideoRecording();
+    final secs = math.max(1, _seconds - _baseSeconds);
+    if (kIsWeb) {
+      final bytes = await file.readAsBytes();
+      _segWeb.add(WebMedia(bytes, 'reem_${DateTime.now().millisecondsSinceEpoch}_${_segWeb.length}.webm'));
+    } else {
+      _segPaths.add(file.path);
+    }
+    _segSeconds.add(secs);
+    _baseSeconds = _seconds;
+    if (mounted) {
       setState(() {
         _isRecording = false;
+        _paused = true;
+      });
+    }
+    return true;
+  }
+
+  Future<void> _pauseRecording() async {
+    try {
+      await _endSegment();
+    } catch (e) {
+      if (mounted) setState(() => _isRecording = false);
+      _showMessage('Erreur : $e');
+    }
+  }
+
+  /// Bouton ✓ (ou durée maximale atteinte) : on passe à la fenêtre suivante avec tous les morceaux.
+  Future<void> _finishRecording() async {
+    try {
+      if (_isRecording) await _endSegment();
+    } catch (e) {
+      if (mounted) setState(() => _isRecording = false);
+      _showMessage('Erreur : $e');
+    }
+    if (_segCount == 0 || !mounted) return;
+    _openSegments();
+  }
+
+  Future<void> _stopRecording() => _finishRecording();
+
+  void _openSegments() {
+    final webClips = List<WebMedia>.from(_segWeb);
+    final paths = List<String>.from(_segPaths);
+    _resetSegments();
+    if (kIsWeb) {
+      if (widget.storyMode) {
+        _openNext(videoBytes: webClips.first.bytes, fileName: webClips.first.name);
+      } else {
+        _openWeb(webClips);
+      }
+    } else if (paths.length == 1 || widget.storyMode) {
+      _openNext(videoPath: paths.first);
+    } else {
+      _openNext(mediaPaths: paths);
+    }
+  }
+
+  void _resetSegments() {
+    _segPaths.clear();
+    _segWeb.clear();
+    _segSeconds.clear();
+    _baseSeconds = 0;
+    if (mounted) {
+      setState(() {
+        _paused = false;
         _seconds = 0;
       });
+    }
+  }
+
+  /// Retire le dernier morceau filmé (pendant une pause)
+  void _undoLastSegment() {
+    if (_isRecording || _segCount == 0) return;
+    HapticFeedback.selectionClick();
+    setState(() {
       if (kIsWeb) {
-        final bytes = await file.readAsBytes();
-        if (!mounted) return;
-        final name = 'reem_${DateTime.now().millisecondsSinceEpoch}.webm';
-        if (widget.storyMode) {
-          _openNext(videoBytes: bytes, fileName: name);
-        } else {
-          // Après le tournage : même éditeur que pour la galerie
-          _openWeb([WebMedia(bytes, name)]);
-        }
+        _segWeb.removeLast();
       } else {
-        _openNext( videoPath: file.path);
+        _segPaths.removeLast();
       }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isRecording = false);
-        _showMessage('Erreur : $e');
+      final s = _segSeconds.isEmpty ? 0 : _segSeconds.removeLast();
+      _baseSeconds = math.max(0, _baseSeconds - s);
+      _seconds = _baseSeconds;
+      if (_segCount == 0) _paused = false;
+    });
+    _soundPlayer?.seek(Duration(milliseconds: (_sound?.startMs ?? 0) + _seconds * 1000));
+  }
+
+  Future<void> _confirmClose() async {
+    if (_isRecording) return;
+    if (_segCount == 0) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ReemColors.surface,
+        title: const Text('Abandonner la vidéo ?'),
+        content: const Text('Les morceaux déjà filmés seront perdus.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Continuer')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Abandonner', style: TextStyle(color: ReemColors.like))),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      _soundPlayer?.pause();
+      Navigator.of(context).pop();
+    }
+  }
+
+  /// TEXTE : on écrit sur un fond de couleur ; la carte devient une image, avec une musique possible
+  Future<void> _openTextCard() async {
+    if (_isRecording || _paused) return;
+    await _soundPlayer?.pause();
+    if (!mounted) return;
+    final result = await Navigator.of(context).push<TextCardResult>(
+      MaterialPageRoute(builder: (_) => TextCardScreen(initialSound: _sound)),
+    );
+    if (!mounted || result == null) return;
+    if (result.sound != null && result.sound != _sound) {
+      setState(() => _sound = result.sound);
+    }
+    final name = 'reem_texte_${DateTime.now().millisecondsSinceEpoch}.png';
+    if (kIsWeb) {
+      if (widget.storyMode) {
+        _openNext(videoBytes: result.bytes, fileName: name, isImage: true);
+      } else {
+        _openWeb([WebMedia(result.bytes, name)]);
       }
+      return;
+    }
+    final dir = await getTemporaryDirectory();
+    final path = '${dir.path}${Platform.pathSeparator}$name';
+    await File(path).writeAsBytes(result.bytes, flush: true);
+    if (!mounted) return;
+    if (widget.storyMode) {
+      _openNext(videoPath: path, isImage: true);
+    } else {
+      _openNext(mediaPaths: [path]);
     }
   }
 
@@ -530,6 +670,17 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     try {
       final picture = await controller.takePicture();
       if (!mounted) return;
+      if (kIsWeb) {
+        final bytes = await picture.readAsBytes();
+        if (!mounted) return;
+        final name = 'reem_photo_${DateTime.now().millisecondsSinceEpoch}.jpg';
+        if (widget.storyMode) {
+          _openNext(videoBytes: bytes, fileName: name, isImage: true);
+        } else {
+          _openWeb([WebMedia(bytes, name)]);
+        }
+        return;
+      }
       if (widget.storyMode) { _openNext(videoPath: picture.path, isImage: true); return; }
       // La photo arrive telle quelle dans l'éditeur (durée réglable, on peut en ajouter d'autres)
       _openNext(mediaPaths: [picture.path]);
@@ -1203,7 +1354,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         children: [
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: _isRecording ? null : () => Navigator.of(context).pop(),
+            onTap: _isRecording ? null : _confirmClose,
             child: const Padding(
               padding: EdgeInsets.all(4),
               child: Icon(Icons.close_rounded, color: Colors.white, size: 32, shadows: reemTextShadow),
@@ -1213,15 +1364,15 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
             child: Column(
               children: [
                 if (!widget.storyMode && _supportsCamera && _bottomTab == 1) _buildSoundPill(),
-                if (_isRecording)
+                if (_isRecording || _paused)
                   Container(
                     margin: const EdgeInsets.only(top: 6),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(20)),
+                    decoration: BoxDecoration(color: _isRecording ? ReemColors.like : Colors.black54, borderRadius: BorderRadius.circular(20)),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const _PulseDot(),
+                        if (_isRecording) const _PulseDot() else const Icon(Icons.pause_rounded, color: Colors.white, size: 16),
                         const SizedBox(width: 7),
                         Text(
                           _clock(_seconds),
@@ -1332,7 +1483,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
 
   // 60s · 30s · 15s · PHOTO : le choix actif est dans une pastille blanche
   Widget _buildModeSwitch() {
-    if (_isRecording) return const SizedBox(height: 34);
+    if (_isRecording || _paused) return const SizedBox(height: 34);
     Widget item(String label, bool selected, VoidCallback onTap) {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -1370,13 +1521,14 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                   _mode = _CaptureMode.video;
                   _durationChoice = d;
                 })),
-        if (!kIsWeb) item('PHOTO', !video, () => setState(() => _mode = _CaptureMode.photo)),
+        item('PHOTO', !video, () => setState(() => _mode = _CaptureMode.photo)),
+        item('TEXTE', false, _openTextCard),
       ],
     );
   }
 
   Widget _buildShutterRow() {
-    final showCarousel = !widget.storyMode && _supportsCamera && !_isRecording;
+    final showCarousel = !widget.storyMode && _supportsCamera && !_isRecording && !_paused;
     return SizedBox(
       height: 88,
       child: Stack(
@@ -1403,20 +1555,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                           height: 50,
                           padding: const EdgeInsets.all(2),
                           decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
-                          child: ClipOval(
-                            child: ColorFiltered(
-                              colorFilter: f.colorFilter,
-                              child: const DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: [Color(0xFFFFC371), Color(0xFFE05A8A), Color(0xFF3E6FD9), Color(0xFF2AA876)],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                          child: ClipOval(child: FilterThumb(filter: f, index: i, size: 46)),
                         ),
                       ),
                     ),
@@ -1425,6 +1564,47 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               ),
             ),
           _buildShutter(),
+          // Pendant une pause : annuler le dernier morceau (gauche) et valider ✓ (droite)
+          if (!widget.storyMode && _paused && !_isRecording)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 34),
+                child: GestureDetector(
+                  onTap: _undoLastSegment,
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                    child: const Icon(Icons.backspace_outlined, color: Colors.white, size: 22),
+                  ),
+                ),
+              ),
+            ),
+          if (_isRecording || _paused)
+            Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 30),
+                child: GestureDetector(
+                  onTap: _isBusy ? null : () async {
+                    if (_isBusy) return;
+                    _isBusy = true;
+                    try {
+                      await _finishRecording();
+                    } finally {
+                      _isBusy = false;
+                    }
+                  },
+                  child: Container(
+                    width: 54,
+                    height: 54,
+                    decoration: const BoxDecoration(color: ReemColors.like, shape: BoxShape.circle),
+                    child: const Icon(Icons.check_rounded, color: Colors.white, size: 32),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -1449,7 +1629,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                 border: Border.all(color: Colors.white, width: 4.5),
               ),
             ),
-            if (_isRecording)
+            if (_isRecording || _paused)
               SizedBox(
                 width: 80,
                 height: 80,
@@ -1462,8 +1642,8 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               ),
             AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              width: _isRecording ? 32 : 64,
-              height: _isRecording ? 32 : 64,
+              width: _isRecording ? 32 : (_paused ? 50 : 64),
+              height: _isRecording ? 32 : (_paused ? 50 : 64),
               decoration: BoxDecoration(
                 color: isPhoto ? Colors.white : ReemColors.like,
                 borderRadius: BorderRadius.circular(_isRecording ? 9 : 32),
@@ -1510,9 +1690,9 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (!widget.storyMode)
-                  tab('LIVE', _bottomTab == 0, _isRecording ? null : () => setState(() => _bottomTab = 0)),
+                  tab('LIVE', _bottomTab == 0, (_isRecording || _paused) ? null : () => setState(() => _bottomTab = 0)),
                 tab('CAMERA', _bottomTab == 1, () => setState(() => _bottomTab = 1)),
-                if (!widget.storyMode) tab('CREATE', false, _isRecording ? null : () => _openGallery(multi: true)),
+                if (!widget.storyMode) tab('CREATE', false, (_isRecording || _paused) ? null : () => _openGallery(multi: true)),
               ],
             ),
           ],
@@ -1634,7 +1814,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
   // Miniature de la dernière photo / vidéo (ouvre « Récents »)
   Widget _buildGalleryButton() {
     return GestureDetector(
-      onTap: _isRecording ? null : () => _openGallery(),
+      onTap: (_isRecording || _paused) ? null : () => _openGallery(),
       child: Container(
         width: 44,
         height: 44,
