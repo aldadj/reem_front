@@ -211,9 +211,9 @@ class AuthService {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
         },
-        body: jsonEncode({
-          'token': googleToken,
-        }),
+        body: jsonEncode(googleToken.startsWith('access:')
+            ? {'access_token': googleToken.substring(7)}
+            : {'token': googleToken}),
       );
 
       if (response.statusCode == 200 ||
