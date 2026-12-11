@@ -147293,18 +147293,24 @@ this.a.removeEventListener(s,this.c.b8())
 throw A.k(A.c6p(s,null))},
 $S:53}
 A.a3K.prototype={
-x6(){var s=0,r=A.i(t.B),q,p=this,o
+x6(){var s=0,r=A.i(t.B),q,p=this,o,n,m,l
 var $async$x6=A.d(function(a,b){if(a===1)return A.e(b,r)
-for(;;)switch(s){case 0:s=3
+for(;;)switch(s){case 0:if(B.c.ba(u.G,"YOUR_"))throw A.k("Connexion Google non configur\xe9e : l\u2019ID client Google manque dans l\u2019application.")
+s=3
 return A.c(p.a.kM(),$async$x6)
 case 3:o=b
 if(o==null){q=null
 s=1
 break}s=4
 return A.c(o.gMR(),$async$x6)
-case 4:q=b.a.a
+case 4:n=b.a
+m=n.a
+if(m!=null&&m.length!==0){q=m
 s=1
-break
+break}l=n.b
+if(l!=null&&l.length!==0){q="access:"+l
+s=1
+break}throw A.k("Google n\u2019a renvoy\xe9 aucun jeton de connexion. R\xe9essaie, ou v\xe9rifie l\u2019ID client Google et l\u2019adresse du site autoris\xe9e.")
 case 1:return A.f(q,r)}})
 return A.h($async$x6,r)}}
 A.zx.prototype={
