@@ -295,7 +295,6 @@ mixin _LiveRoomMixin<T extends StatefulWidget> on State<T> {
       defaultAudioPublishOptions: AudioPublishOptions(
         dtx: false,
         red: true,
-        audioBitrate: 48000,
       ),
     ),
   );
