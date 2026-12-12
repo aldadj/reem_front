@@ -41,6 +41,7 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
   VideoController? _video;
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<bool>? _doneSub;
+  StreamSubscription<int?>? _sizeSub;
   bool _showNext = false;
   bool _opening = false;
   bool _opened = false;
@@ -74,6 +75,7 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
     }
     _posSub?.cancel();
     _doneSub?.cancel();
+    _sizeSub?.cancel();
     VideoPlaybackCoordinator.unregister(_id);
     _player?.dispose();
     super.dispose();
@@ -91,8 +93,20 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
     _doneSub = player.stream.completed.listen((done) {
       if (done && mounted && !_showNext) setState(() => _showNext = true);
     });
+    _sizeSub = player.stream.height.listen((_) {
+      if (mounted) setState(() {});
+    });
     player.open(Media(_videoUrl!), play: false);
     if (mounted) setState(() {});
+  }
+
+  // Même règle que les autres vidéos du fil : vertical = plein écran, sinon entière
+  BoxFit _fit() {
+    if (MediaQuery.sizeOf(context).width >= 768) return BoxFit.contain;
+    final w = _player?.state.width;
+    final h = _player?.state.height;
+    if (w != null && h != null && w > 0 && h > w * 1.2) return BoxFit.cover;
+    return BoxFit.contain;
   }
 
   void _sync() {
@@ -253,7 +267,7 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => _player?.playOrPause(),
-            child: Video(controller: video, fit: BoxFit.cover, controls: NoVideoControls),
+            child: Video(controller: video, fit: _fit(), controls: NoVideoControls),
           ),
         const IgnorePointer(
           child: DecoratedBox(
@@ -289,27 +303,27 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 250),
-                  child: _showNext
-                      ? SizedBox(
-                          key: const ValueKey('next'),
-                          width: double.infinity,
-                          height: 50,
-                          child: ElevatedButton.icon(
-                            onPressed: _opening ? null : _openSeason,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: ReemColors.primary,
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-                            ),
-                            icon: _opening
-                                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                : const Icon(Icons.skip_next_rounded),
-                            label: const Text('Suivant', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
-                          ),
-                        )
-                      : const SizedBox(key: ValueKey('none'), height: 50),
+                // Petit bouton « Suivant » toujours visible, à droite, fond transparent
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: GestureDetector(
+                    onTap: _opening ? null : _openSeason,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.35),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.white38),
+                      ),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        _opening
+                            ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.white))
+                            : const Icon(Icons.skip_next_rounded, color: Colors.white, size: 16),
+                        const SizedBox(width: 3),
+                        const Text('Suivant', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                      ]),
+                    ),
+                  ),
                 ),
               ],
             ),
