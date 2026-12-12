@@ -254,9 +254,51 @@ class _FloatingHearts extends StatelessWidget {
   }
 }
 
+/// Fond affiché quand la caméra est masquée : photo du présentateur + message.
+Widget _cameraOffCover(String? photoPath, String name, String title, String subtitle) {
+  final photo = absoluteMediaUrl(photoPath);
+  return Container(
+    color: const Color(0xFF0B0714),
+    alignment: Alignment.center,
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      CircleAvatar(
+        radius: 58,
+        backgroundColor: ReemColors.surfaceHigh,
+        backgroundImage: photo != null ? NetworkImage(photo) : null,
+        child: photo == null ? Text(name.isEmpty ? '?' : name[0].toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w800)) : null,
+      ),
+      const SizedBox(height: 18),
+      const Icon(Icons.videocam_off_rounded, color: Colors.white70, size: 28),
+      const SizedBox(height: 6),
+      Text(title, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 4),
+      Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60, fontSize: 13)),
+    ]),
+  );
+}
+
 /// Connexion LiveKit + chat / cœurs partagés par le présentateur et les spectateurs.
 mixin _LiveRoomMixin<T extends StatefulWidget> on State<T> {
-  final Room room = Room(roomOptions: const RoomOptions(adaptiveStream: true, dynacast: true));
+  // Voix claire : annulation d'écho, réduction du bruit et gain automatique activés ; flux audio de bonne qualité
+  // avec redondance (RED) pour que les micro-coupures du réseau ne « répètent » ni ne déforment la voix.
+  final Room room = Room(
+    roomOptions: const RoomOptions(
+      adaptiveStream: true,
+      dynacast: true,
+      defaultAudioCaptureOptions: AudioCaptureOptions(
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        highPassFilter: true,
+        typingNoiseDetection: true,
+      ),
+      defaultAudioPublishOptions: AudioPublishOptions(
+        dtx: false,
+        red: true,
+        audioBitrate: 48000,
+      ),
+    ),
+  );
   EventsListener<RoomEvent>? events;
   final List<_ChatMsg> messages = [];
   final List<_Heart> hearts = [];
@@ -402,6 +444,12 @@ class _LiveHostScreenState extends State<LiveHostScreen> with _LiveRoomMixin<Liv
       return;
     }
     _startedAt = DateTime.now();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        duration: Duration(seconds: 5),
+        content: Text('Astuce : mets des écouteurs, et ne reste pas près d’un autre appareil connecté au live (écho).'),
+      ));
+    }
     LiveService().heartbeat(widget.session.live.id, 0);
     _beat = Timer.periodic(const Duration(seconds: 20), (_) => LiveService().heartbeat(widget.session.live.id, _viewers));
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -417,7 +465,26 @@ class _LiveHostScreenState extends State<LiveHostScreen> with _LiveRoomMixin<Liv
     return null;
   }
 
+  /// Masquer / afficher la caméra pendant le live : le son continue, les spectateurs voient ta photo.
+  bool _camBusy = false;
+  Future<void> _toggleCamera() async {
+    if (_camBusy) return;
+    _camBusy = true;
+    final next = !_camOn;
+    try {
+      await room.localParticipant?.setCameraEnabled(next);
+      _camOn = next;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Impossible de changer la caméra : $e')));
+      }
+    }
+    _camBusy = false;
+    if (mounted) setState(() {});
+  }
+
   Future<void> _flip() async {
+    if (!_camOn) return;
     for (final p in room.localParticipant?.videoTrackPublications ?? <LocalTrackPublication<LocalVideoTrack>>[]) {
       final t = p.track;
       if (t != null) {
@@ -482,8 +549,10 @@ class _LiveHostScreenState extends State<LiveHostScreen> with _LiveRoomMixin<Liv
           Stack(
             fit: StackFit.expand,
             children: [
-              if (video != null)
+              if (video != null && _camOn)
                 VideoTrackRenderer(video, fit: VideoViewFit.cover, mirrorMode: _front ? VideoViewMirrorMode.mirror : VideoViewMirrorMode.off)
+              else if (!_camOn)
+                _cameraOffCover(widget.session.live.userPhoto, widget.session.live.userName, 'Caméra masquée', 'Les spectateurs t’entendent toujours.')
               else
                 const ColoredBox(color: Color(0xFF111111)),
               const IgnorePointer(
@@ -554,11 +623,7 @@ class _LiveHostScreenState extends State<LiveHostScreen> with _LiveRoomMixin<Liv
                           const SizedBox(width: 18),
                           _ctl(Icons.cameraswitch_rounded, 'Retourner', _flip),
                           const SizedBox(width: 18),
-                          _ctl(_camOn ? Icons.videocam_rounded : Icons.videocam_off_rounded, _camOn ? 'Caméra' : 'Caméra off', () async {
-                            _camOn = !_camOn;
-                            await room.localParticipant?.setCameraEnabled(_camOn);
-                            if (mounted) setState(() {});
-                          }, off: !_camOn),
+                          _ctl(_camOn ? Icons.videocam_rounded : Icons.videocam_off_rounded, _camOn ? 'Masquer' : 'Afficher', _toggleCamera, off: !_camOn),
                         ],
                       ),
                     ),
@@ -610,6 +675,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with _LiveRoomMixin
   final TextEditingController _input = TextEditingController();
   bool _hostLeft = false;
   bool _joining = true;
+  bool _soundOn = true;
 
   @override
   void onExtraEvents(EventsListener<RoomEvent> l) {
@@ -628,10 +694,39 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with _LiveRoomMixin
     try {
       final s = await LiveService().join(widget.live.id);
       await connectRoom(s.url, s.token);
+      // Son par le haut-parleur (et pas l'écouteur du téléphone)
+      try {
+        await Hardware.instance.setSpeakerphoneOn(true);
+      } catch (_) {}
     } on LiveException catch (e) {
       if (mounted) setState(() => error = e.message);
     }
     if (mounted) setState(() => _joining = false);
+  }
+
+  /// Le présentateur a masqué sa caméra (sa piste vidéo existe mais est en pause).
+  bool get _hostCameraOff {
+    for (final p in room.remoteParticipants.values) {
+      final pubs = p.videoTrackPublications.toList();
+      if (pubs.isNotEmpty && pubs.every((x) => x.muted)) return true;
+    }
+    return false;
+  }
+
+  Future<void> _toggleSound() async {
+    _soundOn = !_soundOn;
+    for (final p in room.remoteParticipants.values) {
+      for (final pub in p.audioTrackPublications) {
+        try {
+          if (_soundOn) {
+            await pub.track?.enable();
+          } else {
+            await pub.track?.disable();
+          }
+        } catch (_) {}
+      }
+    }
+    if (mounted) setState(() {});
   }
 
   VideoTrack? get _hostVideo {
@@ -668,6 +763,8 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with _LiveRoomMixin
           children: [
             if (video != null && !ended)
               VideoTrackRenderer(video, fit: VideoViewFit.cover)
+            else if (_hostCameraOff && !ended)
+              _cameraOffCover(live.userPhoto, live.userName, 'Caméra masquée', 'Tu entends toujours le présentateur.')
             else
               const ColoredBox(color: Color(0xFF0B0714)),
             const IgnorePointer(
@@ -686,7 +783,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with _LiveRoomMixin
               _centerMessage(Icons.sensors_off_rounded, error!)
             else if (ended)
               _centerMessage(Icons.sensors_off_rounded, 'Le live est terminé.')
-            else if (_joining || (connected && video == null))
+            else if (_joining || (connected && video == null && !_hostCameraOff))
               Center(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   const CircularProgressIndicator(color: ReemColors.primary),
@@ -722,6 +819,11 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with _LiveRoomMixin
                         const SizedBox(width: 6),
                         _ViewersChip(room.remoteParticipants.length),
                         const SizedBox(width: 6),
+                        GestureDetector(
+                          onTap: _toggleSound,
+                          child: Icon(_soundOn ? Icons.volume_up_rounded : Icons.volume_off_rounded, color: Colors.white, size: 26, shadows: reemTextShadow),
+                        ),
+                        const SizedBox(width: 8),
                         GestureDetector(
                           onTap: () => Navigator.pop(context),
                           child: const Icon(Icons.close_rounded, color: Colors.white, size: 30, shadows: reemTextShadow),

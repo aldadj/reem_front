@@ -9,6 +9,7 @@ import '../theme/reem_logo.dart';
 import '../services/auth_service.dart';
 import '../services/google_sign_in_service.dart';
 import '../services/session_manager.dart';
+import 'confirm_code_screen.dart';
 import 'feed_screen.dart';
 import 'login_screen.dart';
 
@@ -24,6 +25,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final _phoneController = TextEditingController();
   bool _isLoading = false;
   String _errorMessage = '';
   Uint8List? _photoBytes;
@@ -71,6 +73,7 @@ class _AuthScreenState extends State<AuthScreen> {
         _passwordController.text,
         imageBytes: _photoBytes,
         imageName: _photoName,
+        phone: _phoneController.text,
       );
 
       if (response != null && response.containsKey('access_token')) {
@@ -112,7 +115,21 @@ class _AuthScreenState extends State<AuthScreen> {
         return;
       }
 
-      final response = await _authService.loginWithGoogle(googleIdToken);
+      var response = await _authService.loginWithGoogle(googleIdToken);
+
+      // Première connexion (aucun compte avec cet e-mail) : confirmation par code reçu par e-mail
+      if (response != null && response['needs_code'] == true) {
+        if (!mounted) return;
+        final ticket = '${response['ticket']}';
+        final email = '${response['email']}';
+        response = await Navigator.of(context).push<Map<String, dynamic>>(
+          MaterialPageRoute(builder: (_) => ConfirmCodeScreen(ticket: ticket, email: email)),
+        );
+        if (response == null) {
+          if (mounted) setState(() => _errorMessage = 'Création du compte annulée.');
+          return;
+        }
+      }
 
       if (response != null && response.containsKey('access_token')) {
         _sessionManager.setSession(
@@ -235,6 +252,19 @@ class _AuthScreenState extends State<AuthScreen> {
                   hintText: 'Email',
                   hintStyle: TextStyle(color: context.reem.textMuted),
                   prefixIcon: Icon(Icons.email, color: context.reem.textMuted),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Champ Téléphone (facultatif) : sert à retrouver ton compte
+              TextField(
+                controller: _phoneController,
+                style: TextStyle(color: context.reem.text),
+                keyboardType: TextInputType.phone,
+                decoration: InputDecoration(
+                  hintText: 'Téléphone (facultatif)',
+                  hintStyle: TextStyle(color: context.reem.textMuted),
+                  prefixIcon: Icon(Icons.phone, color: context.reem.textMuted),
                 ),
               ),
               const SizedBox(height: 16),

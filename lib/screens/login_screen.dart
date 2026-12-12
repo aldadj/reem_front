@@ -4,8 +4,10 @@ import '../theme/reem_logo.dart';
 import '../services/auth_service.dart';
 import '../services/google_sign_in_service.dart';
 import '../services/session_manager.dart';
+import 'confirm_code_screen.dart';
 import 'feed_screen.dart';
 import 'auth_screen.dart';
+import 'forgot_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -80,7 +82,21 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      final response = await _authService.loginWithGoogle(googleIdToken);
+      var response = await _authService.loginWithGoogle(googleIdToken);
+
+      // Première connexion (aucun compte avec cet e-mail) : confirmation par code reçu par e-mail
+      if (response != null && response['needs_code'] == true) {
+        if (!mounted) return;
+        final ticket = '${response['ticket']}';
+        final email = '${response['email']}';
+        response = await Navigator.of(context).push<Map<String, dynamic>>(
+          MaterialPageRoute(builder: (_) => ConfirmCodeScreen(ticket: ticket, email: email)),
+        );
+        if (response == null) {
+          if (mounted) setState(() => _errorMessage = 'Création du compte annulée.');
+          return;
+        }
+      }
 
       if (response != null && response.containsKey('access_token')) {
         _sessionManager.setSession(
@@ -190,7 +206,18 @@ class _LoginScreenState extends State<LoginScreen> {
                   prefixIcon: Icon(Icons.lock, color: context.reem.textMuted),
                 ),
               ),
-              const SizedBox(height: 24),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _isLoading
+                      ? null
+                      : () => Navigator.of(context).push(
+                            MaterialPageRoute(builder: (_) => ForgotPasswordScreen(initialEmail: _emailController.text.trim())),
+                          ),
+                  child: Text('Mot de passe oublié ?', style: TextStyle(color: context.reem.textMuted)),
+                ),
+              ),
+              const SizedBox(height: 12),
 
               // Message d'erreur
               if (_errorMessage.isNotEmpty)

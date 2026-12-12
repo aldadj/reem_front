@@ -40,6 +40,7 @@ class AuthService {
     String? imagePath,
     Uint8List? imageBytes,
     String? imageName,
+    String? phone,
   }) async {
     try {
       final request = http.MultipartRequest(
@@ -54,6 +55,7 @@ class AuthService {
       request.fields['name'] = name;
       request.fields['email'] = email;
       request.fields['password'] = password;
+      if (phone != null && phone.trim().isNotEmpty) request.fields['phone'] = phone.trim();
 
       if (imageBytes != null) {
         request.files.add(
@@ -217,7 +219,8 @@ class AuthService {
       );
 
       if (response.statusCode == 200 ||
-          response.statusCode == 201) {
+          response.statusCode == 201 ||
+          response.statusCode == 202) {
         return jsonDecode(response.body);
       }
 
@@ -228,4 +231,36 @@ class AuthService {
       rethrow;
     }
   }
+
+  Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body, String fallbackError) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl$path'),
+      headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+      body: jsonEncode(body),
+    );
+    Map<String, dynamic> data = {};
+    try {
+      final d = jsonDecode(response.body);
+      if (d is Map<String, dynamic>) data = d;
+    } catch (_) {}
+    if (response.statusCode >= 200 && response.statusCode < 300) return data;
+    throw (data['message'] ?? fallbackError).toString();
+  }
+
+  /// Confirme le code reçu par e-mail à la première connexion Google : crée le compte et connecte.
+  Future<Map<String, dynamic>> confirmGoogle(String ticket, String code) =>
+      _post('/google-confirm', {'ticket': ticket, 'code': code}, 'Code invalide ou expiré.');
+
+  /// Renvoie un code ; la réponse contient un nouveau « ticket » à utiliser ensuite.
+  Future<Map<String, dynamic>> resendCode(String ticket) => _post('/auth/code/resend', {'ticket': ticket}, 'Impossible de renvoyer le code.');
+
+  /// Mot de passe oublié : e-mail ou numéro de téléphone du compte.
+  Future<Map<String, dynamic>> forgotPassword(String identifier) =>
+      _post('/password/forgot', {'identifier': identifier}, 'Impossible d’envoyer le code pour le moment.');
+
+  Future<Map<String, dynamic>> resetPassword(String ticket, String code, String password, String confirmation) => _post(
+        '/password/reset',
+        {'ticket': ticket, 'code': code, 'password': password, 'password_confirmation': confirmation},
+        'Impossible de modifier le mot de passe.',
+      );
 }
