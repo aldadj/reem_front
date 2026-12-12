@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:livekit_client/livekit_client.dart';
@@ -279,8 +280,8 @@ Widget _cameraOffCover(String? photoPath, String name, String title, String subt
 
 /// Connexion LiveKit + chat / cœurs partagés par le présentateur et les spectateurs.
 mixin _LiveRoomMixin<T extends StatefulWidget> on State<T> {
-  // Voix claire : annulation d'écho, réduction du bruit et gain automatique activés ; flux audio de bonne qualité
-  // avec redondance (RED) pour que les micro-coupures du réseau ne « répètent » ni ne déforment la voix.
+  // Réglages audio standards (annulation d'écho, réduction du bruit, gain automatique) : ce sont ceux du
+  // navigateur / du téléphone, qui marchent partout. Pas d'options expérimentales (elles pouvaient couper le son).
   final Room room = Room(
     roomOptions: const RoomOptions(
       adaptiveStream: true,
@@ -289,12 +290,6 @@ mixin _LiveRoomMixin<T extends StatefulWidget> on State<T> {
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,
-        highPassFilter: true,
-        typingNoiseDetection: true,
-      ),
-      defaultAudioPublishOptions: AudioPublishOptions(
-        dtx: false,
-        red: true,
       ),
     ),
   );
@@ -319,7 +314,8 @@ mixin _LiveRoomMixin<T extends StatefulWidget> on State<T> {
         ..on<TrackUnsubscribedEvent>((_) => _refresh())
         ..on<LocalTrackPublishedEvent>((_) => _refresh())
         ..on<TrackMutedEvent>((_) => _refresh())
-        ..on<TrackUnmutedEvent>((_) => _refresh());
+        ..on<TrackUnmutedEvent>((_) => _refresh())
+        ..on<ActiveSpeakersChangedEvent>((_) => _refresh());
       onExtraEvents(events!);
       await room.connect(url, token);
       connected = true;
@@ -610,6 +606,20 @@ class _LiveHostScreenState extends State<LiveHostScreen> with _LiveRoomMixin<Liv
                       child: SizedBox(height: 190, child: _ChatList(messages)),
                     ),
                     Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Text(
+                        !_micOn
+                            ? 'Micro coupé'
+                            : (room.localParticipant?.isSpeaking == true ? '● Ta voix est bien captée' : 'Parle : ce voyant s’allume si le micro fonctionne'),
+                        style: TextStyle(
+                          color: !_micOn ? ReemColors.like : (room.localParticipant?.isSpeaking == true ? const Color(0xFF3DDC84) : Colors.white70),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          shadows: reemTextShadow,
+                        ),
+                      ),
+                    ),
+                    Padding(
                       padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -675,6 +685,14 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with _LiveRoomMixin
   bool _hostLeft = false;
   bool _joining = true;
   bool _soundOn = true;
+  bool _needAudioTap = kIsWeb;
+
+  Future<void> _enableAudio() async {
+    try {
+      await room.startAudio();
+    } catch (_) {}
+    if (mounted) setState(() => _needAudioTap = false);
+  }
 
   @override
   void onExtraEvents(EventsListener<RoomEvent> l) {
@@ -693,9 +711,9 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with _LiveRoomMixin
     try {
       final s = await LiveService().join(widget.live.id);
       await connectRoom(s.url, s.token);
-      // Son par le haut-parleur (et pas l'écouteur du téléphone)
+      // Navigateur : le son ne démarre qu'après un toucher (on essaie, sinon le bouton « Activer le son » s'affiche)
       try {
-        await Hardware.instance.setSpeakerphoneOn(true);
+        await room.startAudio();
       } catch (_) {}
     } on LiveException catch (e) {
       if (mounted) setState(() => error = e.message);
@@ -890,6 +908,22 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with _LiveRoomMixin
             ),
             _FloatingHearts(hearts),
             _GiftOverlay(giftFx),
+            if (_needAudioTap && error == null && !ended)
+              Align(
+                alignment: const Alignment(0, -0.35),
+                child: GestureDetector(
+                  onTap: _enableAudio,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                    decoration: BoxDecoration(color: ReemColors.primary, borderRadius: BorderRadius.circular(30)),
+                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.volume_up_rounded, color: Colors.white),
+                      SizedBox(width: 8),
+                      Text('Touche pour activer le son', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                    ]),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

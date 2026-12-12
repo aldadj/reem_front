@@ -600,6 +600,7 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
   late int _i = widget.start;
   late List<Map<String, dynamic>> _eps = widget.episodes;
   StreamSubscription<bool>? _doneSub;
+  bool _listOpen = false;
 
   @override
   void initState() {
@@ -641,6 +642,80 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
     if (n < 0 || n >= _eps.length || !mounted) return;
     setState(() => _i = n);
     _open();
+  }
+
+  /// Choix d'un épisode dans la liste : la liste se referme et l'épisode se lit
+  void _pick(int n) {
+    if (n < 0 || n >= _eps.length || !mounted) return;
+    setState(() {
+      _listOpen = false;
+      _i = n;
+    });
+    _open();
+  }
+
+  Widget _episodePanel(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height * 0.5;
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: height,
+      child: GestureDetector(
+        onTap: () {}, // un toucher dans la liste ne doit pas mettre la vidéo en pause
+        child: Material(
+          color: const Color(0xF2120B1F),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 6, 0),
+                child: Row(children: [
+                  Expanded(
+                    child: Text('Saison · ${_eps.length} épisode${_eps.length > 1 ? 's' : ''}',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+                  ),
+                  IconButton(onPressed: () => setState(() => _listOpen = false), icon: const Icon(Icons.close_rounded, color: Colors.white)),
+                ]),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  itemCount: _eps.length,
+                  itemBuilder: (context, n) {
+                    final e = _eps[n];
+                    final current = n == _i;
+                    final thumb = absoluteMediaUrl('${e['thumbnail_path'] ?? ''}');
+                    final seconds = int.tryParse('${e['duration_seconds'] ?? 0}') ?? 0;
+                    return ListTile(
+                      selected: current,
+                      selectedTileColor: ReemColors.primary.withOpacity(0.25),
+                      onTap: () => _pick(n),
+                      leading: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: SizedBox(
+                          width: 44,
+                          height: 58,
+                          child: thumb != null
+                              ? Image.network(thumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: Colors.white12, child: Center(child: Text('${n + 1}', style: const TextStyle(color: Colors.white))))) 
+                              : ColoredBox(color: Colors.white12, child: Center(child: Text('${n + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)))),
+                        ),
+                      ),
+                      title: Text('${e['title'] ?? 'Épisode ${n + 1}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: current ? Colors.white : Colors.white70, fontWeight: current ? FontWeight.w900 : FontWeight.w600)),
+                      subtitle: seconds > 0 ? Text(_fmt(seconds), style: const TextStyle(color: Colors.white38, fontSize: 12)) : null,
+                      trailing: e['locked'] == true
+                          ? const Icon(Icons.lock_rounded, color: ReemColors.gold, size: 20)
+                          : (current ? const Icon(Icons.play_arrow_rounded, color: ReemColors.primary) : null),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -691,6 +766,11 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
                       IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
                       Expanded(child: Text('${widget.title} · ${ep['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, shadows: reemTextShadow))),
                       Text('${_i + 1}/${_eps.length}', style: const TextStyle(color: Colors.white70)),
+                      IconButton(
+                        tooltip: 'Épisodes',
+                        onPressed: () => setState(() => _listOpen = !_listOpen),
+                        icon: const Icon(Icons.view_list_rounded, color: Colors.white),
+                      ),
                     ]),
                   ),
                   const Spacer(),
@@ -705,6 +785,7 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
                 ],
               ),
             ),
+            if (_listOpen) _episodePanel(context),
           ],
         ),
       ),

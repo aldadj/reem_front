@@ -26,6 +26,8 @@ import '../services/inbox_service.dart';
 import '../services/live_service.dart';
 import 'live_screens.dart';
 import 'mini_dramas_screen.dart';
+import '../services/feed_promo_service.dart';
+import '../widgets/feed_promo_item.dart';
 import 'tools_screens.dart';
 import 'economy_screens.dart';
 import 'market_screens.dart';
@@ -50,6 +52,7 @@ class FeedScreen extends StatefulWidget {
 
 class _FeedScreenState extends State<FeedScreen> {
   List<dynamic> _videos = [];
+  List<Map<String, dynamic>> _promos = []; // articles à vendre + 1er épisode des mini-dramas
   List<dynamic> _friendsVideos = [];
   List<dynamic> _followingVideos = []; // vidéos des comptes que je suis
   List<dynamic> _exploreVideos = [];
@@ -108,6 +111,7 @@ class _FeedScreenState extends State<FeedScreen> {
     _tabsControllerAuth = _sessionManager.isAuthenticated;
     _mobileTabsController = PageController(initialPage: _tabsControllerAuth ? 2 : 1);
     _fetchVideos();
+    _loadPromos();
     _fetchUnreadNotificationsCount();
     if (_sessionManager.isAuthenticated) {
       _fetchStories();
@@ -129,6 +133,26 @@ class _FeedScreenState extends State<FeedScreen> {
         'Accept': 'application/json',
         if (_sessionManager.isAuthenticated) 'Authorization': 'Bearer ${_sessionManager.authToken}',
       };
+
+  Future<void> _loadPromos() async {
+    final list = await FeedPromoService.fetch();
+    if (mounted && list.isNotEmpty) setState(() => _promos = list);
+  }
+
+  /// Glisse une publication (article / mini drama) toutes les 5 vidéos, sans toucher aux listes d'origine
+  List<dynamic> _withPromos(List<dynamic> base) {
+    if (_promos.isEmpty || base.length < 4) return base;
+    final out = <dynamic>[];
+    var p = 0;
+    for (var i = 0; i < base.length; i++) {
+      out.add(base[i]);
+      if ((i + 1) % 5 == 0) {
+        out.add(_promos[p % _promos.length]);
+        p++;
+      }
+    }
+    return out;
+  }
 
   Future<void> _fetchVideos() async {
     setState(() => _isLoading = true);
@@ -1771,12 +1795,13 @@ class _FeedScreenState extends State<FeedScreen> {
 
   Widget _buildMobilePagerBody(int tab) {
 
-    final videos = switch (tab) {
+    final baseVideos = switch (tab) {
       0 => _exploreVideos,
       1 => _friendsVideos,
       3 => _followingVideos,
       _ => _videos,
     };
+    final videos = (tab == 0 || tab == 2) ? _withPromos(baseVideos) : baseVideos;
     final isLoading = switch (tab) {
       0 => _isLoadingExplore,
       1 => false,
@@ -1797,9 +1822,20 @@ class _FeedScreenState extends State<FeedScreen> {
         if (tab == _mobileFeedTabIndex) _visibleVideoIndex.value = index;
         if (tab == 2 && index < videos.length && index >= videos.length - 3) _loadMoreVideos();
       },
-      itemBuilder: (context, index) => VideoPlayerItem(
+      itemBuilder: (context, index) {
+        final raw = _loopedAt('m$tab', videos, index);
+        if (raw is Map && raw['__promo'] != null) {
+          return FeedPromoItem(
+            key: ValueKey('promo-$tab-$index-${raw['promo_key']}'),
+            promo: Map<String, dynamic>.from(raw),
+            feedVisible: _mobileTabVisibility[tab],
+            visibleVideoIndex: _visibleVideoIndex,
+            itemIndex: index,
+          );
+        }
+        return VideoPlayerItem(
         isFeedItem: true,
-        video: _toVideoModel(Map<String, dynamic>.from(_loopedAt('m$tab', videos, index) as Map)),
+        video: _toVideoModel(Map<String, dynamic>.from(raw as Map)),
         feedVisible: _mobileTabVisibility[tab],
         visibleVideoIndex: _visibleVideoIndex,
         itemIndex: index,
@@ -1815,7 +1851,8 @@ class _FeedScreenState extends State<FeedScreen> {
           final at = tabs.indexOf(tab);
           if (at > 0) _activateMobileFeedTab(tabs[at - 1], animate: true);
         },
-      ),
+      );
+      },
     );
   }
 
@@ -1859,7 +1896,7 @@ class _FeedScreenState extends State<FeedScreen> {
     final urls = <String>[];
     for (var i = index + 1; i < index + 8 && urls.length < 4; i++) {
       final raw = loopKey.isEmpty ? (i < videos.length ? videos[i] : null) : _loopedAt(loopKey, videos, i);
-      if (raw is! Map) continue;
+      if (raw is! Map || raw['__promo'] != null) continue;
       try {
         final url = _toVideoModel(Map<String, dynamic>.from(raw)).videoUrl;
         if (url.startsWith('http')) urls.add(url);
@@ -1917,7 +1954,7 @@ class _FeedScreenState extends State<FeedScreen> {
       return _buildEmptyState();
     }
 
-    final shuffledVideos = List<dynamic>.from(sourceVideos);
+    final shuffledVideos = (!forceExplore && _currentBottomIndex == 0) ? _withPromos(sourceVideos) : List<dynamic>.from(sourceVideos);
 
     return RefreshIndicator(
         onRefresh: forceExplore
@@ -1942,6 +1979,15 @@ class _FeedScreenState extends State<FeedScreen> {
         itemBuilder: (context, index) {
           final loopKey = 'd${forceExplore ? 'x' : _currentBottomIndex}-$_desktopSection';
           final video = _loopedAt(loopKey, shuffledVideos, index);
+          if (video is Map && video['__promo'] != null) {
+            return FeedPromoItem(
+              key: ValueKey('promo-d-$index-${video['promo_key']}'),
+              promo: Map<String, dynamic>.from(video),
+              feedVisible: _isFeedVisible,
+              visibleVideoIndex: _visibleVideoIndex,
+              itemIndex: index,
+            );
+          }
           return VideoPlayerItem(
             isFeedItem: true,
             video: _toVideoModel(video),
