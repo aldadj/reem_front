@@ -96,6 +96,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   bool _saving = false;
   bool _playing = false;
   bool _restartingLoop = false;
+  int _lastTrimSeekUs = 0;
+  Timer? _imageTimer;
 
   int _filterIndex = 0;
   String _filterGroup = 'Tous';
@@ -155,6 +157,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     _musicPosSub?.cancel();
     _musicDurSub?.cancel();
     _musicPlayer?.dispose();
+    _imageTimer?.cancel();
     _playhead.dispose();
     if (kIsWeb) applyVideoLook(null); // retire le filtre des autres vidéos de la page
     for (final url in _blobUrls) {
@@ -180,6 +183,54 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       music.play();
     } else {
       music.pause();
+    }
+  }
+
+  // ----- Musique continue sur toute la vidéo montée (elle ne repart pas à chaque morceau) -----
+
+  // Durée des clips placés avant celui-ci = où il commence sur la ligne de montage
+  double _offsetMs(int index) {
+    var total = 0.0;
+    for (var i = 0; i < index && i < _clips.length; i++) {
+      total += _clips[i].lengthMs;
+    }
+    return total;
+  }
+
+  // Place la musique là où elle doit être pour cet instant de la vidéo montée
+  void _seekMusicTo(double timelineMs) {
+    final m = _musicPlayer;
+    if (m == null) return;
+    final from = _musicStartMs.toDouble();
+    final end = (_musicEndMs > _musicStartMs ? _musicEndMs : _musicSongMs.round()).toDouble();
+    var t = from + math.max(0.0, timelineMs);
+    if (end > from && t >= end) t = from + ((t - from) % (end - from));
+    m.seek(Duration(milliseconds: t.round()));
+  }
+
+  // Instant actuel sur la ligne de montage
+  double _timelineNowMs() {
+    final clip = _clip;
+    if (clip == null) return 0;
+    final inClip = clip.isImage ? 0.0 : (_playhead.value - clip.startMs).clamp(0.0, clip.lengthMs).toDouble();
+    return _offsetMs(_sel) + inClip;
+  }
+
+  // Fin d'un clip : on enchaîne avec le suivant (la musique continue) ; après le dernier, tout recommence
+  Future<void> _advance() async {
+    if (_restartingLoop || _clips.isEmpty) return;
+    _restartingLoop = true;
+    try {
+      final next = _sel + 1 < _clips.length ? _sel + 1 : 0;
+      if (next == 0) _seekMusicTo(0);
+      if (_clips.length > 1) {
+        await _selectClip(next, auto: true);
+      } else {
+        final clip = _clips[0];
+        if (!clip.isImage) await _player.seek(Duration(milliseconds: clip.startMs.round()));
+      }
+    } finally {
+      _restartingLoop = false;
     }
   }
 
@@ -401,13 +452,22 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     }
   }
 
-  Future<void> _selectClip(int index) async {
+  Future<void> _selectClip(int index, {bool auto = false}) async {
     if (index < 0 || index >= _clips.length) return;
+    _imageTimer?.cancel();
     setState(() => _sel = index);
     final clip = _clips[index];
+    // Choix à la main : la musique se place à l'endroit correspondant de la vidéo montée
+    if (!auto) _seekMusicTo(_offsetMs(index));
     if (clip.isImage) {
       await _player.pause();
       _musicPlayer?.play();
+      // Lecture enchaînée : la photo reste affichée sa durée, puis on passe au clip suivant
+      if (auto && _clips.length > 1) {
+        _imageTimer = Timer(Duration(milliseconds: clip.lengthMs.round()), () {
+          if (mounted && _sel == index) _advance();
+        });
+      }
       return;
     }
     final source = (kIsWeb && clip.url != null) ? clip.url! : Uri.file(clip.path).toString();
@@ -500,10 +560,16 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       clip.endMs = end;
     });
     if (!clip.isImage && index == _sel) {
-      _player.pause();
+      if (_player.state.playing) _player.pause();
+      _musicPlayer?.pause();
       final double shown = startChanged ? start : (end - 150).clamp(start, end).toDouble();
-      _player.seek(Duration(milliseconds: shown.round()));
       _playhead.value = shown;
+      // Un déplacement de l'image toutes les 100 ms au plus : la poignée suit le doigt sans saccade
+      final now = DateTime.now().microsecondsSinceEpoch;
+      if (now - _lastTrimSeekUs >= 100000) {
+        _lastTrimSeekUs = now;
+        _player.seek(Duration(milliseconds: shown.round()));
+      }
     }
   }
 
@@ -511,6 +577,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     if (index != _sel || index >= _clips.length) return;
     final clip = _clips[index];
     if (clip.isImage) return;
+    _seekMusicTo(_offsetMs(index));
     _player.seek(Duration(milliseconds: clip.startMs.round()));
     _player.play();
   }
@@ -520,6 +587,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     if (clip == null || clip.isImage) return;
     _playhead.value = ms;
     _player.seek(Duration(milliseconds: ms.round()));
+    _seekMusicTo(_offsetMs(_sel) + (ms - clip.startMs));
   }
 
   void _onPosition(Duration position) {
@@ -527,10 +595,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     if (!mounted || clip == null || clip.isImage || _restartingLoop) return;
     _playhead.value = position.inMilliseconds.toDouble();
     if (_player.state.playing && position.inMilliseconds >= clip.endMs) {
-      _restartingLoop = true;
-      _player
-          .seek(Duration(milliseconds: clip.startMs.round()))
-          .whenComplete(() => _restartingLoop = false);
+      _advance();
     }
   }
 
@@ -675,7 +740,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   }
 
   void _onMusicRangeEnd() {
-    _musicPlayer?.seek(Duration(milliseconds: _musicStartMs));
+    _seekMusicTo(_timelineNowMs());
+    if (_player.state.playing) _musicPlayer?.play();
   }
 
   void _toggleOriginal() {

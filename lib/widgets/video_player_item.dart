@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'smooth_progress_bar.dart';
 import '../widgets/story_ring.dart';
 import '../utils/platform_helper.dart';
 import '../theme/reem_theme.dart';
@@ -160,7 +161,12 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
       }
     });
     _positionSubscription = player.stream.position.listen((position) {
-      if (mounted) setState(() => _position = position);
+      // Mobile : la barre d'avancement se dessine seule (plus de reconstruction de toute la vidéo à chaque image)
+      if (mounted && MediaQuery.sizeOf(context).width >= 768) {
+        setState(() => _position = position);
+      } else {
+        _position = position;
+      }
       // Une vue est comptée après 2 secondes de lecture réelle
       if (!_viewSent && _isPlaying && position >= const Duration(seconds: 2)) {
         _viewSent = true;
@@ -1646,42 +1652,11 @@ void _applyStoredInteraction() {
   // Ligne d'avancement fine, sans fond, collée en bas de la vidéo
   // (juste au-dessus des boutons Accueil, Amis...). On peut la toucher ou la faire glisser.
   Widget _buildProgressLine() {
-    final durationMs = _duration.inMilliseconds;
-    final progress = durationMs > 0 ? (_position.inMilliseconds / durationMs).clamp(0.0, 1.0) : 0.0;
-
     return Positioned(
       left: 0,
       right: 0,
       bottom: MediaQuery.paddingOf(context).bottom,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          void seekTo(double dx) {
-            if (durationMs <= 0 || constraints.maxWidth <= 0) return;
-            final fraction = (dx / constraints.maxWidth).clamp(0.0, 1.0);
-            player.seek(Duration(milliseconds: (durationMs * fraction).round()));
-          }
-
-          return GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTapDown: (details) => seekTo(details.localPosition.dx),
-            onHorizontalDragUpdate: (details) => seekTo(details.localPosition.dx),
-            child: SizedBox(
-              height: 20,
-              child: Align(
-                alignment: Alignment.bottomLeft,
-                child: Container(
-                  height: 2.5,
-                  width: constraints.maxWidth * progress,
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    boxShadow: [BoxShadow(color: Color(0x66000000), blurRadius: 2)],
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
+      child: SmoothProgressBar(player: player),
     );
   }
 

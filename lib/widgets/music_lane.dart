@@ -49,6 +49,7 @@ class MusicLane extends StatelessWidget {
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
+              dragStartBehavior: DragStartBehavior.down,
               onHorizontalDragUpdate: (d) {
                 // le contenu suit le doigt : glisser vers la droite = un passage plus tôt dans la chanson
                 final deltaMs = -d.delta.dx / pps * 1000;
@@ -101,6 +102,35 @@ class MusicLane extends StatelessWidget {
               ),
             ),
           ),
+          // Poignée de gauche : début du passage dans la chanson
+          Positioned(
+            left: -10,
+            top: 0,
+            bottom: 0,
+            width: 28,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              dragStartBehavior: DragStartBehavior.down,
+              onHorizontalDragUpdate: (d) {
+                final s = (startMs + d.delta.dx / pps * 1000).clamp(0.0, endMs - _minMs).toDouble();
+                onChange(s, endMs);
+              },
+              onHorizontalDragEnd: (_) => onChangeEnd(),
+              onHorizontalDragCancel: onChangeEnd,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Container(
+                  width: 14,
+                  height: height,
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.horizontal(left: Radius.circular(7)),
+                  ),
+                  child: const Center(child: Icon(Icons.drag_indicator_rounded, size: 12, color: Color(0xFF3B2A7A))),
+                ),
+              ),
+            ),
+          ),
           // Poignée de droite : durée du passage
           Positioned(
             right: -10,
@@ -109,6 +139,7 @@ class MusicLane extends StatelessWidget {
             width: 28,
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
+              dragStartBehavior: DragStartBehavior.down,
               onHorizontalDragUpdate: (d) {
                 final limit = math.min(songMs, startMs + math.max(videoMs, _minMs));
                 final e = (endMs + d.delta.dx / pps * 1000).clamp(startMs + _minMs, limit).toDouble();

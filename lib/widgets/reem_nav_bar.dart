@@ -48,7 +48,6 @@ class ReemNavBar extends StatelessWidget {
   final ValueChanged<int> onTap;
   final int messagesBadge;
 
-  static const double _radius = 26;
   static const double _sidePadding = 8;
 
   static const List<_NavSpec> _specs = [
@@ -67,48 +66,29 @@ class ReemNavBar extends StatelessWidget {
     final contentWidth = math.min(screenWidth, 560.0);
     final slotWidth = (contentWidth - _sidePadding * 2) / _specs.length;
 
-    final barColor = isDark ? const Color(0xFF120E1D) : Colors.white;
-    final activeColor = Colors.white;
+    final barColor = isDark ? const Color(0xFF0B0813) : Colors.white;
+    final activeColor = isDark ? Colors.white : const Color(0xFF0F1424);
     final idleColor = isDark ? const Color(0xB3FFFFFF) : const Color(0xB30F1424);
 
     final showIndicator = currentIndex != 2;
-    final pillWidth = slotWidth - 8;
-    final pillLeft = _sidePadding + currentIndex * slotWidth + (slotWidth - pillWidth) / 2;
-
+    
     final inner = SizedBox(
       width: contentWidth,
       height: kReemNavHeight,
       child: Stack(
         children: [
-          // Pastille qui glisse vers l'onglet choisi (avec un petit dépassement = rebond)
+          // Trait de couleur qui glisse au-dessus de l'onglet choisi
           AnimatedPositioned(
-            duration: const Duration(milliseconds: 480),
-            curve: Curves.easeOutBack,
-            left: pillLeft,
-            top: 7,
-            width: pillWidth,
-            height: kReemNavHeight - 14,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+            left: _sidePadding + currentIndex * slotWidth + (slotWidth - 28) / 2,
+            top: 0,
+            width: 28,
+            height: 3,
             child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 200),
+              duration: const Duration(milliseconds: 160),
               opacity: showIndicator ? 1 : 0,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [ReemColors.primary, Color(0xFFC46BC9), ReemColors.accent],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: ReemColors.primary.withValues(alpha: 0.40),
-                      blurRadius: 14,
-                      spreadRadius: -3,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-              ),
+              child: const DecoratedBox(decoration: BoxDecoration(gradient: ReemColors.gradient)),
             ),
           ),
           Padding(
@@ -140,28 +120,14 @@ class ReemNavBar extends StatelessWidget {
     final bar = DecoratedBox(
       decoration: BoxDecoration(
         color: barColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(_radius)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.12),
-            blurRadius: 18,
-            offset: const Offset(0, -4),
-          ),
-        ],
+        border: Border(top: BorderSide(color: isDark ? const Color(0x24FFFFFF) : const Color(0x1F000000), width: 0.6)),
       ),
-      child: ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(_radius)),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              height: 2.5,
-              decoration: const BoxDecoration(gradient: ReemColors.gradient),
-            ),
-            Center(child: inner),
-            SizedBox(height: bottomSafe),
-          ],
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Center(child: inner),
+          SizedBox(height: bottomSafe),
+        ],
       ),
     );
 
@@ -417,26 +383,30 @@ class _PublishButtonState extends State<_PublishButton> with SingleTickerProvide
                 final grow = 1 + 0.16 * math.sin(math.pi * t);
                 return Transform.scale(
                   scale: grow,
-                  child: Container(
-                    width: 58,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      gradient: ReemColors.gradient,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.5), width: 1.2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: ReemColors.accent.withValues(alpha: 0.5),
-                          blurRadius: 14,
-                          offset: const Offset(0, 4),
+                  child: SizedBox(
+                    width: 52,
+                    height: 36,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(left: 0, top: 0, bottom: 0, right: 8, child: DecoratedBox(decoration: BoxDecoration(color: ReemColors.accent, borderRadius: BorderRadius.circular(6)))),
+                        Positioned(left: 8, top: 0, bottom: 0, right: 0, child: DecoratedBox(decoration: BoxDecoration(color: ReemColors.primary, borderRadius: BorderRadius.circular(6)))),
+                        Positioned(
+                          left: 4,
+                          right: 4,
+                          top: 0,
+                          bottom: 0,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6)),
+                            child: Transform.rotate(angle: angle, child: child),
+                          ),
                         ),
                       ],
                     ),
-                    child: Transform.rotate(angle: angle, child: child),
                   ),
                 );
               },
-              child: const Icon(Icons.add_rounded, color: Colors.white, size: 34),
+              child: const Icon(Icons.add_rounded, color: Color(0xFF0B0813), size: 28),
             ),
           ),
         ),

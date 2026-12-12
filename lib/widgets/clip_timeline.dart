@@ -141,8 +141,9 @@ class _ClipTimelineState extends State<ClipTimeline> {
 
     final playheadX = ((widget.playheadMs - clip.startMs) / 1000 * pps).clamp(0.0, width).toDouble();
 
-    return Padding(
+    return RepaintBoundary(
       key: key,
+      child: Padding(
       padding: const EdgeInsets.only(right: 3),
       child: SizedBox(
         width: width,
@@ -260,7 +261,7 @@ class _ClipTimelineState extends State<ClipTimeline> {
           ],
         ),
       ),
-    );
+    ));
   }
 
   Widget _handle({
@@ -270,6 +271,7 @@ class _ClipTimelineState extends State<ClipTimeline> {
   }) {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
+      dragStartBehavior: DragStartBehavior.down, // réagit dès le premier pixel, sans attendre le seuil de glissement
       onHorizontalDragUpdate: (d) => onDrag(d.delta.dx),
       onHorizontalDragEnd: (_) => onEnd(),
       onHorizontalDragCancel: onEnd,

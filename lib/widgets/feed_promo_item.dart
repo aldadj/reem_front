@@ -13,6 +13,7 @@ import '../services/session_manager.dart';
 import '../services/video_playback_coordinator.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
+import 'smooth_progress_bar.dart';
 
 /// Une page du fil d'accueil qui n'est pas une vidéo classique :
 ///  - `product` : un article de « Vendre sur REEM » avec un bouton Acheter ;
@@ -211,37 +212,49 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
           ),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 60, 16, 90),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _badge(Icons.storefront_rounded, 'Vendre sur REEM', ReemColors.accent),
-                  const Spacer(),
-                  Text('${p['title']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900, shadows: reemTextShadow)),
-                  const SizedBox(height: 4),
-                  Text('$price F CFA', style: const TextStyle(color: ReemColors.gold, fontSize: 24, fontWeight: FontWeight.w900, shadows: reemTextShadow)),
-                  if ((seller['name'] ?? '').toString().isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text('Vendu par ${seller['name']}${(p['city'] ?? '').toString().isNotEmpty ? ' · ${p['city']}' : ''}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 13, shadows: reemTextShadow)),
-                    ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton.icon(
-                      onPressed: _openProduct,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: ReemColors.accent,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+              padding: const EdgeInsets.fromLTRB(16, 56, 16, 0),
+              child: Align(alignment: Alignment.topLeft, child: _badge(Icons.storefront_rounded, 'Vendre sur REEM', ReemColors.accent)),
+            ),
+          ),
+          // Texte en bas à gauche : même place que les autres vidéos
+          Positioned(
+            left: 16,
+            bottom: 20,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.66),
+              child: IgnorePointer(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('${p['title']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800, shadows: reemTextShadow)),
+                    const SizedBox(height: 3),
+                    Text('$price F CFA', style: const TextStyle(color: ReemColors.gold, fontSize: 17, fontWeight: FontWeight.w900, shadows: reemTextShadow)),
+                    if ((seller['name'] ?? '').toString().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text('Vendu par ${seller['name']}${(p['city'] ?? '').toString().isNotEmpty ? ' · ${p['city']}' : ''}',
+                            style: const TextStyle(color: Colors.white70, fontSize: 12, shadows: reemTextShadow)),
                       ),
-                      icon: const Icon(Icons.shopping_bag_rounded),
-                      label: const Text('Acheter', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // Petit bouton « Acheter » à droite (même colonne que les boutons des autres vidéos)
+          Positioned(
+            right: 10,
+            bottom: 20,
+            child: GestureDetector(
+              onTap: _openProduct,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(color: ReemColors.accent, borderRadius: BorderRadius.circular(16)),
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.shopping_bag_rounded, color: Colors.white, size: 15),
+                  SizedBox(width: 4),
+                  Text('Acheter', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                ]),
               ),
             ),
           ),
@@ -283,52 +296,57 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
         ),
         SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 60, 16, 90),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _badge(Icons.movie_filter_rounded, 'Mini drama · Saison ${p['season_number'] ?? 1}', ReemColors.primary),
-                const Spacer(),
-                IgnorePointer(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${p['title']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900, shadows: reemTextShadow)),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${p['episode_title'] ?? 'Épisode 1'}${eps > 1 ? ' · $eps épisodes' : ''}${(user['name'] ?? '').toString().isNotEmpty ? ' · ${user['name']}' : ''}',
-                        style: const TextStyle(color: Colors.white70, fontSize: 13, shadows: reemTextShadow),
-                      ),
-                    ],
+            padding: const EdgeInsets.fromLTRB(16, 56, 16, 0),
+            child: Align(alignment: Alignment.topLeft, child: _badge(Icons.movie_filter_rounded, 'Mini drama · Saison ${p['season_number'] ?? 1}', ReemColors.primary)),
+          ),
+        ),
+        Positioned(
+          left: 16,
+          bottom: 20,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.66),
+            child: IgnorePointer(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('${p['title']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800, shadows: reemTextShadow)),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${p['episode_title'] ?? 'Épisode 1'}${eps > 1 ? ' · $eps épisodes' : ''}${(user['name'] ?? '').toString().isNotEmpty ? ' · ${user['name']}' : ''}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12, shadows: reemTextShadow),
                   ),
-                ),
-                const SizedBox(height: 12),
-                // Petit bouton « Suivant » toujours visible, à droite, fond transparent
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: GestureDetector(
-                    onTap: _opening ? null : _openSeason,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.35),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.white38),
-                      ),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        _opening
-                            ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.white))
-                            : const Icon(Icons.skip_next_rounded, color: Colors.white, size: 16),
-                        const SizedBox(width: 3),
-                        const Text('Suivant', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-                      ]),
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
+        // Petit bouton « Suivant » toujours visible, à droite, fond transparent
+        Positioned(
+          right: 10,
+          bottom: 20,
+          child: GestureDetector(
+            onTap: _opening ? null : _openSeason,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.black.withOpacity(0.35),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.white38),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                _opening
+                    ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.white))
+                    : const Icon(Icons.skip_next_rounded, color: Colors.white, size: 16),
+                const SizedBox(width: 3),
+                const Text('Suivant', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ),
+        ),
+        // Même barre d'avancement que toutes les vidéos
+        if (_player != null && MediaQuery.sizeOf(context).width < 768)
+          Positioned(left: 0, right: 0, bottom: MediaQuery.paddingOf(context).bottom, child: SmoothProgressBar(player: _player!)),
       ],
     );
   }
