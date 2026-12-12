@@ -18,6 +18,9 @@ class StoryItem {
     this.expiresAt,
     this.viewed = false,
     this.viewsCount,
+    this.likesCount = 0,
+    this.liked = false,
+    this.commentsCount = 0,
   });
 
   final int id;
@@ -29,6 +32,9 @@ class StoryItem {
   final DateTime? expiresAt;
   bool viewed;
   int? viewsCount; // renseigné seulement pour mes propres stories
+  int likesCount;
+  bool liked;
+  int commentsCount;
 
   factory StoryItem.fromJson(Map<String, dynamic> json) {
     return StoryItem(
@@ -41,6 +47,9 @@ class StoryItem {
       expiresAt: DateTime.tryParse('${json['expires_at']}')?.toLocal(),
       viewed: json['viewed'] == true,
       viewsCount: json['views_count'] == null ? null : int.tryParse('${json['views_count']}'),
+      likesCount: int.tryParse('${json['likes_count'] ?? 0}') ?? 0,
+      liked: json['liked'] == true,
+      commentsCount: int.tryParse('${json['comments_count'] ?? 0}') ?? 0,
     );
   }
 }
@@ -188,6 +197,54 @@ class StoryService {
           .toList();
     } catch (_) {
       return [];
+    }
+  }
+
+  /// Aime / n'aime plus. Retourne {liked, likes_count} ou null si ça a échoué.
+  Future<Map<String, dynamic>?> toggleLike(int id) async {
+    try {
+      final response = await http.post(Uri.parse('$_base/stories/$id/like'), headers: _headers);
+      if (response.statusCode != 200) return null;
+      return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> comments(int id) async {
+    try {
+      final response = await http.get(Uri.parse('$_base/stories/$id/comments'), headers: _headers);
+      if (response.statusCode != 200) return [];
+      return (jsonDecode(response.body) as List)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Ajoute un commentaire. Retourne le commentaire créé, ou null.
+  Future<Map<String, dynamic>?> addComment(int id, String body) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$_base/stories/$id/comments'),
+        headers: {..._headers, 'Content-Type': 'application/json'},
+        body: jsonEncode({'body': body}),
+      );
+      if (response.statusCode != 201) return null;
+      return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> deleteComment(int id, int commentId) async {
+    try {
+      final response = await http.delete(Uri.parse('$_base/stories/$id/comments/$commentId'), headers: _headers);
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
     }
   }
 }

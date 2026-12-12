@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -101,13 +102,21 @@ class MusicLibraryService {
   /// Télécharge le fichier mp3 complet (uniquement quand l'utilisateur valide son choix).
   Future<Uint8List> downloadAudio(ReemTrack track) async {
     for (var attempt = 0; attempt < 2; attempt++) {
-      final url = await previewUrl(track.id, forceRefresh: attempt > 0);
+      var url = await previewUrl(track.id, forceRefresh: attempt > 0);
+      // Une page en https ne peut pas appeler un lien http : on force https (sauf en local)
+      final host = Uri.tryParse(url)?.host ?? '';
+      if (url.startsWith('http://') && host != 'localhost' && host != '127.0.0.1' && !host.startsWith('10.') && !host.startsWith('192.168.')) {
+        url = url.replaceFirst('http://', 'https://');
+      }
       http.Response r;
       try {
-        r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 90));
-      } catch (_) {
-        throw const MusicException('Téléchargement du son impossible. Vérifie ta connexion.');
+        r = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 120));
+      } on TimeoutException {
+        throw const MusicException('Le serveur met trop de temps à préparer ce son. Réessaie dans un instant.');
+      } catch (e) {
+        throw MusicException('Téléchargement du son impossible (${e.runtimeType}). Réessaie ; si ça continue, préviens le support.');
       }
+      if (r.statusCode == 502) throw const MusicException('Ce son est momentanément indisponible. Essaie-en un autre.');
       if (r.statusCode == 200 && r.bodyBytes.isNotEmpty) return r.bodyBytes;
       if (r.statusCode == 410) throw const MusicException("Ce son n'est plus disponible.", gone: true);
       // lien expiré (403) : on en redemande un

@@ -31,6 +31,11 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
   int _storyIndex = 0;
   bool _paused = false;
 
+  final TextEditingController _commentCtrl = TextEditingController();
+  final FocusNode _commentFocus = FocusNode();
+  bool _sending = false;
+  bool _likeBusy = false;
+
   Player? _player;
   VideoController? _videoController;
   StreamSubscription<Duration>? _durationSub;
@@ -47,11 +52,20 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed) _next();
       });
+    _commentFocus.addListener(() {
+      if (_commentFocus.hasFocus) {
+        _pause();
+      } else {
+        _resume();
+      }
+    });
     _startStory();
   }
 
   @override
   void dispose() {
+    _commentCtrl.dispose();
+    _commentFocus.dispose();
     _progress.dispose();
     _disposePlayer();
     super.dispose();
@@ -261,6 +275,175 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
     if (mounted) _resume();
   }
 
+
+  // ---------------------------------------------------------------------------
+  // J'AIME ET COMMENTAIRES
+  // ---------------------------------------------------------------------------
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
+  }
+
+  Future<void> _toggleLike() async {
+    if (_likeBusy) return;
+    _likeBusy = true;
+    final story = _story;
+    final wasLiked = story.liked;
+    setState(() {
+      story.liked = !wasLiked;
+      story.likesCount = (story.likesCount + (wasLiked ? -1 : 1)).clamp(0, 1 << 30);
+    });
+    final result = await _service.toggleLike(story.id);
+    _likeBusy = false;
+    if (!mounted) return;
+    if (result == null) {
+      setState(() {
+        story.liked = wasLiked;
+        story.likesCount = (story.likesCount + (wasLiked ? 1 : -1)).clamp(0, 1 << 30);
+      });
+      _toast('Impossible d’aimer cette story. Réessaie.');
+      return;
+    }
+    setState(() {
+      story.liked = result['liked'] == true;
+      story.likesCount = int.tryParse('${result['likes_count']}') ?? story.likesCount;
+    });
+  }
+
+  Future<void> _sendComment() async {
+    final text = _commentCtrl.text.trim();
+    if (text.isEmpty || _sending) return;
+    final story = _story;
+    setState(() => _sending = true);
+    final created = await _service.addComment(story.id, text);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (created == null) {
+      _toast('Commentaire non envoyé. Réessaie.');
+      return;
+    }
+    _commentCtrl.clear();
+    _commentFocus.unfocus();
+    setState(() => story.commentsCount = int.tryParse('${created['comments_count']}') ?? story.commentsCount + 1);
+    _toast('Commentaire envoyé');
+  }
+
+  Future<void> _showComments() async {
+    _pause();
+    final story = _story;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.reem.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (sheetContext) => _StoryCommentsSheet(
+        service: _service,
+        storyId: story.id,
+        onCountChanged: (count) {
+          if (mounted) setState(() => story.commentsCount = count);
+        },
+      ),
+    );
+    if (mounted) _resume();
+  }
+
+  Widget _socialButton({required IconData icon, required int count, required VoidCallback onTap, Color color = Colors.white}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(24),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 28, shadows: const [Shadow(color: Color(0x99000000), blurRadius: 6)]),
+            Text('$count', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _bottomBar(StoryGroup group, StoryItem story) {
+    final likeButton = _socialButton(
+      icon: story.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+      count: story.likesCount,
+      color: story.liked ? ReemColors.like : Colors.white,
+      onTap: _toggleLike,
+    );
+    final commentButton = _socialButton(
+      icon: Icons.chat_bubble_outline_rounded,
+      count: story.commentsCount,
+      onTap: _showComments,
+    );
+
+    if (group.isMe) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+        child: Row(
+          children: [
+            TextButton.icon(
+              onPressed: _showViewers,
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              icon: const Icon(Icons.visibility_outlined, size: 20),
+              label: Text('${story.viewsCount ?? 0} vue${(story.viewsCount ?? 0) > 1 ? 's' : ''}'),
+            ),
+            const Spacer(),
+            likeButton,
+            commentButton,
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 0, 8, 10 + MediaQuery.viewInsetsOf(context).bottom),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _commentCtrl,
+              focusNode: _commentFocus,
+              maxLength: 300,
+              maxLines: 1,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => _sendComment(),
+              style: const TextStyle(color: Colors.white),
+              cursorColor: Colors.white,
+              decoration: InputDecoration(
+                counterText: '',
+                isDense: true,
+                hintText: 'Commenter cette story…',
+                hintStyle: const TextStyle(color: Colors.white70),
+                filled: true,
+                fillColor: Colors.black38,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: const BorderSide(color: Colors.white54)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: const BorderSide(color: Colors.white54)),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: const BorderSide(color: Colors.white)),
+                suffixIcon: _sending
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+                      )
+                    : IconButton(
+                        icon: const Icon(Icons.send_rounded, color: Colors.white),
+                        onPressed: _sendComment,
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          likeButton,
+          commentButton,
+        ],
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // INTERFACE
   // ---------------------------------------------------------------------------
@@ -310,6 +493,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
 
     return Scaffold(
       backgroundColor: Colors.black,
+      resizeToAvoidBottomInset: false,
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onVerticalDragEnd: (details) {
@@ -418,17 +602,155 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
                         style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600, height: 1.3, shadows: shadow),
                       ),
                     ),
-                  if (group.isMe)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
-                      child: TextButton.icon(
-                        onPressed: _showViewers,
-                        style: TextButton.styleFrom(foregroundColor: Colors.white),
-                        icon: const Icon(Icons.visibility_outlined, size: 20),
-                        label: Text('${story.viewsCount ?? 0} vue${(story.viewsCount ?? 0) > 1 ? 's' : ''}'),
+                  _bottomBar(group, story),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Fenêtre des commentaires d'une story.
+class _StoryCommentsSheet extends StatefulWidget {
+  const _StoryCommentsSheet({required this.service, required this.storyId, required this.onCountChanged});
+
+  final StoryService service;
+  final int storyId;
+  final ValueChanged<int> onCountChanged;
+
+  @override
+  State<_StoryCommentsSheet> createState() => _StoryCommentsSheetState();
+}
+
+class _StoryCommentsSheetState extends State<_StoryCommentsSheet> {
+  final TextEditingController _ctrl = TextEditingController();
+  List<Map<String, dynamic>> _items = [];
+  bool _loading = true;
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final items = await widget.service.comments(widget.storyId);
+    if (!mounted) return;
+    setState(() {
+      _items = items;
+      _loading = false;
+    });
+    widget.onCountChanged(items.length);
+  }
+
+  Future<void> _send() async {
+    final text = _ctrl.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    final created = await widget.service.addComment(widget.storyId, text);
+    if (!mounted) return;
+    if (created == null) {
+      setState(() => _sending = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Commentaire non envoyé. Réessaie.')));
+      return;
+    }
+    _ctrl.clear();
+    setState(() {
+      _sending = false;
+      _items = [..._items, created];
+    });
+    widget.onCountChanged(_items.length);
+  }
+
+  Future<void> _delete(Map<String, dynamic> item) async {
+    final id = int.tryParse('${item['id']}');
+    if (id == null) return;
+    final ok = await widget.service.deleteComment(widget.storyId, id);
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Suppression impossible.')));
+      return;
+    }
+    setState(() => _items = _items.where((e) => e['id'] != item['id']).toList());
+    widget.onCountChanged(_items.length);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height * 0.7;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        height: height,
+        child: Column(
+          children: [
+            const SizedBox(height: 12),
+            Text('Commentaires', style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w800, fontSize: 16)),
+            const SizedBox(height: 8),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _items.isEmpty
+                      ? Center(child: Text('Aucun commentaire. Sois le premier !', style: TextStyle(color: context.reem.textMuted)))
+                      : ListView.builder(
+                          itemCount: _items.length,
+                          itemBuilder: (context, index) {
+                            final item = _items[index];
+                            final user = item['user'] is Map ? Map<String, dynamic>.from(item['user'] as Map) : <String, dynamic>{};
+                            final photo = absoluteMediaUrl(user['profile_photo_path']?.toString());
+                            final name = '${user['name'] ?? ''}';
+                            return ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor: context.reem.surfaceHigh,
+                                backgroundImage: photo != null ? NetworkImage(photo) : null,
+                                child: photo == null ? Text(name.isNotEmpty ? name[0].toUpperCase() : '?') : null,
+                              ),
+                              title: Text(name, style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w700, fontSize: 13)),
+                              subtitle: Text('${item['body'] ?? ''}', style: TextStyle(color: context.reem.text)),
+                              trailing: item['can_delete'] == true
+                                  ? IconButton(
+                                      icon: Icon(Icons.delete_outline_rounded, color: context.reem.textMuted),
+                                      onPressed: () => _delete(item),
+                                    )
+                                  : null,
+                            );
+                          },
+                        ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _ctrl,
+                        maxLength: 300,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _send(),
+                        decoration: const InputDecoration(counterText: '', hintText: 'Ajouter un commentaire…', isDense: true),
                       ),
                     ),
-                ],
+                    IconButton(
+                      icon: _sending
+                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.send_rounded, color: ReemColors.primary),
+                      onPressed: _send,
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
