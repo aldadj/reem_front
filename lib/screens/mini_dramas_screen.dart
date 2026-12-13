@@ -12,6 +12,7 @@ import '../services/auth_service.dart';
 import '../services/session_manager.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
+import '../widgets/smooth_progress_bar.dart';
 import 'auth_screen.dart';
 import 'economy_screens.dart';
 
@@ -784,6 +785,13 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
                   ),
                 ],
               ),
+            ),
+            // Même barre d'avancement que les autres vidéos : on peut avancer / reculer dans l'épisode
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: MediaQuery.paddingOf(context).bottom,
+              child: SmoothProgressBar(player: _player),
             ),
             if (_listOpen) _episodePanel(context),
           ],

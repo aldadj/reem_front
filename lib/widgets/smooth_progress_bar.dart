@@ -97,6 +97,7 @@ class _SmoothProgressBarState extends State<SmoothProgressBar> with SingleTicker
             behavior: HitTestBehavior.translucent,
             dragStartBehavior: DragStartBehavior.down,
             onTapDown: (d) => _seek(fractionAt(d.localPosition.dx), force: true),
+            onTap: () {}, // le toucher sur la barre ne doit pas mettre la vidéo en pause
             onHorizontalDragStart: (d) {
               setState(() {
                 _dragging = true;
