@@ -123,7 +123,7 @@ class _SmoothProgressBarState extends State<SmoothProgressBar> with SingleTicker
             child: SizedBox(
               height: 44,
               child: Padding(
-                padding: const EdgeInsets.only(bottom: 16), // un peu au-dessus du bas de l'écran
+                padding: EdgeInsets.zero, // collée à la barre de navigation
                 child: Stack(
                 alignment: Alignment.bottomLeft,
                 clipBehavior: Clip.none,

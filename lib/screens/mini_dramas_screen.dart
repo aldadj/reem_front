@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -585,7 +586,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class EpisodePlayerScreen extends StatefulWidget {
-  const EpisodePlayerScreen({super.key, required this.title, required this.episodes, this.start = 0, this.seriesId, this.price = 0});
+  const EpisodePlayerScreen({super.key, required this.title, required this.episodes, this.start = 0, this.seriesId, this.price = 0, this.authorPhoto});
+  final String? authorPhoto;
   final String title;
   final List<Map<String, dynamic>> episodes;
   final int start;
@@ -603,6 +605,8 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
   late List<Map<String, dynamic>> _eps = widget.episodes;
   StreamSubscription<bool>? _doneSub;
   bool _listOpen = false;
+  int _rangeTab = 0;
+  double _speed = 1.0;
 
   @override
   void initState() {
@@ -656,67 +660,124 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
     _open();
   }
 
+  void _openList() {
+    setState(() {
+      _rangeTab = _i ~/ 24;
+      _listOpen = true;
+    });
+  }
+
+  void _cycleSpeed() {
+    const speeds = [1.0, 1.25, 1.5, 2.0];
+    final next = speeds[(speeds.indexOf(_speed) + 1) % speeds.length];
+    setState(() => _speed = next);
+    _player.setRate(next);
+  }
+
+  // Liste des épisodes : onglets 1-24, 25-48… et grille de numéros (comme sur TikTok)
   Widget _episodePanel(BuildContext context) {
-    final height = MediaQuery.sizeOf(context).height * 0.5;
-    return Positioned(
-      left: 0,
-      right: 0,
-      bottom: 0,
-      height: height,
-      child: GestureDetector(
-        onTap: () {}, // un toucher dans la liste ne doit pas mettre la vidéo en pause
-        child: Material(
-          color: const Color(0xF2120B1F),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 6, 0),
-                child: Row(children: [
-                  Expanded(
-                    child: Text('Saison · ${_eps.length} épisode${_eps.length > 1 ? 's' : ''}',
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
-                  ),
-                  IconButton(onPressed: () => setState(() => _listOpen = false), icon: const Icon(Icons.close_rounded, color: Colors.white)),
-                ]),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  itemCount: _eps.length,
-                  itemBuilder: (context, n) {
-                    final e = _eps[n];
-                    final current = n == _i;
-                    final thumb = absoluteMediaUrl('${e['thumbnail_path'] ?? ''}');
-                    final seconds = int.tryParse('${e['duration_seconds'] ?? 0}') ?? 0;
-                    return ListTile(
-                      selected: current,
-                      selectedTileColor: ReemColors.primary.withOpacity(0.25),
-                      onTap: () => _pick(n),
-                      leading: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: SizedBox(
-                          width: 44,
-                          height: 58,
-                          child: thumb != null
-                              ? Image.network(thumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: Colors.white12, child: Center(child: Text('${n + 1}', style: const TextStyle(color: Colors.white))))) 
-                              : ColoredBox(color: Colors.white12, child: Center(child: Text('${n + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)))),
-                        ),
-                      ),
-                      title: Text('${e['title'] ?? 'Épisode ${n + 1}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: current ? Colors.white : Colors.white70, fontWeight: current ? FontWeight.w900 : FontWeight.w600)),
-                      subtitle: seconds > 0 ? Text(_fmt(seconds), style: const TextStyle(color: Colors.white38, fontSize: 12)) : null,
-                      trailing: e['locked'] == true
-                          ? const Icon(Icons.lock_rounded, color: ReemColors.gold, size: 20)
-                          : (current ? const Icon(Icons.play_arrow_rounded, color: ReemColors.primary) : null),
-                    );
-                  },
-                ),
-              ),
-            ],
+    final height = MediaQuery.sizeOf(context).height * 0.72;
+    final tabCount = (_eps.length / 24).ceil().clamp(1, 1000);
+    final from = _rangeTab * 24;
+    final to = math.min(from + 24, _eps.length);
+    return Stack(
+      children: [
+        // Zone sombre au-dessus : un toucher referme la liste, la lecture continue
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _listOpen = false),
+            child: const ColoredBox(color: Color(0x66000000)),
           ),
         ),
-      ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: height,
+          child: GestureDetector(
+            onTap: () {},
+            child: Material(
+              color: const Color(0xFF15101F),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+              clipBehavior: Clip.antiAlias,
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 8, 8, 0),
+                      child: Row(children: [
+                        IconButton(onPressed: () => setState(() => _listOpen = false), icon: const Icon(Icons.close_rounded, color: Colors.white)),
+                        Expanded(
+                          child: Text(widget.title, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+                        ),
+                        const SizedBox(width: 48),
+                      ]),
+                    ),
+                    if (tabCount > 1)
+                      SizedBox(
+                        height: 44,
+                        child: ListView.builder(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          itemCount: tabCount,
+                          itemBuilder: (context, t) {
+                            final selected = t == _rangeTab;
+                            final lo = t * 24 + 1;
+                            final hi = math.min((t + 1) * 24, _eps.length);
+                            return GestureDetector(
+                              onTap: () => setState(() => _rangeTab = t),
+                              child: Container(
+                                alignment: Alignment.center,
+                                padding: const EdgeInsets.only(right: 22),
+                                child: Text('$lo-$hi', style: TextStyle(color: selected ? Colors.white : Colors.white38, fontSize: 15, fontWeight: FontWeight.w900, decoration: selected ? TextDecoration.underline : null, decorationColor: ReemColors.primary, decorationThickness: 3)),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 6),
+                    Expanded(
+                      child: GridView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 6, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.05),
+                        itemCount: to - from,
+                        itemBuilder: (context, k) {
+                          final n = from + k;
+                          final current = n == _i;
+                          final locked = _eps[n]['locked'] == true;
+                          return GestureDetector(
+                            onTap: () => _pick(n),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: current ? ReemColors.primary.withOpacity(0.22) : Colors.white.withOpacity(0.07),
+                                borderRadius: BorderRadius.circular(10),
+                                border: current ? Border.all(color: ReemColors.primary, width: 1.5) : null,
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Row(mainAxisSize: MainAxisSize.min, children: [
+                                    if (current) const Icon(Icons.equalizer_rounded, color: ReemColors.primary, size: 16),
+                                    if (current) const SizedBox(width: 3),
+                                    Text('${n + 1}', style: TextStyle(color: current ? ReemColors.primary : Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+                                  ]),
+                                  if (locked) const Positioned(top: 4, right: 4, child: Icon(Icons.lock_rounded, color: ReemColors.gold, size: 12)),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -834,92 +895,135 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
   Widget build(BuildContext context) {
     final ep = _eps[_i];
     final wide = MediaQuery.sizeOf(context).width >= 768;
+    final photo = absoluteMediaUrl('${widget.authorPhoto ?? ''}');
     return Scaffold(
       backgroundColor: Colors.black,
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _player.playOrPause(),
-        onVerticalDragEnd: (d) {
-          final v = d.primaryVelocity ?? 0;
-          if (v < -200) _go(1);
-          if (v > 200) _go(-1);
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Téléphone : la vidéo remplit l'écran ; grand écran : format vertical centré
-            if (wide)
-              Center(child: AspectRatio(aspectRatio: 9 / 16, child: Video(controller: _video, fit: BoxFit.cover, controls: NoVideoControls)))
-            else
-              Video(controller: _video, fit: BoxFit.cover, controls: NoVideoControls),
-            const IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x99000000), Color(0x00000000), Color(0x00000000), Color(0xB3000000)],
-                    stops: [0, 0.18, 0.62, 1],
-                  ),
-                ),
-              ),
-            ),
-            if (_locked) _lockedCard(ep),
-            SafeArea(
-              child: Column(
+      body: Column(
+        children: [
+          // ── Zone vidéo ──
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _player.playOrPause(),
+              onVerticalDragEnd: (d) {
+                final v = d.primaryVelocity ?? 0;
+                if (v < -200) _go(1);
+                if (v > 200) _go(-1);
+              },
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
-                    child: Row(children: [
-                      _roundButton(Icons.arrow_back_rounded, () => Navigator.pop(context), tooltip: 'Retour'),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900, shadows: reemTextShadow)),
-                            Text('Épisode ${_i + 1} sur ${_eps.length}', style: const TextStyle(color: Colors.white70, fontSize: 12, shadows: reemTextShadow)),
-                          ],
-                        ),
-                      ),
-                      _roundButton(Icons.view_list_rounded, () => setState(() => _listOpen = !_listOpen), tooltip: 'Épisodes'),
-                    ]),
-                  ),
-                  const Spacer(),
-                  // Titre de l'épisode en bas à gauche, comme les autres vidéos
-                  if (!_locked)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(16, 0, wide ? 16 : 80, 34),
-                        child: IgnorePointer(
-                          child: Text('${ep['title'] ?? 'Épisode ${_i + 1}'}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800, shadows: reemTextShadow)),
+                  if (wide)
+                    Center(child: AspectRatio(aspectRatio: 9 / 16, child: Video(controller: _video, fit: BoxFit.cover, controls: NoVideoControls)))
+                  else
+                    Video(controller: _video, fit: BoxFit.cover, controls: NoVideoControls),
+                  const IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x99000000), Color(0x00000000), Color(0x00000000), Color(0xB3000000)],
+                          stops: [0, 0.16, 0.62, 1],
                         ),
                       ),
                     ),
-                  // Précédent / suivant : seulement sur grand écran. Sur téléphone on fait défiler vers le haut / le bas.
+                  ),
+                  if (_locked) _lockedCard(ep),
+                  SafeArea(
+                    bottom: false,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                        child: Row(children: [
+                          _roundButton(Icons.arrow_back_rounded, () => Navigator.pop(context), tooltip: 'Retour'),
+                          const Spacer(),
+                        ]),
+                      ),
+                    ),
+                  ),
+                  // Colonne de droite : auteur
+                  if (photo != null)
+                    Positioned(
+                      right: 12,
+                      bottom: 30,
+                      child: CircleAvatar(radius: 24, backgroundColor: Colors.white24, backgroundImage: NetworkImage(photo)),
+                    ),
+                  // Titre en bas à gauche
+                  if (!_locked)
+                    Positioned(
+                      left: 16,
+                      right: 80,
+                      bottom: 22,
+                      child: IgnorePointer(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(widget.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900, shadows: reemTextShadow)),
+                            const SizedBox(height: 3),
+                            Text('Épisode ${_i + 1}${'${ep['title'] ?? ''}'.isNotEmpty ? ' | ${ep['title']}' : ''}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 14, shadows: reemTextShadow)),
+                          ],
+                        ),
+                      ),
+                    ),
                   if (wide)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 30),
+                    Positioned(
+                      bottom: 40,
+                      left: 0,
+                      right: 0,
                       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                         IconButton(iconSize: 34, onPressed: _i > 0 ? () => _go(-1) : null, icon: const Icon(Icons.skip_previous_rounded, color: Colors.white)),
                         const SizedBox(width: 24),
                         IconButton(iconSize: 34, onPressed: _i < _eps.length - 1 ? () => _go(1) : null, icon: const Icon(Icons.skip_next_rounded, color: Colors.white)),
                       ]),
                     ),
+                  // Barre d'avancement : juste au-dessus de la barre « Épisode N/M »
+                  Positioned(left: 0, right: 0, bottom: 0, child: SmoothProgressBar(player: _player)),
+                  if (_listOpen) _episodePanel(context),
                 ],
               ),
             ),
-            // Même barre d'avancement que les autres vidéos : on peut avancer / reculer dans l'épisode
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: MediaQuery.paddingOf(context).bottom,
-              child: SmoothProgressBar(player: _player),
+          ),
+          // ── Barre du bas : « Épisode N/M ^ », vitesse ──
+          Container(
+            color: Colors.black,
+            padding: EdgeInsets.fromLTRB(14, 8, 14, 8 + MediaQuery.paddingOf(context).bottom),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => _listOpen ? setState(() => _listOpen = false) : _openList(),
+                    child: Container(
+                      height: 46,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(color: const Color(0xFF26212F), borderRadius: BorderRadius.circular(24)),
+                      child: Row(children: [
+                        const Icon(Icons.movie_filter_rounded, color: Colors.white70, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text('Épisode ${_i + 1}/${_eps.length}', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700))),
+                        Icon(_listOpen ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_up_rounded, color: Colors.white70),
+                      ]),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                GestureDetector(
+                  onTap: _cycleSpeed,
+                  child: Container(
+                    height: 46,
+                    constraints: const BoxConstraints(minWidth: 56),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(color: const Color(0xFF26212F), borderRadius: BorderRadius.circular(24)),
+                    child: Text('${_speed == _speed.roundToDouble() ? _speed.toStringAsFixed(1) : _speed}x', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+              ],
             ),
-            if (_listOpen) _episodePanel(context),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

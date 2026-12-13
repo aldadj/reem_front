@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../screens/auth_screen.dart';
+import '../screens/chat_screen.dart';
 import '../screens/market_screens.dart' show ProductDetailScreen;
 import '../screens/mini_dramas_screen.dart' show EpisodePlayerScreen;
 import '../services/auth_service.dart';
@@ -17,7 +20,7 @@ import 'smooth_progress_bar.dart';
 
 /// Une page du fil d'accueil qui n'est pas une vidéo classique :
 ///  - `product` : un article de « Vendre sur REEM » avec un bouton Acheter ;
-///  - `series`  : le 1er épisode d'un mini-drama ; après 30 s (ou à la fin) un bouton « Suivant » ouvre la saison.
+///  - `series`  : le 1er épisode d'un mini-drama avec, sous la vidéo, le bandeau « Related drama · Titre » qui ouvre le lecteur.
 class FeedPromoItem extends StatefulWidget {
   const FeedPromoItem({
     super.key,
@@ -43,7 +46,9 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<bool>? _doneSub;
   StreamSubscription<int?>? _sizeSub;
-  bool _showNext = false;
+  bool _showNext = false; // 30 s vues (ou fin) : on ouvre directement l'épisode 2
+  bool _liked = false;
+  int _likes = 0;
   bool _opening = false;
   bool _opened = false;
 
@@ -59,11 +64,11 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
   @override
   void initState() {
     super.initState();
+    _liked = widget.promo['liked'] == true;
+    _likes = int.tryParse('${widget.promo['likes_count'] ?? 0}') ?? 0;
     if (_isSeries) {
       widget.feedVisible.addListener(_sync);
       widget.visibleVideoIndex.addListener(_sync);
-      // Premier épisode verrouillé (pas de vidéo) : le bouton est tout de suite proposé
-      if (_videoUrl == null) _showNext = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
     }
   }
@@ -145,8 +150,9 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
             builder: (_) => EpisodePlayerScreen(
               title: '${widget.promo['title']}',
               episodes: eps,
-              // on a déjà vu l'épisode 1 dans le fil : on enchaîne avec le suivant
-              start: eps.length > 1 ? 1 : 0,
+              // épisode 1 déjà vu (30 s ou fin) : on enchaîne avec le 2, sinon on commence au 1
+              start: (_showNext && eps.length > 1) ? 1 : 0,
+              authorPhoto: (widget.promo['user'] is Map) ? (widget.promo['user'] as Map)['profile_photo_path']?.toString() : null,
               seriesId: id,
               price: int.tryParse('${data['price_coins'] ?? widget.promo['price_coins'] ?? 0}') ?? 0,
             ),
@@ -172,6 +178,73 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
     if (id == null) return;
     _player?.pause();
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductDetailScreen(id: id)));
+  }
+
+  Future<void> _toggleLike() async {
+    final token = SessionManager().authToken;
+    if (token == null) {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AuthScreen()));
+      return;
+    }
+    final id = int.tryParse('${widget.promo['id']}');
+    if (id == null) return;
+    // affichage immédiat, puis confirmation du serveur
+    setState(() {
+      _liked = !_liked;
+      _likes = math.max(0, _likes + (_liked ? 1 : -1));
+    });
+    try {
+      final r = await http.post(
+        Uri.parse('${AuthService.baseUrl}/products/$id/like'),
+        headers: {'Accept': 'application/json', 'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 20));
+      if (r.statusCode == 200 && mounted) {
+        final d = jsonDecode(r.body) as Map;
+        setState(() {
+          _liked = d['liked'] == true;
+          _likes = int.tryParse('${d['likes_count'] ?? _likes}') ?? _likes;
+        });
+      } else if (mounted) {
+        setState(() {
+          _liked = !_liked;
+          _likes = math.max(0, _likes + (_liked ? 1 : -1));
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _liked = !_liked;
+          _likes = math.max(0, _likes + (_liked ? 1 : -1));
+        });
+      }
+    }
+  }
+
+  void _contactSeller() {
+    final token = SessionManager().authToken;
+    if (token == null) {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AuthScreen()));
+      return;
+    }
+    final seller = widget.promo['seller'] is Map ? Map<String, dynamic>.from(widget.promo['seller'] as Map) : <String, dynamic>{};
+    final sid = int.tryParse('${seller['id']}');
+    if (sid == null) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(otherUserId: sid, otherUserName: '${seller['name'] ?? 'Vendeur'}')));
+  }
+
+  Widget _sideButton(IconData icon, String label, VoidCallback onTap, {Color color = Colors.white}) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, color: color, size: 32, shadows: const [Shadow(color: Color(0x88000000), blurRadius: 6)]),
+          const SizedBox(height: 2),
+          Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: reemTextShadow)),
+        ]),
+      ),
+    );
   }
 
   @override
@@ -241,112 +314,118 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
               ),
             ),
           ),
-          // Petit bouton « Acheter » à droite (même colonne que les boutons des autres vidéos)
+          // Colonne de droite : aimer, contacter le vendeur, petit bouton Acheter
           Positioned(
-            right: 10,
+            right: 8,
             bottom: 20,
-            child: GestureDetector(
-              onTap: _openProduct,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(color: ReemColors.accent, borderRadius: BorderRadius.circular(16)),
-                child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.shopping_bag_rounded, color: Colors.white, size: 15),
-                  SizedBox(width: 4),
-                  Text('Acheter', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
-                ]),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _sideButton(_liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, _likes > 0 ? '$_likes' : 'J’aime', _toggleLike, color: _liked ? const Color(0xFFFF3B5C) : Colors.white),
+              _sideButton(Icons.chat_bubble_outline_rounded, 'Contacter', _contactSeller),
+              const SizedBox(height: 6),
+              GestureDetector(
+                onTap: _openProduct,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(color: ReemColors.accent, borderRadius: BorderRadius.circular(16)),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.shopping_bag_rounded, color: Colors.white, size: 15),
+                    SizedBox(width: 4),
+                    Text('Acheter', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                  ]),
+                ),
               ),
-            ),
+            ]),
           ),
         ],
       ),
     );
   }
 
-  // ── Mini drama : 1er épisode ─────────────────────────────────────────────────
+  // ── Mini drama : vidéo + bandeau « Related drama » dessous ─────────────────────
   Widget _series(BuildContext context) {
     final p = widget.promo;
     final cover = absoluteMediaUrl('${p['cover'] ?? ''}');
-    final user = p['user'] is Map ? Map<String, dynamic>.from(p['user'] as Map) : <String, dynamic>{};
     final video = _video;
-    final eps = int.tryParse('${p['episodes_count'] ?? 0}') ?? 0;
-    return Stack(
-      fit: StackFit.expand,
+    return Column(
       children: [
-        const ColoredBox(color: Colors.black),
-        if (cover != null && video == null)
-          Image.network(cover, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-        if (video != null)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _player?.playOrPause(),
-            child: Video(controller: video, fit: _fit(), controls: NoVideoControls),
-          ),
-        const IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x66000000), Color(0x00000000), Color(0x00000000), Color(0xCC000000)],
-                stops: [0, 0.2, 0.55, 1],
-              ),
-            ),
-          ),
-        ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 56, 16, 0),
-            child: Align(alignment: Alignment.topLeft, child: _badge(Icons.movie_filter_rounded, 'Mini drama · Saison ${p['season_number'] ?? 1}', ReemColors.primary)),
-          ),
-        ),
-        Positioned(
-          left: 16,
-          bottom: 20,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.66),
-            child: IgnorePointer(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('${p['title']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800, shadows: reemTextShadow)),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${p['episode_title'] ?? 'Épisode 1'}${eps > 1 ? ' · $eps épisodes' : ''}${(user['name'] ?? '').toString().isNotEmpty ? ' · ${user['name']}' : ''}',
-                    style: const TextStyle(color: Colors.white70, fontSize: 12, shadows: reemTextShadow),
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: Colors.black),
+              if (cover != null && video == null)
+                Image.network(cover, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+              if (video != null)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _player?.playOrPause(),
+                  child: Video(controller: video, fit: _fit(), controls: NoVideoControls),
+                ),
+              const IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x66000000), Color(0x00000000), Color(0x00000000), Color(0xCC000000)],
+                      stops: [0, 0.2, 0.6, 1],
+                    ),
                   ),
-                ],
+                ),
               ),
-            ),
+              Positioned(
+                left: 16,
+                right: 90,
+                bottom: 12,
+                child: IgnorePointer(
+                  child: Text('${p['episode_title'] ?? 'Épisode 1'}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700, shadows: reemTextShadow)),
+                ),
+              ),
+            ],
           ),
         ),
-        // Petit bouton « Suivant » toujours visible, à droite, fond transparent
-        Positioned(
-          right: 10,
-          bottom: 20,
-          child: GestureDetector(
-            onTap: _opening ? null : _openSeason,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.black.withOpacity(0.35),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white38),
+        // Bandeau noir sous la vidéo : touche pour ouvrir le drama
+        GestureDetector(
+          onTap: _opening ? null : _openSeason,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            width: double.infinity,
+            color: Colors.black,
+            padding: const EdgeInsets.fromLTRB(16, 11, 12, 11),
+            child: Row(children: [
+              const Icon(Icons.movie_filter_rounded, color: Colors.white, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(children: [
+                    const TextSpan(text: 'Related drama', style: TextStyle(color: Colors.white54, fontWeight: FontWeight.w600)),
+                    const TextSpan(text: '  ·  ', style: TextStyle(color: Colors.white38)),
+                    TextSpan(text: '${p['title']}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                  ]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14),
+                ),
               ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                _opening
-                    ? const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.white))
-                    : const Icon(Icons.skip_next_rounded, color: Colors.white, size: 16),
-                const SizedBox(width: 3),
-                const Text('Suivant', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
-              ]),
-            ),
+              _opening
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.chevron_right_rounded, color: Colors.white70, size: 22),
+            ]),
           ),
         ),
-        // Même barre d'avancement que toutes les vidéos
+        // Barre d'avancement collée à la barre de navigation (comme toutes les vidéos)
         if (_player != null && MediaQuery.sizeOf(context).width < 768)
-          Positioned(left: 0, right: 0, bottom: MediaQuery.paddingOf(context).bottom, child: SmoothProgressBar(player: _player!)),
+          SizedBox(
+            height: 14,
+            child: OverflowBox(
+              alignment: Alignment.bottomCenter,
+              minHeight: 44,
+              maxHeight: 44,
+              child: SmoothProgressBar(player: _player!),
+            ),
+          )
+        else
+          const SizedBox(height: 14),
       ],
     );
   }
