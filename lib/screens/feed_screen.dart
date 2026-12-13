@@ -27,6 +27,7 @@ import '../services/live_service.dart';
 import 'live_screens.dart';
 import 'mini_dramas_screen.dart';
 import '../services/feed_promo_service.dart';
+import '../services/deep_link_service.dart';
 import '../widgets/feed_promo_item.dart';
 import 'tools_screens.dart';
 import 'economy_screens.dart';
@@ -52,6 +53,7 @@ class FeedScreen extends StatefulWidget {
 
 class _FeedScreenState extends State<FeedScreen> {
   List<dynamic> _videos = [];
+  Map<String, dynamic>? _sharedVideo; // vidéo ouverte depuis un lien partagé (https://…/?v=ID)
   List<Map<String, dynamic>> _promos = []; // articles à vendre + 1er épisode des mini-dramas
   List<dynamic> _friendsVideos = [];
   List<dynamic> _followingVideos = []; // vidéos des comptes que je suis
@@ -111,6 +113,9 @@ class _FeedScreenState extends State<FeedScreen> {
     _tabsControllerAuth = _sessionManager.isAuthenticated;
     _mobileTabsController = PageController(initialPage: _tabsControllerAuth ? 2 : 1);
     _fetchVideos();
+    DeepLinkService.videoId.addListener(_onDeepLink);
+    DeepLinkService.start();
+    _onDeepLink();
     _loadPromos();
     _fetchUnreadNotificationsCount();
     if (_sessionManager.isAuthenticated) {
@@ -133,6 +138,37 @@ class _FeedScreenState extends State<FeedScreen> {
         'Accept': 'application/json',
         if (_sessionManager.isAuthenticated) 'Authorization': 'Bearer ${_sessionManager.authToken}',
       };
+
+  // Lien partagé : on ouvre REEM directement sur cette vidéo, puis on peut défiler vers les suivantes
+  void _onDeepLink() {
+    final id = DeepLinkService.videoId.value;
+    if (id == null) return;
+    DeepLinkService.videoId.value = null; // pris en compte une seule fois
+    _loadSharedVideo(id);
+  }
+
+  Future<void> _loadSharedVideo(int id) async {
+    try {
+      final r = await http.get(
+        Uri.parse('${AuthService.baseUrl}/videos/$id'),
+        headers: _forYouHeaders,
+      ).timeout(const Duration(seconds: 20));
+      if (r.statusCode != 200) return;
+      final data = jsonDecode(r.body);
+      final video = data is Map && data['data'] is Map ? data['data'] : data;
+      if (video is Map && mounted) {
+        setState(() => _sharedVideo = Map<String, dynamic>.from(video));
+        if (_visibleMobileTabIds.contains(2)) _activateMobileFeedTab(2, animate: false);
+        _resetFeedPosition(2);
+      }
+    } catch (_) {}
+  }
+
+  List<dynamic> _withShared(List<dynamic> base) {
+    final shared = _sharedVideo;
+    if (shared == null) return base;
+    return [shared, ...base.where((v) => !(v is Map && '${v['id']}' == '${shared['id']}'))];
+  }
 
   Future<void> _loadPromos() async {
     final list = await FeedPromoService.fetch();
@@ -1801,7 +1837,7 @@ class _FeedScreenState extends State<FeedScreen> {
       3 => _followingVideos,
       _ => _videos,
     };
-    final videos = (tab == 0 || tab == 2) ? _withPromos(baseVideos) : baseVideos;
+    final videos = (tab == 0 || tab == 2) ? _withPromos(_withShared(baseVideos)) : baseVideos;
     final isLoading = switch (tab) {
       0 => _isLoadingExplore,
       1 => false,
@@ -1954,7 +1990,7 @@ class _FeedScreenState extends State<FeedScreen> {
       return _buildEmptyState();
     }
 
-    final shuffledVideos = (!forceExplore && _currentBottomIndex == 0) ? _withPromos(sourceVideos) : List<dynamic>.from(sourceVideos);
+    final shuffledVideos = (!forceExplore && _currentBottomIndex == 0) ? _withPromos(_withShared(sourceVideos)) : List<dynamic>.from(sourceVideos);
 
     return RefreshIndicator(
         onRefresh: forceExplore
@@ -2366,6 +2402,7 @@ class _FeedScreenState extends State<FeedScreen> {
 
   @override
   void dispose() {
+    DeepLinkService.videoId.removeListener(_onDeepLink);
     _isFeedVisible.dispose();
     LiveRegistry.byUser.removeListener(_onLivesChanged);
     _visibleVideoIndex.dispose();

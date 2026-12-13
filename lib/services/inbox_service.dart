@@ -162,7 +162,7 @@ class InboxService {
             'id': video.id,
             'title': video.title,
             'description': video.description,
-            'video_url': link,
+            'video_url': video.videoUrl, // adresse lisible de la vidéo (le lien REEM sert au partage externe)
             'username': video.username,
             'author_id': video.authorId,
             'likes_count': video.likesCount,

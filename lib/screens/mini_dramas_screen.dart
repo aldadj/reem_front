@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -726,9 +727,113 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
     super.dispose();
   }
 
+  // Écran « épisode verrouillé » : une carte claire au centre, avec le prix et le bouton pour débloquer
+  Widget _lockedCard(Map<String, dynamic> ep) {
+    final thumb = absoluteMediaUrl('${ep['thumbnail_path'] ?? ''}');
+    final number = _i + 1;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (thumb != null)
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: Image.network(thumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+          ),
+        const ColoredBox(color: Color(0xE60B0714)),
+        Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 80),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(22, 26, 22, 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1A1230),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 64,
+                      height: 64,
+                      decoration: BoxDecoration(color: ReemColors.gold.withOpacity(0.16), shape: BoxShape.circle),
+                      child: const Icon(Icons.lock_rounded, color: ReemColors.gold, size: 32),
+                    ),
+                    const SizedBox(height: 14),
+                    Text('Épisode $number', style: const TextStyle(color: Colors.white54, fontSize: 13, fontWeight: FontWeight.w700, letterSpacing: 0.6)),
+                    const SizedBox(height: 4),
+                    Text('${ep['title'] ?? 'Épisode $number'}', textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Débloque la saison complète pour regarder les ${_eps.length} épisodes à la suite.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white70, height: 1.35),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(20)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.monetization_on_rounded, color: ReemColors.gold, size: 20),
+                        const SizedBox(width: 6),
+                        Text('${widget.price} pièces', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+                      ]),
+                    ),
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(26)),
+                        child: ElevatedButton.icon(
+                          onPressed: _unlock,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.transparent,
+                            shadowColor: Colors.transparent,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                          ),
+                          icon: const Icon(Icons.lock_open_rounded),
+                          label: const Text('Débloquer la saison', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextButton(
+                      onPressed: () => setState(() => _listOpen = true),
+                      child: const Text('Voir la liste des épisodes', style: TextStyle(color: Colors.white70)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _roundButton(IconData icon, VoidCallback onTap, {String? tooltip}) {
+    return Tooltip(
+      message: tooltip ?? '',
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: const BoxDecoration(color: Color(0x66000000), shape: BoxShape.circle),
+          child: Icon(icon, color: Colors.white, size: 22),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ep = _eps[_i];
+    final wide = MediaQuery.sizeOf(context).width >= 768;
     return Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
@@ -742,47 +847,66 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Center(child: AspectRatio(aspectRatio: 9 / 16, child: Video(controller: _video, fit: BoxFit.cover, controls: NoVideoControls))),
-            if (_locked)
-              Container(
-                color: const Color(0xEE0B0714),
-                alignment: Alignment.center,
-                padding: const EdgeInsets.all(28),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.lock_rounded, color: ReemColors.gold, size: 56),
-                  const SizedBox(height: 12),
-                  Text('${ep['title']} est verrouillé', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
-                  const SizedBox(height: 8),
-                  Text('Débloque toute la saison pour ${widget.price} pièces.', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
-                  const SizedBox(height: 18),
-                  ElevatedButton.icon(onPressed: _unlock, icon: const Icon(Icons.lock_open_rounded), label: Text('Débloquer · ${widget.price} pièces')),
-                ]),
+            // Téléphone : la vidéo remplit l'écran ; grand écran : format vertical centré
+            if (wide)
+              Center(child: AspectRatio(aspectRatio: 9 / 16, child: Video(controller: _video, fit: BoxFit.cover, controls: NoVideoControls)))
+            else
+              Video(controller: _video, fit: BoxFit.cover, controls: NoVideoControls),
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x99000000), Color(0x00000000), Color(0x00000000), Color(0xB3000000)],
+                    stops: [0, 0.18, 0.62, 1],
+                  ),
+                ),
               ),
+            ),
+            if (_locked) _lockedCard(ep),
             SafeArea(
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 4, 12, 0),
+                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
                     child: Row(children: [
-                      IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
-                      Expanded(child: Text('${widget.title} · ${ep['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, shadows: reemTextShadow))),
-                      Text('${_i + 1}/${_eps.length}', style: const TextStyle(color: Colors.white70)),
-                      IconButton(
-                        tooltip: 'Épisodes',
-                        onPressed: () => setState(() => _listOpen = !_listOpen),
-                        icon: const Icon(Icons.view_list_rounded, color: Colors.white),
+                      _roundButton(Icons.arrow_back_rounded, () => Navigator.pop(context), tooltip: 'Retour'),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900, shadows: reemTextShadow)),
+                            Text('Épisode ${_i + 1} sur ${_eps.length}', style: const TextStyle(color: Colors.white70, fontSize: 12, shadows: reemTextShadow)),
+                          ],
+                        ),
                       ),
+                      _roundButton(Icons.view_list_rounded, () => setState(() => _listOpen = !_listOpen), tooltip: 'Épisodes'),
                     ]),
                   ),
                   const Spacer(),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 18),
-                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      IconButton(iconSize: 34, onPressed: _i > 0 ? () => _go(-1) : null, icon: const Icon(Icons.skip_previous_rounded, color: Colors.white)),
-                      const SizedBox(width: 24),
-                      IconButton(iconSize: 34, onPressed: _i < _eps.length - 1 ? () => _go(1) : null, icon: const Icon(Icons.skip_next_rounded, color: Colors.white)),
-                    ]),
-                  ),
+                  // Titre de l'épisode en bas à gauche, comme les autres vidéos
+                  if (!_locked)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(16, 0, wide ? 16 : 80, 34),
+                        child: IgnorePointer(
+                          child: Text('${ep['title'] ?? 'Épisode ${_i + 1}'}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800, shadows: reemTextShadow)),
+                        ),
+                      ),
+                    ),
+                  // Précédent / suivant : seulement sur grand écran. Sur téléphone on fait défiler vers le haut / le bas.
+                  if (wide)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 30),
+                      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        IconButton(iconSize: 34, onPressed: _i > 0 ? () => _go(-1) : null, icon: const Icon(Icons.skip_previous_rounded, color: Colors.white)),
+                        const SizedBox(width: 24),
+                        IconButton(iconSize: 34, onPressed: _i < _eps.length - 1 ? () => _go(1) : null, icon: const Icon(Icons.skip_next_rounded, color: Colors.white)),
+                      ]),
+                    ),
                 ],
               ),
             ),

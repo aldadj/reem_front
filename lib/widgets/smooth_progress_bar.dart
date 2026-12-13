@@ -121,8 +121,10 @@ class _SmoothProgressBarState extends State<SmoothProgressBar> with SingleTicker
             },
             onHorizontalDragCancel: () => setState(() => _dragging = false),
             child: SizedBox(
-              height: 26,
-              child: Stack(
+              height: 44,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 16), // un peu au-dessus du bas de l'écran
+                child: Stack(
                 alignment: Alignment.bottomLeft,
                 clipBehavior: Clip.none,
                 children: [
@@ -144,6 +146,7 @@ class _SmoothProgressBarState extends State<SmoothProgressBar> with SingleTicker
                       child: Container(width: 12, height: 12, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
                     ),
                 ],
+              ),
               ),
             ),
           );

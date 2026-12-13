@@ -753,7 +753,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
                               if (!_isDownloading) _downloadVideo();
                               break;
                             case 'copy':
-                              await Clipboard.setData(ClipboardData(text: widget.video.videoUrl));
+                              await Clipboard.setData(ClipboardData(text: videoShareLink(widget.video)));
                               if (mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Lien copié')));
                               }

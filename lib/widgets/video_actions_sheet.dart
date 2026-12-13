@@ -12,8 +12,11 @@ import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
 
 /// Lien partagé pour une vidéo.
-/// Une seule adresse à changer le jour où les liens REEM (https://…/v/{id}) existeront.
-String videoShareLink(app_models.Video video) => video.videoUrl;
+/// Le lien pointe vers REEM et plus vers le fichier vidéo.
+const String kReemWebUrl = 'https://reem-front.pages.dev';
+
+/// Lien REEM : il ouvre REEM (l'appli ou le site) directement sur cette vidéo, comme TikTok.
+String videoShareLink(app_models.Video video) => '$kReemWebUrl/?v=${video.id}';
 
 /// Menu qui remonte du bas quand on maintient le doigt sur une vidéo.
 Future<void> showVideoActionsSheet(
