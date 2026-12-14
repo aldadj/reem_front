@@ -17,6 +17,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:http/http.dart' as http;
 import 'package:share_plus/share_plus.dart';
 import '../services/session_manager.dart';
+import '../services/feed_events_service.dart';
 import '../services/auth_service.dart';
 import '../services/video_interaction_store.dart';
 import '../services/user_service.dart';
@@ -126,6 +127,25 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   late int _repostsCount;
   Timer? _playWatchdog;
   bool _viewSent = false; // la vue de cette vidéo est déjà comptée
+  // Mesure du temps réellement regardé (alimente l'algorithme : qualité de la vidéo + goûts de la personne)
+  int _watchedMs = 0;
+  Duration _lastWatchPos = Duration.zero;
+  bool _shownToUser = false;
+
+  int _replays = 0;
+
+  void _flushWatch() {
+    if (!widget.isFeedItem || !_shownToUser) return;
+    final duration = _duration.inMilliseconds;
+    final watched = _watchedMs;
+    final replays = _replays;
+    _watchedMs = 0;
+    _replays = 0;
+    _shownToUser = false;
+    if (duration <= 0) return;
+    // mis en file puis envoyé par lots : la lecture n'attend jamais le réseau
+    FeedEvents.watch(widget.video.id, watchedMs: watched, durationMs: duration, replays: replays);
+  }
   final SessionManager _sessionManager = SessionManager();
 
   // Animation du coeur au centre
@@ -142,6 +162,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   @override
   void initState() {
     super.initState();
+    FeedEvents.init();
     _showCommentsPanel = widget.openCommentsOnStart;
     WidgetsBinding.instance.addObserver(this);
     player = Player();
@@ -167,6 +188,15 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
       } else {
         _position = position;
       }
+      // Temps réellement regardé : on cumule l'avance de la lecture (un retour en boucle ne compte pas en négatif)
+      if (_isPlaying) {
+        final delta = position - _lastWatchPos;
+        if (delta > Duration.zero && delta < const Duration(seconds: 2)) _watchedMs += delta.inMilliseconds;
+        _shownToUser = true;
+      }
+      // Relecture : la lecture repart du début après avoir presque fini
+      if (_duration > Duration.zero && _lastWatchPos > _duration * 0.8 && position < _duration * 0.2) _replays++;
+      _lastWatchPos = position;
       // Une vue est comptée après 2 secondes de lecture réelle
       if (!_viewSent && _isPlaying && position >= const Duration(seconds: 2)) {
         _viewSent = true;
@@ -300,6 +330,8 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     if (state != AppLifecycleState.resumed) {
+      _flushWatch();
+      FeedEvents.flush();
       _appActive = false;
       player.pause();
     } else {
@@ -320,6 +352,8 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
       if (widget.preloadUrls.isNotEmpty) VideoPreloader.preload(widget.preloadUrls);
       if (ReemAudio.subtitles.value) _loadSubtitles();
     } else {
+      // On quitte cette vidéo : on envoie le temps regardé
+      _flushWatch();
       // Quand on revient sur cette vidéo plus tard, une nouvelle vue pourra être comptée
       _viewSent = false;
       _userPaused = false; // quand on revient sur cette vidéo, elle repart seule
@@ -877,6 +911,7 @@ void _applyStoredInteraction() {
           'Accept': 'application/json',
           if (_sessionManager.isAuthenticated) 'Authorization': 'Bearer ${_sessionManager.authToken}',
         },
+        body: {'device_id': FeedEvents.deviceId},
       );
     } catch (e) {
       debugPrint('Vue non envoyée : $e');
@@ -1214,7 +1249,10 @@ void _applyStoredInteraction() {
     }
   }
 
-  Future<void> _shareVideo() async => _showVideoActions();
+  Future<void> _shareVideo() async {
+    FeedEvents.share(widget.video.id);
+    return _showVideoActions();
+  }
 
   // Fonction pour formater les grands nombres
   String _formatCount(int count) {
@@ -1263,6 +1301,7 @@ void _applyStoredInteraction() {
       // On quitte la vidéo commentaires ouverts : la barre doit revenir
       WidgetsBinding.instance.addPostFrameCallback((_) => ReemNavController.hidden.value = false);
     }
+    _flushWatch();
     WidgetsBinding.instance.removeObserver(this);
     widget.feedVisible.removeListener(_handleFeedVisibleChanged);
     widget.visibleVideoIndex?.removeListener(_handleFeedVisibleChanged);
