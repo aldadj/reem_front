@@ -271,9 +271,15 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
         });
         widget.onCountChanged(_total);
       } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Impossible d’envoyer le commentaire.')),
-        );
+        String msg = 'Impossible d’envoyer le commentaire.';
+        if (response.statusCode == 422) {
+          // refusé par le filtre (insulte, spam, lien…) : le commentaire est supprimé
+          try {
+            msg = (jsonDecode(response.body) as Map)['message']?.toString() ?? msg;
+          } catch (_) {}
+          _commentController.clear();
+        }
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       }
     } catch (_) {
       if (mounted) {

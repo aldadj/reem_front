@@ -225,13 +225,23 @@ class StoryService {
   }
 
   /// Ajoute un commentaire. Retourne le commentaire créé, ou null.
+  /// Motif du dernier refus (insulte, spam…) renvoyé par le serveur ; null si autre problème.
+  String? lastCommentError;
+
   Future<Map<String, dynamic>?> addComment(int id, String body) async {
+    lastCommentError = null;
     try {
       final response = await http.post(
         Uri.parse('$_base/stories/$id/comments'),
         headers: {..._headers, 'Content-Type': 'application/json'},
         body: jsonEncode({'body': body}),
       );
+      if (response.statusCode == 422) {
+        try {
+          lastCommentError = (jsonDecode(response.body) as Map)['message']?.toString();
+        } catch (_) {}
+        return null;
+      }
       if (response.statusCode != 201) return null;
       return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
     } catch (_) {

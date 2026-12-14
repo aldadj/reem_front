@@ -322,7 +322,9 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
     if (!mounted) return;
     setState(() => _sending = false);
     if (created == null) {
-      _toast('Commentaire non envoyé. Réessaie.');
+      final why = _service.lastCommentError;
+      if (why != null) _commentCtrl.clear(); // commentaire refusé : on l'efface
+      _toast(why ?? 'Commentaire non envoyé. Réessaie.');
       return;
     }
     _commentCtrl.clear();
@@ -662,7 +664,9 @@ class _StoryCommentsSheetState extends State<_StoryCommentsSheet> {
     if (!mounted) return;
     if (created == null) {
       setState(() => _sending = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Commentaire non envoyé. Réessaie.')));
+      final why = widget.service.lastCommentError;
+      if (why != null) _ctrl.clear(); // commentaire refusé : on l'efface
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(why ?? 'Commentaire non envoyé. Réessaie.')));
       return;
     }
     _ctrl.clear();
