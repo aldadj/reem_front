@@ -11,6 +11,15 @@ class PendingSound {
   /// Filtre choisi en direct dans la caméra (index dans ReemFilters.all) ; l'éditeur le reprend.
   static int? filterIndex;
 
+  /// Look complet choisi dans la caméra (filtre + intensité + effets + ajustements), au format ReemLook.toJson().
+  static Map<String, dynamic>? look;
+
+  static Map<String, dynamic>? takeLook() {
+    final l = look;
+    look = null;
+    return l;
+  }
+
   /// Cadrage choisi dans la caméra pour une image large (webcam) : true = remplir le cadre 9:16, false = image entière
   static bool? cropFill;
 
@@ -47,6 +56,7 @@ class PendingSound {
     _sound = null;
     _at = null;
     filterIndex = null;
+    look = null;
     cropFill = null;
   }
 }

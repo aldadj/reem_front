@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -17,6 +18,8 @@ import '../services/compose_client.dart';
 import '../services/frame_strip_stub.dart' if (dart.library.js_interop) '../services/frame_strip_web.dart';
 import '../services/web_video_look_stub.dart' if (dart.library.js_interop) '../services/web_video_look_web.dart';
 import '../services/reem_filters.dart';
+import '../camera/reem_look.dart';
+import '../camera/look_sheet.dart';
 import '../services/session_manager.dart';
 import '../services/story_service.dart';
 import '../services/video_edit_service.dart';
@@ -99,7 +102,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   int _lastTrimSeekUs = 0;
   Timer? _imageTimer;
 
-  int _filterIndex = 0;
+  ReemLook _look = ReemLook.none; // filtre + intensité + effets + ajustements
+  final ValueNotifier<ReemLook> _lookN = ValueNotifier<ReemLook>(ReemLook.none);
+  int get _filterIndex => _look.filterIndex;
   String _filterGroup = 'Tous';
   bool _cropFill = false;
   double _zoom = 1.0;
@@ -126,7 +131,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   bool get _hasMusic => _musicPath != null;
   final List<String> _blobUrls = [];
 
-  ReemFilter get _filter => ReemFilters.all[_filterIndex];
+  // Les services de montage lisent ce filtre : il porte tout le look (intensité, effets, ajustements)
+  ReemFilter get _filter => _look.asFilter;
   _Clip? get _clip => _clips.isEmpty ? null : _clips[_sel.clamp(0, _clips.length - 1)];
   double get _totalMs => _clips.fold(0.0, (sum, c) => sum + c.lengthMs);
 
@@ -144,11 +150,18 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     _subs.add(_player.stream.width.listen((_) => _syncAspectFromPlayer()));
     _subs.add(_player.stream.height.listen((_) => _syncAspectFromPlayer()));
     if (kIsWeb) _subs.add(_player.stream.duration.listen(_onDuration));
+    _lookN.addListener(_onLookChanged);
     _loadInitial();
+  }
+
+  void _onLookChanged() {
+    if (mounted) setState(() => _look = _lookN.value);
   }
 
   @override
   void dispose() {
+    _lookN.removeListener(_onLookChanged);
+    _lookN.dispose();
     WidgetsBinding.instance.removeObserver(this);
     for (final s in _subs) {
       s.cancel();
@@ -361,8 +374,16 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     final cameraCrop = PendingSound.takeCropFill();
     if (cameraCrop != null && mounted) setState(() => _cropFill = cameraCrop);
     final cameraFilter = PendingSound.takeFilter();
-    if (cameraFilter != null && cameraFilter > 0 && cameraFilter < ReemFilters.all.length && mounted) {
-      setState(() => _filterIndex = cameraFilter);
+    final cameraLook = PendingSound.takeLook();
+    if (cameraLook != null && mounted) {
+      // look complet choisi dans la caméra (filtre, intensité, effets, ajustements)
+      final l = ReemLook.fromJson(cameraLook);
+      _lookN.value = l;
+      setState(() => _look = l);
+    } else if (cameraFilter != null && cameraFilter > 0 && cameraFilter < ReemFilters.all.length && mounted) {
+      final l = ReemLook(filterIndex: cameraFilter);
+      _lookN.value = l;
+      setState(() => _look = l);
     }
     final pending = PendingSound.take();
     if (pending != null && mounted) await _setMusic(pending);
@@ -1225,7 +1246,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                 children: [
                   _sideTool(Icons.content_cut_rounded, 'Couper', _showTrimSheet),
                   _sideTool(Icons.crop_rotate_rounded, 'Recadrer', _showCropSheet, active: _cropFill),
-                  _sideTool(Icons.auto_awesome_rounded, 'Filtres', _showFiltersSheet, active: _filterIndex != 0),
+                  _sideTool(Icons.auto_awesome_rounded, 'Filtres', () => _openLookSheet(0), active: _look.filterIndex != 0),
+                  _sideTool(Icons.blur_on_rounded, 'Effets', () => _openLookSheet(1), active: !_look.effects.isNone),
+                  _sideTool(Icons.tune_rounded, 'Réglages', () => _openLookSheet(2), active: !_look.adjust.isNone),
                   _sideTool(Icons.library_music_rounded, 'Sons', _openMusicLibrary, active: _hasMusic),
                   _sideTool(Icons.volume_up_rounded, 'Volume', _showMixerSheet, active: _hasMusic || _muted),
                 ],
@@ -1255,10 +1278,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
 
   // Applique (ou retire) le filtre sur la vidéo de l'aperçu web, après que la vidéo est affichée
   void _scheduleLook() {
-    final key = '${_clip?.id}:$_filterIndex';
+    final key = '${_clip?.id}:${jsonEncode(_look.toJson())}';
     if (_appliedLookKey == key) return;
     _appliedLookKey = key;
-    final matrix = _filter.matrix;
+    final matrix = _look.matrix;
     void apply() {
       if (mounted) applyVideoLook(matrix);
     }
@@ -1327,7 +1350,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         fit: StackFit.expand,
         children: [
           // Web : la vidéo est un élément HTML, le filtre lui est appliqué en SVG (applyVideoLook)
-          if (kIsWeb && !clip.isImage) layout else ColorFiltered(colorFilter: _filter.colorFilter, child: layout),
+          // Navigateur + vidéo : la couleur passe par le filtre SVG (vidéo HTML) ; flou et zoom n'y sont pas possibles
+          ReemLookView(look: _look, applyColor: !(kIsWeb && !clip.isImage), applySpatial: !(kIsWeb && !clip.isImage), child: layout),
           if (!clip.isImage && !_playing)
             IgnorePointer(
               child: Center(
@@ -1797,119 +1821,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     );
   }
 
-  Future<void> _showFiltersSheet() {
-    final thumb = _clip?.thumb;
-    final webSample = (_clip?.isImage ?? false) ? _clip?.bytes : null;
-    final groups = ['Tous', ...ReemFilters.groups];
-
-    return _showSheet(
-      title: 'Filtres',
-      builder: (setSheet) {
-        final visible = _filterGroup == 'Tous'
-            ? ReemFilters.all
-            : ReemFilters.all.where((f) => f.group == _filterGroup).toList();
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              height: 36,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: groups.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (context, i) {
-                  final selected = groups[i] == _filterGroup;
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() => _filterGroup = groups[i]);
-                      setSheet(() {});
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        gradient: selected ? ReemColors.gradient : null,
-                        color: selected ? null : ReemColors.surfaceHigh,
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Text(
-                        groups[i],
-                        style: TextStyle(color: Colors.white, fontWeight: selected ? FontWeight.w800 : FontWeight.w500, fontSize: 13),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: 118,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                itemCount: visible.length,
-                itemBuilder: (context, i) {
-                  final filter = visible[i];
-                  final index = ReemFilters.all.indexOf(filter);
-                  final selected = index == _filterIndex;
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() => _filterIndex = index);
-                      setSheet(() {});
-                    },
-                    child: Container(
-                      width: 78,
-                      margin: const EdgeInsets.only(right: 10),
-                      child: Column(
-                        children: [
-                          Container(
-                            width: 78,
-                            height: 90,
-                            padding: const EdgeInsets.all(2),
-                            decoration: BoxDecoration(
-                              gradient: selected ? ReemColors.gradient : null,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: (thumb == null && webSample == null)
-                                  ? SizedBox(width: 74, height: 86, child: FittedBox(fit: BoxFit.cover, child: FilterThumb(filter: filter, index: index, size: 86)))
-                                  : ColorFiltered(
-                                      colorFilter: filter.colorFilter,
-                                      child: thumb != null
-                                          ? Image.file(File(thumb), fit: BoxFit.cover, width: 74, height: 86,
-                                              errorBuilder: (_, __, ___) => Container(color: ReemColors.surfaceHigh))
-                                          : Image.memory(webSample!, fit: BoxFit.cover, width: 74, height: 86, cacheWidth: 150),
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            filter.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: selected ? Colors.white : Colors.white70,
-                              fontSize: 11.5,
-                              fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Le filtre s\'applique à tous les clips.',
-              style: TextStyle(color: ReemColors.textMuted, fontSize: 12),
-            ),
-          ],
-        );
-      },
-    );
+  // Planche Filtres · Effets · Réglages : on voit le résultat en direct sur la vidéo derrière
+  Future<void> _openLookSheet(int tab) {
+    _lookN.value = _look;
+    return showReemLookSheet(context, look: _lookN, initialTab: tab);
   }
 }

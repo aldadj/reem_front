@@ -16,6 +16,8 @@ import 'package:photo_manager/photo_manager.dart';
 import '../services/blob_url_stub.dart' if (dart.library.js_interop) '../services/blob_url_web.dart';
 import '../services/pending_sound.dart';
 import '../services/reem_filters.dart';
+import '../camera/reem_look.dart';
+import '../camera/look_sheet.dart';
 import '../services/web_video_look_stub.dart' if (dart.library.js_interop) '../services/web_video_look_web.dart';
 import '../widgets/music_library_sheet.dart';
 
@@ -97,6 +99,9 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   Player? _soundPlayer;
   final List<String> _blobUrls = [];
   int _filterIndex = 0;
+  // Look complet (filtre + intensité + effets + ajustements) : l'aperçu se met à jour seul, sans reconstruire l'écran
+  final ValueNotifier<ReemLook> _lookN = ValueNotifier<ReemLook>(ReemLook.none);
+  bool _holdActive = false; // enregistrement par pression prolongée en cours
   bool _showFilters = false;
   int _timerSeconds = 0; // 0 = tout de suite, 3 ou 10 secondes
   int? _countdown;
@@ -120,7 +125,7 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
     // Anti-saccades : pendant qu'on fait défiler les filtres, le filtre SVG n'est recalculé qu'une fois le doigt posé
     _lookDebounce?.cancel();
     _lookDebounce = Timer(const Duration(milliseconds: 70), () {
-      if (mounted) applyVideoLook(ReemFilters.all[_filterIndex].matrix);
+      if (mounted) applyVideoLook(_lookN.value.matrix);
     });
   }
 
@@ -148,6 +153,7 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   @override
   void initState() {
     super.initState();
+    _lookN.addListener(_applyLook);
     if (widget.startOnLive && !widget.storyMode) _bottomTab = 0;
     WidgetsBinding.instance.addObserver(this);
     if (_supportsCamera) {
@@ -186,6 +192,8 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
     _spin.dispose();
     if (kIsWeb) applyVideoLook(null);
     _trayScroll.dispose();
+    _lookN.removeListener(_applyLook);
+    _lookN.dispose();
     _lookDebounce?.cancel();
     _filterPager.dispose();
     _liveTitle.dispose();
@@ -227,6 +235,7 @@ void _handoff() {
     PendingSound.clear();
   }
   PendingSound.filterIndex = _filterIndex == 0 ? null : _filterIndex;
+  PendingSound.look = _lookN.value.isNone ? null : _lookN.value.toJson();
   // Image large (webcam) : l'éditeur reprend le même cadrage que l'aperçu (remplir = recadrer au centre)
   PendingSound.cropFill = _sourceLandscape ? _fillFrame : null;
 }
@@ -454,6 +463,22 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     } else {
       await _toggleRecording();
     }
+  }
+
+  Future<void> _onShutterHoldStart() async {
+    // Pression prolongée = filmer. Pas pendant un minuteur, un compte à rebours, en mode photo ou déjà en cours de tournage.
+    if (_mode != _CaptureMode.video || _isRecording || _timerSeconds > 0 || _countdown != null || _isBusy) return;
+    HapticFeedback.mediumImpact();
+    _holdActive = true;
+    await _toggleRecording();
+    // Le doigt s'est levé pendant le démarrage : on s'arrête tout de suite
+    if (!_holdActive && _isRecording) await _toggleRecording();
+  }
+
+  Future<void> _onShutterHoldEnd() async {
+    if (!_holdActive) return;
+    _holdActive = false;
+    if (_isRecording && !_isBusy) await _toggleRecording();
   }
 
   Future<void> _toggleRecording() async {
@@ -764,94 +789,20 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     });
   }
 
-  String _sheetGroup = 'Tous';
-
-  // Planche de filtres : on choisit en voyant l'aperçu en direct derrière
-  Future<void> _openFilterSheet() {
-    return showModalBottomSheet<void>(
-      context: context,
-      barrierColor: Colors.transparent,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) {
-          final groups = ['Tous', ...ReemFilters.groups];
-          final visible = _sheetGroup == 'Tous' ? ReemFilters.all : ReemFilters.all.where((f) => f.group == _sheetGroup).toList();
-          return Container(
-            padding: EdgeInsets.fromLTRB(0, 10, 0, 12 + MediaQuery.paddingOf(ctx).bottom),
-            decoration: const BoxDecoration(
-              color: Color(0xCC000000),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  height: 34,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    itemCount: groups.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 8),
-                    itemBuilder: (_, i) {
-                      final sel = groups[i] == _sheetGroup;
-                      return GestureDetector(
-                        onTap: () => setSheet(() => _sheetGroup = groups[i]),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            gradient: sel ? ReemColors.gradient : null,
-                            color: sel ? null : Colors.white12,
-                            borderRadius: BorderRadius.circular(17),
-                          ),
-                          child: Text(groups[i], style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: sel ? FontWeight.w800 : FontWeight.w500)),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  height: 96,
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    itemCount: visible.length,
-                    itemBuilder: (_, i) {
-                      final f = visible[i];
-                      final index = ReemFilters.all.indexOf(f);
-                      final sel = index == _filterIndex;
-                      return GestureDetector(
-                        onTap: () {
-                          _setFilter(index, toast: false);
-                          setSheet(() {});
-                        },
-                        child: RepaintBoundary(
-                          child: Container(
-                            width: 66,
-                            margin: const EdgeInsets.symmetric(horizontal: 4),
-                            child: Column(children: [
-                              Container(
-                                padding: const EdgeInsets.all(2),
-                                decoration: BoxDecoration(shape: BoxShape.circle, gradient: sel ? ReemColors.gradient : null, color: sel ? null : Colors.white24),
-                                child: ClipOval(child: FilterThumb(filter: f, index: index, size: 56)),
-                              ),
-                              const SizedBox(height: 5),
-                              Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: sel ? Colors.white : Colors.white70, fontSize: 11, fontWeight: sel ? FontWeight.w800 : FontWeight.w500)),
-                            ]),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
+  // Planche Filtres · Effets · Réglages (aperçu en direct derrière)
+  Future<void> _openLookSheet([int tab = 0]) {
+    return showReemLookSheet(
+      context,
+      look: _lookN,
+      initialTab: tab,
+      onFilterChanged: (index) {
+        if (index == _filterIndex) return;
+        setState(() => _filterIndex = index);
+        if (_filterPager.hasClients) _filterPager.jumpToPage(index);
+      },
+    ).then((_) {
+      if (mounted) setState(() {}); // met à jour les pastilles « actif » de la colonne d'outils
+    });
   }
 
   void _setFilter(int index, {bool toast = true}) {
@@ -860,7 +811,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     if (next == _filterIndex) return;
     HapticFeedback.selectionClick();
     setState(() => _filterIndex = next);
-    _applyLook();
+    _lookN.value = _lookN.value.copyWith(filterIndex: next, intensity: 1.0);
     if (toast) _showToast(ReemFilters.all[next].name);
     if (_filterPager.hasClients && (_filterPager.page?.round() ?? next) != next) {
       _filterPager.animateToPage(next, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
@@ -872,7 +823,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     if (i == _filterIndex) return;
     HapticFeedback.selectionClick();
     setState(() => _filterIndex = i);
-    _applyLook();
+    _lookN.value = _lookN.value.copyWith(filterIndex: i, intensity: 1.0);
     _showToast(ReemFilters.all[i].name);
   }
 
@@ -1366,9 +1317,14 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           );
         },
       );
-      final filter = ReemFilters.all[_filterIndex];
-      if (!kIsWeb && !filter.isNone) preview = ColorFiltered(colorFilter: filter.colorFilter, child: preview);
-      return RepaintBoundary(child: preview);
+      // Couleurs, flou, zoom, vignette et grain : l'aperçu se met à jour seul quand on règle un curseur
+      final basePreview = preview;
+      return RepaintBoundary(
+        child: ValueListenableBuilder<ReemLook>(
+          valueListenable: _lookN,
+          builder: (_, look, __) => ReemLookView(look: look, applyColor: !kIsWeb, applySpatial: !kIsWeb, child: basePreview),
+        ),
+      );
     }
 
     return const DecoratedBox(
@@ -1526,7 +1482,9 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       mainAxisSize: MainAxisSize.min,
       children: [
         tool(Icons.cameraswitch_rounded, 'Retourner la caméra', canFlip ? _flipCamera : null),
-        if (!widget.storyMode) tool(Icons.auto_awesome_rounded, 'Filtres', _openFilterSheet, active: _filterIndex != 0),
+        if (!widget.storyMode) tool(Icons.auto_awesome_rounded, 'Filtres', () => _openLookSheet(0), active: _filterIndex != 0),
+        if (!widget.storyMode) tool(Icons.blur_on_rounded, 'Effets', () => _openLookSheet(1), active: !_lookN.value.effects.isNone),
+        if (!widget.storyMode) tool(Icons.face_retouching_natural_rounded, 'Beauté et réglages', () => _openLookSheet(2), active: !_lookN.value.adjust.isNone),
         if (_controller != null) tool(_torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded, 'Flash', _toggleTorch, active: _torchOn),
         if (_toolsExpanded && _controller != null) ...[
           Container(width: 22, height: 1, margin: const EdgeInsets.symmetric(vertical: 3), color: Colors.white30),
@@ -1712,6 +1670,10 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     final isPhoto = _mode == _CaptureMode.photo;
     return GestureDetector(
       onTap: _onShutterTap,
+      // Pression prolongée : on filme tant que le doigt reste posé ; un simple appui garde le mode « mains libres »
+      onLongPressStart: (_) => _onShutterHoldStart(),
+      onLongPressEnd: (_) => _onShutterHoldEnd(),
+      onLongPressCancel: () => _onShutterHoldEnd(),
       child: SizedBox(
         width: 84,
         height: 84,
