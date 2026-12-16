@@ -798,6 +798,12 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
                             case 'share':
                               _showVideoActions();
                               break;
+                            case 'nointerest':
+                              _notInterested(creator: false);
+                              break;
+                            case 'nocreator':
+                              _notInterested(creator: true);
+                              break;
                           }
                         },
                         itemBuilder: (context) => [
@@ -809,6 +815,10 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
                                 _isFavorited ? 'Retirer des favoris' : 'Ajouter aux favoris'),
                           ),
                           const PopupMenuItem(value: 'share', child: _MenuRow(Icons.share_rounded, 'Partager')),
+                          if (widget.isFeedItem && widget.video.authorId != _sessionManager.currentUser?['id']) ...[
+                            const PopupMenuItem(value: 'nointerest', child: _MenuRow(Icons.heart_broken_outlined, 'Pas intéressé')),
+                            const PopupMenuItem(value: 'nocreator', child: _MenuRow(Icons.person_off_outlined, 'Ne plus voir ce créateur')),
+                          ],
                         ],
                       ),
                     ],
@@ -820,6 +830,35 @@ class _VideoPlayerItemState extends State<VideoPlayerItem> with SingleTickerProv
         ],
       ),
     );
+  }
+
+  Future<void> _notInterested({required bool creator}) async {
+    if (!_sessionManager.isAuthenticated) {
+      _goToAuth();
+      return;
+    }
+    try {
+      final res = await http.post(
+        Uri.parse('${AuthService.baseUrl}/feed/not-interested'),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ${_sessionManager.authToken}',
+        },
+        body: jsonEncode({'video_id': widget.video.id, 'creator': creator}),
+      ).timeout(const Duration(seconds: 15));
+      if (!mounted) return;
+      if (res.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(creator ? 'Tu ne verras plus ce créateur dans Pour toi.' : 'Compris, on t’en montrera moins de ce genre.'),
+        ));
+        widget.onAutoNext?.call();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Action impossible pour le moment.')));
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Connexion impossible.')));
+    }
   }
 
   // Reprend la dernière valeur connue (like / favori / compteur) de cette vidéo

@@ -989,29 +989,74 @@ class _LiveListViewState extends State<LiveListView> {
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(widget.padding.left, 4, widget.padding.right, 4),
-          child: SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: () => goLiveFlow(context).then((_) => _load(silent: true)),
-              icon: const Icon(Icons.sensors_rounded),
-              label: const Text('Passer en direct'),
+          padding: EdgeInsets.fromLTRB(widget.padding.left, 6, widget.padding.right, 10),
+          child: GestureDetector(
+            onTap: () => goLiveFlow(context).then((_) => _load(silent: true)),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF2A1166), Color(0xFF8F55FF), Color(0xFFFF8A2B)]),
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: [BoxShadow(color: const Color(0xFF8F55FF).withOpacity(0.35), blurRadius: 18, offset: const Offset(0, 6))],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Lance ton live', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 3),
+                        Text(
+                          _lives.isEmpty ? 'Sois le premier à passer en direct !' : '${_lives.length} live${_lives.length > 1 ? 's' : ''} en cours maintenant',
+                          style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22)),
+                    child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.sensors_rounded, color: Color(0xFFFF3B5C), size: 18),
+                      SizedBox(width: 6),
+                      Text('Go live', style: TextStyle(color: Color(0xFF0B0714), fontWeight: FontWeight.w900, fontSize: 13.5)),
+                    ]),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
+        if (_lives.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(widget.padding.left + 4, 0, widget.padding.right, 2),
+            child: Row(children: [
+              Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFFFF3B5C), shape: BoxShape.circle)),
+              const SizedBox(width: 8),
+              const Text('En direct maintenant', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+            ]),
+          ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: _load,
             child: _loading && _lives.isEmpty
                 ? const Center(child: CircularProgressIndicator())
                 : _lives.isEmpty
-                    ? ListView(children: const [
-                        SizedBox(height: 90),
-                        Icon(Icons.sensors_off_rounded, size: 56, color: ReemColors.textMuted),
-                        SizedBox(height: 12),
-                        Center(child: Text('Personne n’est en direct pour le moment.', style: TextStyle(color: ReemColors.textMuted))),
-                        SizedBox(height: 4),
-                        Center(child: Text('Sois le premier à passer en direct !', style: TextStyle(color: ReemColors.textMuted))),
+                    ? ListView(children: [
+                        const SizedBox(height: 70),
+                        Center(
+                          child: Container(
+                            width: 96,
+                            height: 96,
+                            decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xFF8F55FF).withOpacity(0.15)),
+                            child: const Icon(Icons.sensors_off_rounded, size: 46, color: Color(0xFF8F55FF)),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const Center(child: Text('Personne n’est en direct', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+                        const SizedBox(height: 6),
+                        const Center(child: Text('Reviens dans un instant, ou lance le tien !', style: TextStyle(color: ReemColors.textMuted))),
                       ])
                     : GridView.builder(
                         padding: widget.padding,
@@ -1042,7 +1087,7 @@ class _LiveCard extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(22),
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -1057,20 +1102,37 @@ class _LiveCard extends StatelessWidget {
                 gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xCC000000)], stops: [0.4, 1]),
               ),
             ),
-            const Positioned(left: 8, top: 8, child: _LiveBadge()),
-            Positioned(right: 8, top: 8, child: _ViewersChip(live.viewerCount)),
+            const Positioned(left: 10, top: 10, child: _LiveBadge()),
+            Positioned(right: 10, top: 10, child: _ViewersChip(live.viewerCount)),
             Positioned(
               left: 10,
               right: 10,
               bottom: 10,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  if (live.title.isNotEmpty)
-                    Text(live.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14, shadows: reemTextShadow)),
-                  const SizedBox(height: 2),
-                  Text(live.userName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12.5, shadows: reemTextShadow)),
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(shape: BoxShape.circle, gradient: ReemColors.gradient),
+                    child: CircleAvatar(
+                      radius: 17,
+                      backgroundColor: const Color(0xFF221838),
+                      backgroundImage: photo != null ? NetworkImage(photo) : null,
+                      child: photo == null ? const Icon(Icons.person_rounded, color: Colors.white54, size: 18) : null,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (live.title.isNotEmpty)
+                          Text(live.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5, shadows: reemTextShadow)),
+                        Text(live.userName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12, shadows: reemTextShadow)),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),

@@ -82,28 +82,39 @@ class _StudioScreenState extends State<StudioScreen> {
     if (mounted) setState(() => _loading = false);
   }
 
-  Widget _stat(IconData icon, String label, dynamic value) => Container(
-        width: 150,
+  Widget _stat(IconData icon, String label, dynamic value, [Color color = ReemColors.primary]) => Container(
+        width: 156,
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: ReemColors.border)),
+        decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: ReemColors.border)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, color: ReemColors.primary, size: 22),
-          const SizedBox(height: 8),
-          Text(_n(value), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: color.withOpacity(0.18), borderRadius: BorderRadius.circular(12)),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(height: 10),
+          Text(_n(value), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
           Text(label, style: const TextStyle(color: ReemColors.textMuted, fontSize: 12.5)),
         ]),
       );
 
-  Widget _action(IconData icon, String label, VoidCallback onTap) => GestureDetector(
+  Widget _action(IconData icon, String label, String sub, List<Color> colors, VoidCallback onTap) => GestureDetector(
         onTap: onTap,
         child: Container(
-          width: 150,
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-          decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(16)),
-          child: Row(children: [
-            Icon(icon, color: Colors.white),
-            const SizedBox(width: 8),
-            Expanded(child: Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13))),
+          width: 156,
+          height: 96,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [BoxShadow(color: colors.last.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 4))],
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Icon(icon, color: Colors.white, size: 26),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14)),
+              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+            ]),
           ]),
         ),
       );
@@ -111,6 +122,7 @@ class _StudioScreenState extends State<StudioScreen> {
   @override
   Widget build(BuildContext context) {
     final t = _data?['totals'] is Map ? Map<String, dynamic>.from(_data!['totals'] as Map) : <String, dynamic>{};
+    final name = '${SessionManager().currentUser?['name'] ?? ''}'.split(' ').first;
     return Scaffold(
       appBar: AppBar(title: const Text('Reem Studio')),
       body: !SessionManager().isAuthenticated
@@ -122,25 +134,43 @@ class _StudioScreenState extends State<StudioScreen> {
                   child: _body(ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF2A1166), Color(0xFF8F55FF)]),
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        child: Row(children: [
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(name.isEmpty ? 'Bienvenue au Studio' : 'Salut $name 👋', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
+                              const SizedBox(height: 4),
+                              Text('${_n(t['views'])} vues · ${_n(t['followers'])} abonnés', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                            ]),
+                          ),
+                          const Icon(Icons.auto_awesome_rounded, color: Color(0xFFFFC83D), size: 34),
+                        ]),
+                      ),
+                      const SizedBox(height: 14),
                       Wrap(spacing: 10, runSpacing: 10, children: [
-                        _action(Icons.video_call_rounded, 'Publier une vidéo', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UploadScreen())).then((_) => _load())),
-                        _action(Icons.sensors_rounded, 'Passer en direct', () => goLiveFlow(context)),
-                        _action(Icons.movie_filter_rounded, 'Mini-dramas', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MiniDramasScreen()))),
-                        _action(Icons.trending_up_rounded, 'Promouvoir', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PromoteScreen()))),
+                        _action(Icons.video_call_rounded, 'Publier', 'Une nouvelle vidéo', const [Color(0xFF8F55FF), Color(0xFF5B2BD9)], () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UploadScreen())).then((_) => _load())),
+                        _action(Icons.sensors_rounded, 'Passer en direct', 'Parle à ta communauté', const [Color(0xFFFF3B5C), Color(0xFFFF8A2B)], () => goLiveFlow(context)),
+                        _action(Icons.movie_filter_rounded, 'Mini-dramas', 'Tes séries', const [Color(0xFFFF8A2B), Color(0xFFFFC83D)], () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MiniDramasScreen()))),
+                        _action(Icons.trending_up_rounded, 'Promouvoir', 'Plus de vues', const [Color(0xFF16A394), Color(0xFF8F55FF)], () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PromoteScreen()))),
                       ]),
-                      const SizedBox(height: 18),
-                      const Text('Vue d’ensemble', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 22),
+                      const Text('Vue d’ensemble', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 10),
                       Wrap(spacing: 10, runSpacing: 10, children: [
                         _stat(Icons.play_circle_outline_rounded, 'Vidéos', t['videos']),
-                        _stat(Icons.remove_red_eye_outlined, 'Vues', t['views']),
-                        _stat(Icons.favorite_border_rounded, 'J’aime', t['likes']),
-                        _stat(Icons.chat_bubble_outline_rounded, 'Commentaires', t['comments']),
-                        _stat(Icons.repeat_rounded, 'Partages', t['reposts']),
+                        _stat(Icons.remove_red_eye_outlined, 'Vues', t['views'], const Color(0xFF3BA7FF)),
+                        _stat(Icons.favorite_border_rounded, 'J’aime', t['likes'], ReemColors.like),
+                        _stat(Icons.chat_bubble_outline_rounded, 'Commentaires', t['comments'], ReemColors.accent),
+                        _stat(Icons.repeat_rounded, 'Partages', t['reposts'], const Color(0xFF16A394)),
                         _stat(Icons.people_outline_rounded, 'Abonnés', t['followers']),
-                        _stat(Icons.person_add_alt_outlined, 'Abonnements', t['following']),
-                        _stat(Icons.sensors_rounded, 'Lives', t['lives']),
-                        _stat(Icons.movie_filter_outlined, 'Séries', t['series']),
+                        _stat(Icons.person_add_alt_outlined, 'Abonnements', t['following'], const Color(0xFF3BA7FF)),
+                        _stat(Icons.sensors_rounded, 'Lives', t['lives'], ReemColors.like),
+                        _stat(Icons.movie_filter_outlined, 'Séries', t['series'], ReemColors.gold),
                       ]),
                       const SizedBox(height: 18),
                       _StudioCharts(series: _data?['series'] is Map ? Map<String, dynamic>.from(_data!['series'] as Map) : const {}),
