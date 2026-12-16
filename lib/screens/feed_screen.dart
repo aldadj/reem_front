@@ -101,6 +101,7 @@ class _FeedScreenState extends State<FeedScreen> {
     ValueNotifier<int>(1),
   ];
   double _storyPull = 0;
+  final List<ValueNotifier<double>> _storyP = List.generate(4, (_) => ValueNotifier<double>(0.0));
   final ValueNotifier<bool> _isFeedVisible = ValueNotifier<bool>(true);
   final SessionManager _sessionManager = SessionManager();
   final AuthService _authService = AuthService();
@@ -1780,21 +1781,26 @@ class _FeedScreenState extends State<FeedScreen> {
       if (pc.hasClients) pc.animateToPage(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
     }
 
-    // 0 = première vidéo (grande ligne), 1 = on est passé aux vidéos suivantes (tout petit sur la vidéo)
-    double progress() {
-      if (!pc.hasClients || !pc.position.haveDimensions) return 0.0;
-      return (pc.page ?? 0.0).clamp(0.0, 1.0).toDouble();
+    // _storyP : 0 = première vidéo (grande ligne), 1 = vidéos suivantes (tout petit sur la vidéo)
+    bool onScroll(ScrollNotification n) {
+      if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+      if (n is ScrollMetricsNotification) return false;
+      final vp = n.metrics.viewportDimension;
+      if (vp <= 0) return false;
+      final v = (n.metrics.pixels / vp).clamp(0.0, 1.0).toDouble();
+      if ((v - _storyP[tab].value).abs() > 0.002) _storyP[tab].value = v;
+      return false;
     }
 
     return ValueListenableBuilder<int>(
       valueListenable: _storyMode[tab],
-      child: body,
+      child: NotificationListener<ScrollNotification>(onNotification: onScroll, child: body),
       builder: (context, rawMode, pagerBody) {
         final collapsed = rawMode == 0 && !emptyTab;
-        return AnimatedBuilder(
-          animation: pc,
-          builder: (context, _) {
-            final p = collapsed ? 1.0 : progress();
+        return ValueListenableBuilder<double>(
+          valueListenable: _storyP[tab],
+          builder: (context, pv, _) {
+            final p = collapsed ? 1.0 : pv;
             const rowH = 118.0;
             final bandH = (top + rowH) * (1 - p);
             return Stack(
