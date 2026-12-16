@@ -1811,7 +1811,7 @@ class _FeedScreenState extends State<FeedScreen> {
                     Container(
                       height: bandH,
                       width: double.infinity,
-                      color: Colors.black,
+                      decoration: const BoxDecoration(color: Colors.black),
                       clipBehavior: Clip.hardEdge,
                       child: bandH < 4
                           ? null
