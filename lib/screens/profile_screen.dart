@@ -68,7 +68,12 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _loadProfile();
+    final cachedUser = _sessionManager.currentUser;
+    if (cachedUser != null && '${cachedUser['id']}' == '${widget.userId}') {
+      _profile = Map<String, dynamic>.from(cachedUser);
+      _isLoading = false;
+    }
+    _loadProfile(silent: _profile != null);
     StoryRegistry.refresh(force: false);
     // Sur son propre profil : rafraîchit en silence (nouveaux abonnés, likes...)
     _refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
@@ -94,16 +99,27 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
     if (!silent) setState(() => _isLoading = true);
     final token = _sessionManager.authToken;
 
-    final profile = await _userService.fetchProfile(widget.userId, token: token);
-    final videos = await _userService.fetchUserVideos(widget.userId, token: token);
+    final videosFuture = _userService.fetchUserVideos(
+      widget.userId,
+      token: token,
+    );
+    final profile = await _userService.fetchProfile(
+      widget.userId,
+      token: token,
+    );
 
     if (!mounted) return;
     setState(() {
       // En rafraîchissement silencieux, on garde l'ancien contenu si le réseau échoue
       if (profile != null || !silent) _profile = profile;
+      _isLoading = false;
+    });
+
+    final videos = await videosFuture;
+    if (!mounted) return;
+    setState(() {
       if (profile != null || videos.isNotEmpty || !silent) _videos = videos;
       _sortVideos();
-      _isLoading = false;
     });
 
     _loadRepostedVideos();

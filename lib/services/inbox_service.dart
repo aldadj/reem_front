@@ -196,7 +196,7 @@ class InboxService {
   }
 
   /// Amis = personnes que je suis et qui me suivent aussi (les plus récemment contactés d'abord).
-  Future<List<dynamic>> fetchFriends() async {
+  Future<List<dynamic>?> fetchFriends() async {
     try {
       final response = await http.get(
         Uri.parse('$_base/users/friends'),
@@ -205,7 +205,7 @@ class InboxService {
       if (response.statusCode == 200)
         return jsonDecode(response.body) as List<dynamic>;
     } catch (_) {}
-    return [];
+    return null;
   }
 
   /// Envoie une vidéo à un ami dans la messagerie REEM

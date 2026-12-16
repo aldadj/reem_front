@@ -71,6 +71,8 @@ class _FeedScreenState extends State<FeedScreen> {
   int _currentIndex = 0;
   int _profileTabIndex = 0;
   int _currentBottomIndex = 0;
+  bool _hasOpenedMessages = false;
+  bool _hasOpenedProfile = false;
   int _desktopSection = 0;
   int _mobileFeedTabIndex = 2;
   bool _isDesktopMenuOpen = false;
@@ -584,17 +586,17 @@ class _FeedScreenState extends State<FeedScreen> {
 
     switch (section) {
       case 0:
-        _fetchVideos();
+        if (_videos.isEmpty) _fetchVideos();
         break;
       case 1:
-        _fetchExploreVideos();
+        if (_exploreVideos.isEmpty) _fetchExploreVideos();
         if (_sessionManager.isAuthenticated) _fetchStories();
         break;
       case 2:
-        _fetchFollowingVideos();
+        if (_followingVideos.isEmpty) _fetchFollowingVideos();
         break;
       case 3:
-        _fetchFriendsVideos();
+        if (_friendsVideos.isEmpty) _fetchFriendsVideos();
         break;
       case 4:
       case 5:
@@ -614,8 +616,7 @@ class _FeedScreenState extends State<FeedScreen> {
         }
         break;
       case 7:
-        _fetchUserVideos();
-        _fetchExploreVideos();
+        // ProfileScreen charge ses propres publications au besoin.
         break;
     }
   }
@@ -1767,21 +1768,46 @@ class _FeedScreenState extends State<FeedScreen> {
                       child: MediaQuery.removePadding(
                         context: context,
                         removeBottom: true,
-                        child: _currentBottomIndex == 4
-                            ? SafeArea(
-                                bottom: false,
-                                child: _buildProfileScreen(),
-                              )
-                            : _currentBottomIndex == 3
-                            ? SafeArea(
-                                bottom: false,
-                                child: MessagesScreen(
-                                  onUnreadCountChanged:
-                                      _updateUnreadNotificationsCount,
-                                  bottomInset: 0,
-                                ),
-                              )
-                            : _buildMobileFeedScreen(),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Offstage(
+                              offstage: _currentBottomIndex > 1,
+                              child: TickerMode(
+                                enabled: _currentBottomIndex <= 1,
+                                child: _buildMobileFeedScreen(),
+                              ),
+                            ),
+                            Offstage(
+                              offstage: _currentBottomIndex != 3,
+                              child: _hasOpenedMessages
+                                  ? TickerMode(
+                                      enabled: _currentBottomIndex == 3,
+                                      child: SafeArea(
+                                        bottom: false,
+                                        child: MessagesScreen(
+                                          onUnreadCountChanged:
+                                              _updateUnreadNotificationsCount,
+                                          bottomInset: 0,
+                                        ),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            Offstage(
+                              offstage: _currentBottomIndex != 4,
+                              child: _hasOpenedProfile
+                                  ? TickerMode(
+                                      enabled: _currentBottomIndex == 4,
+                                      child: SafeArea(
+                                        bottom: false,
+                                        child: _buildProfileScreen(),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     ReemNavBar(
@@ -1826,9 +1852,9 @@ class _FeedScreenState extends State<FeedScreen> {
           _activateMobileFeedTab(tab);
         });
         // Chaque appui (même sur l'écran déjà ouvert) actualise : ordre aléatoire / amis à jour
-        if (index == 1) {
+        if (index == 1 && _friendsVideos.isEmpty) {
           _fetchFriendsVideos();
-        } else {
+        } else if (index == 0 && _videos.isEmpty) {
           _fetchVideos();
         }
       } else {
@@ -1840,12 +1866,10 @@ class _FeedScreenState extends State<FeedScreen> {
 
       setState(() {
         _currentBottomIndex = index;
+        if (index == 3) _hasOpenedMessages = true;
+        if (index == 4) _hasOpenedProfile = true;
         if (index == 3) {
           _fetchUnreadNotificationsCount();
-        }
-        if (index == 4) {
-          _fetchUserVideos();
-          _fetchExploreVideos();
         }
       });
     }
