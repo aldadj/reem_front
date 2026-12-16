@@ -2722,16 +2722,6 @@ class _FeedScreenState extends State<FeedScreen> {
               textAlign: TextAlign.center,
               style: TextStyle(color: context.reem.text, fontSize: 18, fontWeight: FontWeight.w800),
             ),
-            const SizedBox(height: 8),
-            Text(
-              friends
-                  ? 'Tes amis sont les personnes que tu suis et qui te suivent aussi. Abonne-toi à des comptes pour en trouver.'
-                  : (following
-                      ? 'Abonne-toi à des créateurs : leurs vidéos apparaîtront ici, et seulement les leurs.'
-                      : 'Publie une première vidéo pour alimenter ton fil.'),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: context.reem.textSecondary, height: 1.4),
-            ),
             const SizedBox(height: 22),
             if (!friends && !following)
               ElevatedButton.icon(

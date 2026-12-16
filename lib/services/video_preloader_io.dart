@@ -5,18 +5,18 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
-/// Télécharge en arrière-plan les prochaines vidéos (jusqu'à 4) : quand on arrive dessus,
-/// elles se lisent depuis le téléphone, donc tout de suite.
+/// Télécharge en arrière-plan la prochaine vidéo pour réduire son temps de démarrage.
 class VideoPreloader {
   VideoPreloader._();
 
-  static const int _ahead = 4;
-  static const int _maxFiles = 12;
-  static const int _maxBytes = 80 * 1024 * 1024;
+  static const int _ahead = 1;
+  static const int _maxFiles = 4;
+  static const int _maxBytes = 24 * 1024 * 1024;
 
   static final Map<String, String> _done = {};
   static final List<String> _order = [];
   static final Set<String> _wanted = {};
+  static final Set<String> _inFlight = {};
   static Future<void> _queue = Future<void>.value();
   static Directory? _dir;
 
@@ -38,7 +38,7 @@ class VideoPreloader {
       ..clear()
       ..addAll(list);
     for (final url in list) {
-      if (_done.containsKey(url)) continue;
+      if (_done.containsKey(url) || !_inFlight.add(url)) continue;
       _queue = _queue.then((_) => _download(url)).catchError((_) {});
     }
   }
@@ -54,11 +54,17 @@ class VideoPreloader {
 
   static Future<void> _download(String url) async {
     // Plus utile (on a déjà défilé plus loin) ou déjà là
-    if (!_wanted.contains(url) || _done.containsKey(url)) return;
+    if (!_wanted.contains(url) || _done.containsKey(url)) {
+      _inFlight.remove(url);
+      return;
+    }
 
     // On laisse d'abord la vidéo en cours se charger
     await Future<void>.delayed(const Duration(milliseconds: 900));
-    if (!_wanted.contains(url)) return;
+    if (!_wanted.contains(url)) {
+      _inFlight.remove(url);
+      return;
+    }
 
     final client = http.Client();
     try {
@@ -67,15 +73,31 @@ class VideoPreloader {
       final target = File('${dir.path}${Platform.pathSeparator}$name.mp4');
       final part = File('${target.path}.part');
 
-      final response = await client.send(http.Request('GET', Uri.parse(url)));
+      final response = await client
+          .send(http.Request('GET', Uri.parse(url)))
+          .timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) return;
       final length = response.contentLength ?? 0;
       if (length > _maxBytes) return;
 
       final sink = part.openWrite();
       try {
-        await response.stream.pipe(sink);
+        var received = 0;
+        await for (final chunk in response.stream.timeout(
+          const Duration(seconds: 12),
+        )) {
+          received += chunk.length;
+          if (received > _maxBytes) {
+            await sink.close();
+            if (part.existsSync()) part.deleteSync();
+            return;
+          }
+          sink.add(chunk);
+        }
+        await sink.flush();
+        await sink.close();
       } catch (_) {
+        await sink.close();
         if (part.existsSync()) part.deleteSync();
         return;
       }
@@ -90,6 +112,7 @@ class VideoPreloader {
       debugPrint('Préchargement vidéo impossible : $e');
     } finally {
       client.close();
+      _inFlight.remove(url);
     }
   }
 

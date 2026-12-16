@@ -13,12 +13,6 @@ import 'chat_screen.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
 import 'video_viewer_screen.dart';
-import '../services/story_registry.dart';
-import '../services/story_service.dart';
-import '../widgets/story_bar.dart';
-import '../widgets/story_ring.dart';
-import 'story_viewer_screen.dart';
-import 'upload_screen.dart';
 
 /// both = ancien écran à deux onglets (mobile) ; conversations / notifications = panneau latéral (PC)
 enum MessagesMode { both, conversations, notifications }
@@ -54,40 +48,18 @@ class _MessagesScreenState extends State<MessagesScreen> {
   final TextEditingController _search = TextEditingController();
   String _query = '';
   bool _onlyUnread = false;
+  bool _showArchived = false;
   String _notifFilter = 'all'; // all | like | comment | mention | follow
 
   bool _isLoading = true;
   List<dynamic> _notifications = [];
+  List<dynamic> _archivedNotifications = [];
   List<dynamic> _conversations = [];
-  List<StoryGroup> _storyGroups = [];
 
   @override
   void initState() {
     super.initState();
     _loadData(showSpinner: true);
-    _loadStories();
-  }
-
-  // Stories : en haut des messages (moi + les comptes suivis dont je n'ai pas vu la story)
-  Future<void> _loadStories() async {
-    if (!_session.isAuthenticated) return;
-    StoryRegistry.refresh();
-    final groups = await StoryService().fetchStories();
-    if (mounted) setState(() => _storyGroups = groups);
-  }
-
-  Future<void> _openStory(int index) async {
-    final group = _storyGroups[index];
-    await StoryRegistry.open(context, group.userId);
-    if (mounted) _loadStories();
-  }
-
-  Future<void> _addStory() async {
-    final posted = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(builder: (_) => const UploadScreen(storyMode: true)),
-    );
-    if (posted == true && mounted) _loadStories();
   }
 
   @override
@@ -109,27 +81,38 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
     final results = await Future.wait([
       _inbox.fetchNotifications(),
+      _inbox.fetchNotifications(archived: true),
       _inbox.fetchConversations(),
     ]);
     if (!mounted) return;
     setState(() {
       // On n'affiche que les types de notifications choisis dans les Paramètres
       _notifications = results[0]
-          .where((n) => AppSettings.instance.allowsNotificationType('${n['type']}'))
+          .where(
+            (n) => AppSettings.instance.allowsNotificationType('${n['type']}'),
+          )
           .toList();
-      _conversations = results[1];
+      _archivedNotifications = results[1]
+          .where(
+            (n) => AppSettings.instance.allowsNotificationType('${n['type']}'),
+          )
+          .toList();
+      _conversations = results[2];
       _isLoading = false;
     });
     _publishUnread();
   }
 
-  int get _unreadCount => _notifications.where((n) => n['read_at'] == null).length;
+  int get _unreadCount =>
+      _notifications.where((n) => n['read_at'] == null).length;
 
   void _publishUnread() => widget.onUnreadCountChanged?.call(_unreadCount);
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   int? _asInt(dynamic value) {
@@ -152,7 +135,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
   Future<void> _openNotification(Map<String, dynamic> notification) async {
     final id = _asInt(notification['id']);
     if (id != null && notification['read_at'] == null) {
-      setState(() => notification['read_at'] = DateTime.now().toIso8601String());
+      setState(
+        () => notification['read_at'] = DateTime.now().toIso8601String(),
+      );
       _publishUnread();
       _inbox.markRead(id);
     }
@@ -184,7 +169,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
     } else if (videoId != null) {
       page = VideoViewerScreen(videoId: videoId);
     } else if (actor is Map && _asInt(actor['id']) != null) {
-      page = ChatScreen(otherUserId: _asInt(actor['id']), otherUserName: '${actor['name']}');
+      page = ChatScreen(
+        otherUserId: _asInt(actor['id']),
+        otherUserName: '${actor['name']}',
+      );
     }
 
     if (page == null) return;
@@ -193,11 +181,19 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (mounted) _loadData();
   }
 
-  Future<bool> _deleteNotification(Map<String, dynamic> notification) async {
+  Future<bool> _setNotificationArchived(
+    Map<String, dynamic> notification,
+    bool archived,
+  ) async {
     final id = _asInt(notification['id']);
     if (id == null) return false;
-    final ok = await _inbox.deleteNotification(id);
-    if (!ok) _toast('Suppression impossible. Réessaie.');
+    final ok = await _inbox.setNotificationArchived(id, archived: archived);
+    if (!ok)
+      _toast(
+        archived
+            ? 'Archivage impossible. Réessaie.'
+            : 'Restauration impossible. Réessaie.',
+      );
     return ok;
   }
 
@@ -274,7 +270,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
   }
 
   /// Appui long sur une discussion (indispensable sur le web, où le glissement est peu pratique).
-  Future<void> _showConversationMenu(Map<String, dynamic> conversation, String name) async {
+  Future<void> _showConversationMenu(
+    Map<String, dynamic> conversation,
+    String name,
+  ) async {
     HapticFeedback.mediumImpact();
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -297,17 +296,33 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: sheetContext.reem.text, fontWeight: FontWeight.w800, fontSize: 16),
+                  style: TextStyle(
+                    color: sheetContext.reem.text,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
                 ),
               ),
               ListTile(
-                leading: Icon(Icons.chat_bubble_outline_rounded, color: sheetContext.reem.text),
-                title: Text('Ouvrir', style: TextStyle(color: sheetContext.reem.text)),
+                leading: Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  color: sheetContext.reem.text,
+                ),
+                title: Text(
+                  'Ouvrir',
+                  style: TextStyle(color: sheetContext.reem.text),
+                ),
                 onTap: () => Navigator.pop(sheetContext, 'open'),
               ),
               ListTile(
-                leading: const Icon(Icons.delete_outline_rounded, color: ReemColors.like),
-                title: const Text('Supprimer la discussion', style: TextStyle(color: ReemColors.like)),
+                leading: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: ReemColors.like,
+                ),
+                title: const Text(
+                  'Supprimer la discussion',
+                  style: TextStyle(color: ReemColors.like),
+                ),
                 onTap: () => Navigator.pop(sheetContext, 'delete'),
               ),
             ],
@@ -321,21 +336,34 @@ class _MessagesScreenState extends State<MessagesScreen> {
     } else if (action == 'delete') {
       final ok = await _deleteConversation(conversation);
       if (ok && mounted) {
-        setState(() => _conversations.removeWhere((c) => c['id'] == conversation['id']));
+        setState(
+          () =>
+              _conversations.removeWhere((c) => c['id'] == conversation['id']),
+        );
       }
     }
   }
 
-  Future<bool?> _confirm({required String title, required String message, required String action}) {
+  Future<bool?> _confirm({
+    required String title,
+    required String message,
+    required String action,
+  }) {
     return showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
-        content: Text(message, style: TextStyle(color: dialogContext.reem.textSecondary)),
+        content: Text(
+          message,
+          style: TextStyle(color: dialogContext.reem.textSecondary),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text('Annuler', style: TextStyle(color: dialogContext.reem.textSecondary)),
+            child: Text(
+              'Annuler',
+              style: TextStyle(color: dialogContext.reem.textSecondary),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
@@ -354,7 +382,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
         inbox: _inbox,
         onUserChosen: (user) async {
           Navigator.pop(context);
-          final conversation = await _inbox.startConversation(user['id'] as int);
+          final conversation = await _inbox.startConversation(
+            user['id'] as int,
+          );
           if (!mounted) return;
           if (conversation == null) {
             _toast('Impossible de démarrer la discussion.');
@@ -421,7 +451,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onTap,
-          child: SizedBox(width: 36, height: 36, child: Icon(icon, color: context.reem.text, size: 19)),
+          child: SizedBox(
+            width: 36,
+            height: 36,
+            child: Icon(icon, color: context.reem.text, size: 19),
+          ),
         ),
       ),
     );
@@ -440,19 +474,39 @@ class _MessagesScreenState extends State<MessagesScreen> {
               Expanded(
                 child: Text(
                   isConv ? 'Messages' : 'Notifications',
-                  style: TextStyle(color: context.reem.text, fontSize: 21, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    color: context.reem.text,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               if (signedIn && isConv) ...[
-                _panelButton(Icons.edit_square, 'Nouveau message', _showNewMessageSheet),
+                _panelButton(
+                  Icons.edit_square,
+                  'Nouveau message',
+                  _showNewMessageSheet,
+                ),
                 const SizedBox(width: 8),
               ],
               if (signedIn && !isConv) ...[
+                _panelButton(
+                  _showArchived
+                      ? Icons.notifications_active_outlined
+                      : Icons.archive_outlined,
+                  _showArchived
+                      ? 'Notifications actives'
+                      : 'Notifications archivées',
+                  () => setState(() => _showArchived = !_showArchived),
+                ),
+                const SizedBox(width: 8),
                 PopupMenuButton<String>(
                   tooltip: 'Plus',
                   color: context.reem.surfaceHigh,
                   offset: const Offset(0, 42),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                   onSelected: (value) {
                     switch (value) {
                       case 'read':
@@ -464,21 +518,40 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     }
                   },
                   itemBuilder: (_) => [
-                    _menuItem('read', Icons.done_all_rounded, 'Tout marquer comme lu'),
-                    _menuItem('clear', Icons.delete_sweep_rounded, 'Effacer les notifications'),
+                    _menuItem(
+                      'read',
+                      Icons.done_all_rounded,
+                      'Tout marquer comme lu',
+                    ),
+                    _menuItem(
+                      'clear',
+                      Icons.delete_sweep_rounded,
+                      'Effacer les notifications',
+                    ),
                     _menuItem('refresh', Icons.refresh_rounded, 'Actualiser'),
                   ],
                   child: Container(
                     width: 36,
                     height: 36,
-                    decoration: BoxDecoration(color: context.reem.surfaceHigh, shape: BoxShape.circle),
-                    child: Icon(Icons.more_horiz_rounded, color: context.reem.text, size: 19),
+                    decoration: BoxDecoration(
+                      color: context.reem.surfaceHigh,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.more_horiz_rounded,
+                      color: context.reem.text,
+                      size: 19,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
               ],
               if (widget.onExpand != null) ...[
-                _panelButton(Icons.open_in_full_rounded, 'Agrandir', widget.onExpand),
+                _panelButton(
+                  Icons.open_in_full_rounded,
+                  'Agrandir',
+                  widget.onExpand,
+                ),
                 const SizedBox(width: 8),
               ],
               _panelButton(Icons.close_rounded, 'Fermer', widget.onClose),
@@ -504,8 +577,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
           child: !signedIn
               ? _buildGuest()
               : _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : (isConv ? _buildConversations() : _buildNotifications()),
+              ? const Center(child: CircularProgressIndicator())
+              : (isConv ? _buildConversations() : _buildNotifications()),
         ),
       ],
     );
@@ -513,7 +586,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.mode != MessagesMode.both) return Material(color: Colors.transparent, child: _buildPanel());
+    if (widget.mode != MessagesMode.both)
+      return Material(color: Colors.transparent, child: _buildPanel());
     if (!_session.isAuthenticated) return _buildGuest();
 
     return DefaultTabController(
@@ -526,20 +600,32 @@ class _MessagesScreenState extends State<MessagesScreen> {
               children: [
                 Expanded(
                   child: ShaderMask(
-                    shaderCallback: (rect) => ReemColors.gradient.createShader(rect),
+                    shaderCallback: (rect) =>
+                        ReemColors.gradient.createShader(rect),
                     child: const Text(
                       'Messages',
-                      style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: -0.5),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.5,
+                      ),
                     ),
                   ),
                 ),
-                _roundAction(Icons.edit_square, 'Nouveau message', _showNewMessageSheet),
+                _roundAction(
+                  Icons.edit_square,
+                  'Nouveau message',
+                  _showNewMessageSheet,
+                ),
                 const SizedBox(width: 8),
                 PopupMenuButton<String>(
                   tooltip: 'Plus',
                   color: context.reem.surfaceHigh,
                   offset: const Offset(0, 46),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                   onSelected: (value) {
                     switch (value) {
                       case 'read':
@@ -551,8 +637,16 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     }
                   },
                   itemBuilder: (_) => [
-                    _menuItem('read', Icons.done_all_rounded, 'Tout marquer comme lu'),
-                    _menuItem('clear', Icons.delete_sweep_rounded, 'Effacer les notifications'),
+                    _menuItem(
+                      'read',
+                      Icons.done_all_rounded,
+                      'Tout marquer comme lu',
+                    ),
+                    _menuItem(
+                      'clear',
+                      Icons.delete_sweep_rounded,
+                      'Effacer les notifications',
+                    ),
                     _menuItem('refresh', Icons.refresh_rounded, 'Actualiser'),
                   ],
                   child: _roundIcon(Icons.more_horiz_rounded),
@@ -560,7 +654,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ],
             ),
           ),
-          StoryBar(groups: _storyGroups, onOpen: _openStory, onAdd: _addStory),
           Container(
             height: 48,
             margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
@@ -577,12 +670,19 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 gradient: ReemColors.gradient,
                 borderRadius: BorderRadius.circular(14),
                 boxShadow: [
-                  BoxShadow(color: ReemColors.primary.withValues(alpha: 0.35), blurRadius: 12, offset: const Offset(0, 3)),
+                  BoxShadow(
+                    color: ReemColors.primary.withValues(alpha: 0.35),
+                    blurRadius: 12,
+                    offset: const Offset(0, 3),
+                  ),
                 ],
               ),
               labelColor: Colors.white,
               unselectedLabelColor: context.reem.textMuted,
-              labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+              labelStyle: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 14,
+              ),
               splashBorderRadius: BorderRadius.circular(14),
               tabs: [
                 const Tab(text: 'Discussions'),
@@ -594,11 +694,21 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       if (_unreadCount > 0) ...[
                         const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                          decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(9)),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: ReemColors.like,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
                           child: Text(
                             _unreadCount > 99 ? '99+' : '$_unreadCount',
-                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
                         ),
                       ],
@@ -612,10 +722,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : TabBarView(
-                    children: [
-                      _buildConversations(),
-                      _buildNotifications(),
-                    ],
+                    children: [_buildConversations(), _buildNotifications()],
                   ),
           ),
         ],
@@ -670,19 +777,31 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 gradient: ReemColors.gradient,
                 borderRadius: BorderRadius.circular(26),
               ),
-              child: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 40),
+              child: const Icon(
+                Icons.chat_bubble_rounded,
+                color: Colors.white,
+                size: 40,
+              ),
             ),
             const SizedBox(height: 22),
             Text(
               'Tes messages et notifications',
               textAlign: TextAlign.center,
-              style: TextStyle(color: context.reem.text, fontSize: 20, fontWeight: FontWeight.w800),
+              style: TextStyle(
+                color: context.reem.text,
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+              ),
             ),
             const SizedBox(height: 10),
             Text(
               'Connecte-toi pour voir les likes, commentaires et nouveaux abonnés, et discuter avec les autres.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: context.reem.textSecondary, fontSize: 14, height: 1.4),
+              style: TextStyle(
+                color: context.reem.textSecondary,
+                fontSize: 14,
+                height: 1.4,
+              ),
             ),
             const SizedBox(height: 24),
             ElevatedButton(
@@ -698,7 +817,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
     );
   }
 
-  Widget _emptyState({required IconData icon, required String title, required String subtitle, Widget? action}) {
+  Widget _emptyState({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    Widget? action,
+  }) {
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.only(bottom: widget.bottomInset),
@@ -710,7 +834,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
             height: 96,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: RadialGradient(colors: [ReemColors.primary.withValues(alpha: 0.28), Colors.transparent]),
+              gradient: RadialGradient(
+                colors: [
+                  ReemColors.primary.withValues(alpha: 0.28),
+                  Colors.transparent,
+                ],
+              ),
             ),
             child: Icon(icon, size: 46, color: ReemColors.primary),
           ),
@@ -719,7 +848,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
         Text(
           title,
           textAlign: TextAlign.center,
-          style: TextStyle(color: context.reem.text, fontSize: 17, fontWeight: FontWeight.w700),
+          style: TextStyle(
+            color: context.reem.text,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         const SizedBox(height: 8),
         Padding(
@@ -743,8 +876,45 @@ class _MessagesScreenState extends State<MessagesScreen> {
       alignment: Alignment.centerRight,
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
       padding: const EdgeInsets.only(right: 24),
-      decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(20)),
-      child: const Icon(Icons.delete_outline_rounded, color: Colors.white, size: 26),
+      decoration: BoxDecoration(
+        color: ReemColors.like,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: const Icon(
+        Icons.delete_outline_rounded,
+        color: Colors.white,
+        size: 26,
+      ),
+    );
+  }
+
+  Widget _archiveBackground({required bool restoring}) {
+    return Container(
+      alignment: Alignment.centerRight,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      padding: const EdgeInsets.only(right: 24),
+      decoration: BoxDecoration(
+        color: ReemColors.primary,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (restoring)
+            const Icon(Icons.unarchive_outlined, color: Colors.white, size: 22),
+          if (restoring) const SizedBox(width: 8),
+          Text(
+            restoring ? 'Restaurer' : 'Archiver',
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          if (!restoring) const SizedBox(width: 8),
+          if (!restoring)
+            const Icon(Icons.archive_outlined, color: Colors.white, size: 22),
+        ],
+      ),
     );
   }
 
@@ -783,36 +953,65 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     child: TextField(
                       controller: _search,
                       onChanged: (v) => setState(() => _query = v),
-                      style: TextStyle(color: context.reem.text, fontSize: 14.5),
+                      style: TextStyle(
+                        color: context.reem.text,
+                        fontSize: 14.5,
+                      ),
                       decoration: InputDecoration(
                         hintText: 'Rechercher une discussion',
                         isDense: true,
-                        prefixIcon: Icon(Icons.search_rounded, color: context.reem.textMuted, size: 21),
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          color: context.reem.textMuted,
+                          size: 21,
+                        ),
                         suffixIcon: _query.isEmpty
                             ? null
                             : IconButton(
-                                icon: Icon(Icons.close_rounded, color: context.reem.textMuted, size: 19),
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  color: context.reem.textMuted,
+                                  size: 19,
+                                ),
                                 onPressed: () {
                                   _search.clear();
                                   setState(() => _query = '');
                                 },
                               ),
-                        contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(18),
+                          borderSide: BorderSide.none,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(18),
+                          borderSide: BorderSide.none,
+                        ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(18),
-                          borderSide: const BorderSide(color: ReemColors.primary, width: 1.2),
+                          borderSide: const BorderSide(
+                            color: ReemColors.primary,
+                            width: 1.2,
+                          ),
                         ),
                       ),
                     ),
                   );
                 }
-                final conversation = Map<String, dynamic>.from(visible[index - 1] as Map);
+                final conversation = Map<String, dynamic>.from(
+                  visible[index - 1] as Map,
+                );
                 final other = _otherParticipant(conversation);
-                final messages = (conversation['messages'] as List<dynamic>?) ?? [];
-                final Map? last = messages.isNotEmpty ? messages.first as Map : null;
-                final mine = last != null && last['sender_id'] == _session.currentUser?['id'];
+                final messages =
+                    (conversation['messages'] as List<dynamic>?) ?? [];
+                final Map? last = messages.isNotEmpty
+                    ? messages.first as Map
+                    : null;
+                final mine =
+                    last != null &&
+                    last['sender_id'] == _session.currentUser?['id'];
                 final name = other?['name']?.toString() ?? 'Discussion';
                 final unread = _asInt(conversation['unread_count']) ?? 0;
                 final preview = last != null
@@ -825,28 +1024,42 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   background: _deleteBackground(),
                   confirmDismiss: (_) => _deleteConversation(conversation),
                   onDismissed: (_) => setState(
-                    () => _conversations.removeWhere((c) => c['id'] == conversation['id']),
+                    () => _conversations.removeWhere(
+                      (c) => c['id'] == conversation['id'],
+                    ),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 3,
+                    ),
                     child: Material(
-                      color: unread > 0 ? ReemColors.primary.withValues(alpha: 0.10) : context.reem.surface,
+                      color: unread > 0
+                          ? ReemColors.primary.withValues(alpha: 0.10)
+                          : context.reem.surface,
                       borderRadius: BorderRadius.circular(20),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(20),
                         onTap: () => _openConversation(conversation),
-                        onLongPress: () => _showConversationMenu(conversation, name),
+                        onLongPress: () =>
+                            _showConversationMenu(conversation, name),
                         child: Container(
                           padding: const EdgeInsets.fromLTRB(12, 11, 14, 11),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: unread > 0 ? ReemColors.primary.withValues(alpha: 0.35) : context.reem.border),
+                            border: Border.all(
+                              color: unread > 0
+                                  ? ReemColors.primary.withValues(alpha: 0.35)
+                                  : context.reem.border,
+                            ),
                           ),
                           child: Row(
                             children: [
-                              StoryRing(
-                                userId: int.tryParse('${other?['id']}'),
-                                child: _RingAvatar(url: other?['profile_photo_path']?.toString(), name: name, radius: 25, ring: unread > 0),
+                              _RingAvatar(
+                                url: other?['profile_photo_path']?.toString(),
+                                name: name,
+                                radius: 25,
+                                ring: unread > 0,
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -857,7 +1070,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                       name,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w800, fontSize: 15.5),
+                                      style: TextStyle(
+                                        color: context.reem.text,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15.5,
+                                      ),
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
@@ -865,8 +1082,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        color: unread > 0 ? context.reem.text : context.reem.textMuted,
-                                        fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.w400,
+                                        color: unread > 0
+                                            ? context.reem.text
+                                            : context.reem.textMuted,
+                                        fontWeight: unread > 0
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
                                         fontSize: 13.5,
                                       ),
                                     ),
@@ -879,23 +1100,42 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text(
-                                    _conversationStamp(last?['created_at'] ?? conversation['updated_at']),
+                                    _conversationStamp(
+                                      last?['created_at'] ??
+                                          conversation['updated_at'],
+                                    ),
                                     style: TextStyle(
-                                      color: unread > 0 ? ReemColors.primary : context.reem.textMuted,
+                                      color: unread > 0
+                                          ? ReemColors.primary
+                                          : context.reem.textMuted,
                                       fontSize: 11.5,
-                                      fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.w400,
+                                      fontWeight: unread > 0
+                                          ? FontWeight.w700
+                                          : FontWeight.w400,
                                     ),
                                   ),
                                   if (unread > 0) ...[
                                     const SizedBox(height: 6),
                                     Container(
-                                      constraints: const BoxConstraints(minWidth: 20),
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                      decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(10)),
+                                      constraints: const BoxConstraints(
+                                        minWidth: 20,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        gradient: ReemColors.gradient,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
                                       child: Text(
                                         unread > 99 ? '99+' : '$unread',
                                         textAlign: TextAlign.center,
-                                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -953,7 +1193,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
           gradient: selected ? ReemColors.gradient : null,
           color: selected ? null : context.reem.surface,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: selected ? Colors.transparent : context.reem.border),
+          border: Border.all(
+            color: selected ? Colors.transparent : context.reem.border,
+          ),
         ),
         child: Text(
           label,
@@ -984,13 +1226,22 @@ class _MessagesScreenState extends State<MessagesScreen> {
       }
     }
 
-    var source = _onlyUnread ? _notifications.where((n) => n['read_at'] == null).toList() : List<dynamic>.from(_notifications);
+    final activeSource = _showArchived
+        ? _archivedNotifications
+        : _notifications;
+    var source = _onlyUnread && !_showArchived
+        ? activeSource.where((n) => n['read_at'] == null).toList()
+        : List<dynamic>.from(activeSource);
     if (_notifFilter != 'all') source = source.where(matches).toList();
-    final entries = <Object>[if (widget.mode == MessagesMode.both) '__filters__'];
+    final entries = <Object>[
+      if (widget.mode == MessagesMode.both) '__filters__',
+    ];
     String? lastGroup;
     for (final item in source) {
       final date = DateLabels.parse(item['created_at']);
-      final group = date == null ? 'Plus tôt' : DateLabels.notificationGroup(date);
+      final group = date == null
+          ? 'Plus tôt'
+          : DateLabels.notificationGroup(date);
       if (group != lastGroup) {
         entries.add(group);
         lastGroup = group;
@@ -1000,11 +1251,17 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
     return RefreshIndicator(
       onRefresh: _loadData,
-      child: _notifications.isEmpty
+      child: activeSource.isEmpty
           ? _emptyState(
-              icon: Icons.notifications_rounded,
-              title: 'Aucune notification',
-              subtitle: 'Les likes, commentaires et nouveaux abonnés apparaîtront ici.',
+              icon: _showArchived
+                  ? Icons.archive_outlined
+                  : Icons.notifications_rounded,
+              title: _showArchived
+                  ? 'Aucune notification archivée'
+                  : 'Aucune notification',
+              subtitle: _showArchived
+                  ? 'Les notifications archivées apparaîtront ici.'
+                  : 'Les likes, commentaires et nouveaux abonnés apparaîtront ici.',
             )
           : ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -1015,7 +1272,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   return Padding(
                     padding: const EdgeInsets.all(40),
                     child: Center(
-                      child: Text(_notifFilter != 'all' ? 'Aucune notification de ce type' : 'Tout est lu 🎉', style: TextStyle(color: context.reem.textMuted, fontSize: 15)),
+                      child: Text(
+                        _notifFilter != 'all'
+                            ? 'Aucune notification de ce type'
+                            : 'Tout est lu 🎉',
+                        style: TextStyle(
+                          color: context.reem.textMuted,
+                          fontSize: 15,
+                        ),
+                      ),
                     ),
                   );
                 }
@@ -1023,14 +1288,35 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 if (entry == '__filters__') {
                   return Padding(
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
-                    child: Row(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
-                        _filterChip('Toutes', !_onlyUnread, () => setState(() => _onlyUnread = false)),
-                        const SizedBox(width: 8),
                         _filterChip(
-                          _unreadCount > 0 ? 'Non lues · $_unreadCount' : 'Non lues',
+                          'Toutes',
+                          !_onlyUnread && !_showArchived,
+                          () => setState(() {
+                            _onlyUnread = false;
+                            _showArchived = false;
+                          }),
+                        ),
+                        _filterChip(
+                          _unreadCount > 0
+                              ? 'Non lues · $_unreadCount'
+                              : 'Non lues',
                           _onlyUnread,
-                          () => setState(() => _onlyUnread = true),
+                          () => setState(() {
+                            _onlyUnread = true;
+                            _showArchived = false;
+                          }),
+                        ),
+                        _filterChip(
+                          'Archivées · ${_archivedNotifications.length}',
+                          _showArchived,
+                          () => setState(() {
+                            _showArchived = true;
+                            _onlyUnread = false;
+                          }),
                         ),
                       ],
                     ),
@@ -1041,29 +1327,64 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
                     child: Text(
                       entry,
-                      style: TextStyle(color: context.reem.textSecondary, fontSize: 13.5, fontWeight: FontWeight.w800, letterSpacing: 0.3),
+                      style: TextStyle(
+                        color: context.reem.textSecondary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.3,
+                      ),
                     ),
                   );
                 }
                 final notification = Map<String, dynamic>.from(entry as Map);
-                final actor = notification['actor'] is Map ? Map<String, dynamic>.from(notification['actor'] as Map) : null;
+                final actor = notification['actor'] is Map
+                    ? Map<String, dynamic>.from(notification['actor'] as Map)
+                    : null;
                 final type = '${notification['type']}';
                 final unread = notification['read_at'] == null;
                 final name = actor?['name']?.toString() ?? '?';
 
                 return Dismissible(
-                  key: ValueKey('notif_${notification['id']}'),
+                  key: ValueKey(
+                    'notif_${_showArchived ? 'archived' : 'active'}_${notification['id']}',
+                  ),
                   direction: DismissDirection.endToStart,
-                  background: _deleteBackground(),
-                  confirmDismiss: (_) => _deleteNotification(notification),
+                  background: _archiveBackground(restoring: _showArchived),
+                  confirmDismiss: (_) =>
+                      _setNotificationArchived(notification, !_showArchived),
                   onDismissed: (_) {
-                    setState(() => _notifications.removeWhere((n) => n['id'] == notification['id']));
+                    setState(() {
+                      if (_showArchived) {
+                        _archivedNotifications.removeWhere(
+                          (n) => n['id'] == notification['id'],
+                        );
+                        _notifications.insert(
+                          0,
+                          notification..['archived_at'] = null,
+                        );
+                      } else {
+                        _notifications.removeWhere(
+                          (n) => n['id'] == notification['id'],
+                        );
+                        _archivedNotifications.insert(
+                          0,
+                          notification
+                            ..['archived_at'] = DateTime.now()
+                                .toIso8601String(),
+                        );
+                      }
+                    });
                     _publishUnread();
                   },
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 3,
+                    ),
                     child: Material(
-                      color: unread ? ReemColors.primary.withValues(alpha: 0.10) : context.reem.surface,
+                      color: unread
+                          ? ReemColors.primary.withValues(alpha: 0.10)
+                          : context.reem.surface,
                       borderRadius: BorderRadius.circular(20),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(20),
@@ -1072,14 +1393,23 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: unread ? ReemColors.primary.withValues(alpha: 0.35) : context.reem.border),
+                            border: Border.all(
+                              color: unread
+                                  ? ReemColors.primary.withValues(alpha: 0.35)
+                                  : context.reem.border,
+                            ),
                           ),
                           child: Row(
                             children: [
                               Stack(
                                 clipBehavior: Clip.none,
                                 children: [
-                                  _Avatar(url: actor?['profile_photo_path']?.toString(), name: name, radius: 24),
+                                  _Avatar(
+                                    url: actor?['profile_photo_path']
+                                        ?.toString(),
+                                    name: name,
+                                    radius: 24,
+                                  ),
                                   Positioned(
                                     right: -4,
                                     bottom: -4,
@@ -1088,9 +1418,16 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                       decoration: BoxDecoration(
                                         color: _typeColor(type),
                                         shape: BoxShape.circle,
-                                        border: Border.all(color: context.reem.surface, width: 2),
+                                        border: Border.all(
+                                          color: context.reem.surface,
+                                          width: 2,
+                                        ),
                                       ),
-                                      child: Icon(_typeIcon(type), color: Colors.white, size: 11),
+                                      child: Icon(
+                                        _typeIcon(type),
+                                        color: Colors.white,
+                                        size: 11,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -1106,15 +1443,22 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         color: context.reem.text,
-                                        fontWeight: unread ? FontWeight.w700 : FontWeight.w500,
+                                        fontWeight: unread
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
                                         fontSize: 14.5,
                                         height: 1.3,
                                       ),
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      _notificationStamp(notification['created_at']),
-                                      style: TextStyle(color: context.reem.textMuted, fontSize: 12),
+                                      _notificationStamp(
+                                        notification['created_at'],
+                                      ),
+                                      style: TextStyle(
+                                        color: context.reem.textMuted,
+                                        fontSize: 12,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -1124,7 +1468,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 Container(
                                   width: 10,
                                   height: 10,
-                                  decoration: const BoxDecoration(gradient: ReemColors.gradient, shape: BoxShape.circle),
+                                  decoration: const BoxDecoration(
+                                    gradient: ReemColors.gradient,
+                                    shape: BoxShape.circle,
+                                  ),
                                 ),
                               ],
                             ],
@@ -1142,7 +1489,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
 /// Avatar avec un anneau dégradé (violet → orange) quand il y a du nouveau.
 class _RingAvatar extends StatelessWidget {
-  const _RingAvatar({required this.url, required this.name, required this.radius, this.ring = false});
+  const _RingAvatar({
+    required this.url,
+    required this.name,
+    required this.radius,
+    this.ring = false,
+  });
 
   final String? url;
   final String name;
@@ -1155,10 +1507,16 @@ class _RingAvatar extends StatelessWidget {
     if (!ring) return avatar;
     return Container(
       padding: const EdgeInsets.all(2.5),
-      decoration: const BoxDecoration(gradient: ReemColors.gradient, shape: BoxShape.circle),
+      decoration: const BoxDecoration(
+        gradient: ReemColors.gradient,
+        shape: BoxShape.circle,
+      ),
       child: Container(
         padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(color: context.reem.surface, shape: BoxShape.circle),
+        decoration: BoxDecoration(
+          color: context.reem.surface,
+          shape: BoxShape.circle,
+        ),
         child: avatar,
       ),
     );
@@ -1182,7 +1540,11 @@ class _Avatar extends StatelessWidget {
       child: photo == null
           ? Text(
               name.isNotEmpty ? name[0].toUpperCase() : '?',
-              style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w700, fontSize: radius * 0.8),
+              style: TextStyle(
+                color: context.reem.text,
+                fontWeight: FontWeight.w700,
+                fontSize: radius * 0.8,
+              ),
             )
           : null,
     );
@@ -1253,11 +1615,25 @@ class _NewMessageSheetState extends State<_NewMessageSheet> {
                   Container(
                     width: 38,
                     height: 38,
-                    decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(12)),
-                    child: const Icon(Icons.edit_square, color: Colors.white, size: 19),
+                    decoration: BoxDecoration(
+                      gradient: ReemColors.gradient,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.edit_square,
+                      color: Colors.white,
+                      size: 19,
+                    ),
                   ),
                   const SizedBox(width: 12),
-                  Text('Nouveau message', style: TextStyle(color: context.reem.text, fontSize: 19, fontWeight: FontWeight.w800)),
+                  Text(
+                    'Nouveau message',
+                    style: TextStyle(
+                      color: context.reem.text,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1270,10 +1646,19 @@ class _NewMessageSheetState extends State<_NewMessageSheet> {
                 style: TextStyle(color: context.reem.text),
                 decoration: InputDecoration(
                   hintText: 'Rechercher un nom ou @utilisateur',
-                  prefixIcon: Icon(Icons.search_rounded, color: context.reem.textMuted),
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    color: context.reem.textMuted,
+                  ),
                   fillColor: context.reem.surfaceHigh,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
               ),
             ),
@@ -1281,48 +1666,75 @@ class _NewMessageSheetState extends State<_NewMessageSheet> {
               child: _searching
                   ? const Center(child: CircularProgressIndicator())
                   : _results.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.person_search_rounded, size: 46, color: context.reem.border),
-                              const SizedBox(height: 10),
-                              Text(
-                                _lastTerm.length >= 2 ? 'Personne trouvé(e)' : 'Tape au moins 2 lettres',
-                                style: TextStyle(color: context.reem.textMuted),
-                              ),
-                            ],
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.person_search_rounded,
+                            size: 46,
+                            color: context.reem.border,
                           ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-                          itemCount: _results.length,
-                          itemBuilder: (context, index) {
-                            final user = Map<String, dynamic>.from(_results[index] as Map);
-                            final username = user['username']?.toString();
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 3),
-                              child: Material(
-                                color: context.reem.surfaceHigh,
+                          const SizedBox(height: 10),
+                          Text(
+                            _lastTerm.length >= 2
+                                ? 'Personne trouvé(e)'
+                                : 'Tape au moins 2 lettres',
+                            style: TextStyle(color: context.reem.textMuted),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                      itemCount: _results.length,
+                      itemBuilder: (context, index) {
+                        final user = Map<String, dynamic>.from(
+                          _results[index] as Map,
+                        );
+                        final username = user['username']?.toString();
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Material(
+                            color: context.reem.surfaceHigh,
+                            borderRadius: BorderRadius.circular(18),
+                            child: ListTile(
+                              shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(18),
-                                child: ListTile(
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                                  leading: _Avatar(
-                                    url: user['profile_photo_path']?.toString(),
-                                    name: user['name']?.toString() ?? '?',
-                                    radius: 22,
-                                  ),
-                                  title: Text('${user['name']}', style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w700)),
-                                  subtitle: username != null && username.isNotEmpty
-                                      ? Text('@$username', style: TextStyle(color: context.reem.textMuted))
-                                      : null,
-                                  trailing: Icon(Icons.send_rounded, color: ReemColors.primary.withValues(alpha: 0.9), size: 20),
-                                  onTap: () => widget.onUserChosen(user),
+                              ),
+                              leading: _Avatar(
+                                url: user['profile_photo_path']?.toString(),
+                                name: user['name']?.toString() ?? '?',
+                                radius: 22,
+                              ),
+                              title: Text(
+                                '${user['name']}',
+                                style: TextStyle(
+                                  color: context.reem.text,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                            );
-                          },
-                        ),
+                              subtitle: username != null && username.isNotEmpty
+                                  ? Text(
+                                      '@$username',
+                                      style: TextStyle(
+                                        color: context.reem.textMuted,
+                                      ),
+                                    )
+                                  : null,
+                              trailing: Icon(
+                                Icons.send_rounded,
+                                color: ReemColors.primary.withValues(
+                                  alpha: 0.9,
+                                ),
+                                size: 20,
+                              ),
+                              onTap: () => widget.onUserChosen(user),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),

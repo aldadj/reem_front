@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../services/permission_service.dart';
 import '../theme/reem_theme.dart';
 import 'feed_screen.dart';
 
@@ -45,11 +44,9 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _goToFeed() async {
-    // Toutes les autorisations d'un coup (caméra, micro, galerie) : plus de fenêtre surprise plus tard
-    await Future.wait([
-      Future.delayed(const Duration(milliseconds: 1900)),
-      PermissionService.requestAllOnce(),
-    ]);
+    // Afficher brièvement l'identité de l'application sans retarder l'accès au fil
+    // par des demandes d'autorisation qui ne sont utiles qu'à la création de contenu.
+    await Future<void>.delayed(const Duration(milliseconds: 650));
 
     if (!mounted) return;
 

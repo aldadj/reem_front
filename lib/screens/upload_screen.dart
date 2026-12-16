@@ -13,12 +13,14 @@ import '../services/media_access_stub.dart'
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
-import '../services/blob_url_stub.dart' if (dart.library.js_interop) '../services/blob_url_web.dart';
+import '../services/blob_url_stub.dart'
+    if (dart.library.js_interop) '../services/blob_url_web.dart';
 import '../services/pending_sound.dart';
 import '../services/reem_filters.dart';
 import '../camera/reem_look.dart';
 import '../camera/look_sheet.dart';
-import '../services/web_video_look_stub.dart' if (dart.library.js_interop) '../services/web_video_look_web.dart';
+import '../services/web_video_look_stub.dart'
+    if (dart.library.js_interop) '../services/web_video_look_web.dart';
 import '../widgets/music_library_sheet.dart';
 
 import '../services/web_media.dart';
@@ -38,8 +40,13 @@ enum _CaptureMode { video, photo }
 ///  - en bas, une ligne avec les vidéos du téléphone (le « + » ouvre toute la galerie) ;
 ///  - après le tournage ou l'import, l'éditeur s'ouvre et la vidéo démarre seule.
 class UploadScreen extends StatefulWidget {
-  const UploadScreen({super.key, this.storyMode = false, this.initialFilter = 0, this.startOnLive = false});
-final bool storyMode;
+  const UploadScreen({
+    super.key,
+    this.storyMode = false,
+    this.initialFilter = 0,
+    this.startOnLive = false,
+  });
+  final bool storyMode;
 
   /// Ouvre directement l'onglet LIVE de la caméra (bouton LIVE du menu)
   final bool startOnLive;
@@ -51,12 +58,28 @@ final bool storyMode;
   State<UploadScreen> createState() => _UploadScreenState();
 }
 
-class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+class _UploadScreenState extends State<UploadScreen>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int get _maxSeconds => widget.storyMode ? 30 : _durationChoice;
   static const int _maxItems = 12;
   static const int _pageSize = 24;
-  static const _videoExtensions = {'mp4', 'mov', 'avi', 'mkv', 'm4v', '3gp', 'webm'};
-  static const _imageExtensions = {'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'};
+  static const _videoExtensions = {
+    'mp4',
+    'mov',
+    'avi',
+    'mkv',
+    'm4v',
+    '3gp',
+    'webm',
+  };
+  static const _imageExtensions = {
+    'jpg',
+    'jpeg',
+    'png',
+    'webp',
+    'heic',
+    'heif',
+  };
 
   final VideoEditService _videoEditService = VideoEditService();
 
@@ -72,9 +95,11 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   bool? _fillOverride;
   bool _wide = false;
   bool get _fillFrame => _fillOverride ?? !_wide;
-  Size? _previewSize; // taille de l'aperçu mesurée une fois : elle ne bouge plus pendant l'enregistrement
+  Size?
+  _previewSize; // taille de l'aperçu mesurée une fois : elle ne bouge plus pendant l'enregistrement
   bool _isBusy = false;
   bool _torchOn = false; // flash : torche (arrière) ou lumière d'écran (avant)
+  bool _frontFlashPulse = false;
   double _zoom = 1.0;
   double _zoomBase = 1.0;
   double _minZoom = 1.0;
@@ -111,10 +136,16 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   Timer? _toastTimer;
   final ScrollController _trayScroll = ScrollController();
   // Carrousel de filtres autour du déclencheur (comme TikTok) · onglets du bas : 0 LIVE · 1 CAMERA
-  final PageController _filterPager = PageController(viewportFraction: 0.2);
+  final PageController _filterPager = PageController(
+    viewportFraction: 0.32,
+    initialPage: 1,
+  );
   int _bottomTab = 1;
   bool _toolsExpanded = true;
-  late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(seconds: 6))..repeat();
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 6),
+  )..repeat();
   bool _grid = false;
   Timer? _lookTimer;
 
@@ -134,7 +165,8 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
   String _processingLabel = 'Création de la vidéo…';
 
   // Galerie du téléphone
-  AssetEntity? _latestAsset; // dernière photo / vidéo : miniature du bouton Galerie
+  AssetEntity?
+  _latestAsset; // dernière photo / vidéo : miniature du bouton Galerie
   bool _galleryDenied = false;
 
   bool get _supportsCamera {
@@ -162,7 +194,8 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
       _isInitializing = false;
     }
     if (_supportsGallery) _loadGallery();
-    if (widget.initialFilter > 0 && widget.initialFilter < ReemFilters.all.length) {
+    if (widget.initialFilter > 0 &&
+        widget.initialFilter < ReemFilters.all.length) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _setFilter(widget.initialFilter, toast: true);
@@ -171,7 +204,8 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
     if (kIsWeb) {
       // Au retour de l'éditeur (qui retire le filtre de la page), on remet celui de la caméra
       _lookTimer = Timer.periodic(const Duration(milliseconds: 800), (_) {
-        if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) _applyLook();
+        if (mounted && (ModalRoute.of(context)?.isCurrent ?? false))
+          _applyLook();
       });
     }
     // Son venant d'une vidéo du fil (« utiliser ce son »)
@@ -224,41 +258,65 @@ class _UploadScreenState extends State<UploadScreen> with WidgetsBindingObserver
     }
   }
 
-// Le son et le filtre choisis dans la caméra suivent jusqu'à l'éditeur
-void _handoff() {
-  _soundPlayer?.pause();
-  if (widget.storyMode) return;
-  final sound = _sound;
-  if (sound != null) {
-    PendingSound.set(sound);
-  } else {
-    PendingSound.clear();
+  // Le son et le filtre choisis dans la caméra suivent jusqu'à l'éditeur
+  void _handoff() {
+    _soundPlayer?.pause();
+    if (widget.storyMode) return;
+    final sound = _sound;
+    if (sound != null) {
+      PendingSound.set(sound);
+    } else {
+      PendingSound.clear();
+    }
+    PendingSound.filterIndex = _filterIndex == 0 ? null : _filterIndex;
+    PendingSound.look = _lookN.value.isNone ? null : _lookN.value.toJson();
+    // Image large (webcam) : l'éditeur reprend le même cadrage que l'aperçu (remplir = recadrer au centre)
+    PendingSound.cropFill = _sourceLandscape ? _fillFrame : null;
   }
-  PendingSound.filterIndex = _filterIndex == 0 ? null : _filterIndex;
-  PendingSound.look = _lookN.value.isNone ? null : _lookN.value.toJson();
-  // Image large (webcam) : l'éditeur reprend le même cadrage que l'aperçu (remplir = recadrer au centre)
-  PendingSound.cropFill = _sourceLandscape ? _fillFrame : null;
-}
 
-void _openWeb(List<WebMedia> media) {
-  _handoff();
-  openPublishScreen(context: context, webMedia: media);
-}
-
-void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoBytes, String? fileName, bool isImage = false}) {
-  _handoff();
-  if (widget.storyMode) {
-    Navigator.push(context, MaterialPageRoute(
-      builder: (_) => StoryPreviewScreen(path: videoPath, bytes: videoBytes, fileName: fileName, isVideo: !isImage),
-    )).then((posted) { if (posted == true && mounted) Navigator.pop(context, true); });
-    return;
+  void _openWeb(List<WebMedia> media) {
+    _handoff();
+    openPublishScreen(context: context, webMedia: media);
   }
-  openPublishScreen(context: context, videoPath: videoPath, mediaPaths: mediaPaths, videoBytes: videoBytes, fileName: fileName);
-}
+
+  void _openNext({
+    String? videoPath,
+    List<String>? mediaPaths,
+    Uint8List? videoBytes,
+    String? fileName,
+    bool isImage = false,
+  }) {
+    _handoff();
+    if (widget.storyMode) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => StoryPreviewScreen(
+            path: videoPath,
+            bytes: videoBytes,
+            fileName: fileName,
+            isVideo: !isImage,
+          ),
+        ),
+      ).then((posted) {
+        if (posted == true && mounted) Navigator.pop(context, true);
+      });
+      return;
+    }
+    openPublishScreen(
+      context: context,
+      videoPath: videoPath,
+      mediaPaths: mediaPaths,
+      videoBytes: videoBytes,
+      fileName: fileName,
+    );
+  }
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   // ---------------------------------------------------------------------------
@@ -287,7 +345,11 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         await controller.initialize();
       } catch (_) {
         await controller.dispose();
-        controller = CameraController(description, ResolutionPreset.high, enableAudio: true);
+        controller = CameraController(
+          description,
+          ResolutionPreset.high,
+          enableAudio: true,
+        );
         await controller.initialize();
       }
 
@@ -297,7 +359,13 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       }
       // Le flash garde son état quand on change de caméra (torche à l'arrière, lumière d'écran à l'avant)
       try {
-        await controller.setFlashMode(_torchOn && description.lensDirection != CameraLensDirection.front ? FlashMode.torch : FlashMode.off);
+        final flashMode =
+            !_torchOn || description.lensDirection == CameraLensDirection.front
+            ? FlashMode.off
+            : (_mode == _CaptureMode.photo
+                  ? FlashMode.always
+                  : FlashMode.torch);
+        await controller.setFlashMode(flashMode);
       } catch (_) {}
       // Orientation verrouillée en portrait : l'image ne change plus de taille quand on filme
       try {
@@ -359,10 +427,30 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     }
   }
 
-  bool get _sourceLandscape => _previewSize != null && _previewSize!.width > _previewSize!.height;
+  bool get _sourceLandscape =>
+      _previewSize != null && _previewSize!.width > _previewSize!.height;
 
   bool get _isFront =>
-      _cameras.isNotEmpty && _cameras[_cameraIndex].lensDirection == CameraLensDirection.front;
+      _cameras.isNotEmpty &&
+      _cameras[_cameraIndex].lensDirection == CameraLensDirection.front;
+
+  Future<void> _setCaptureMode(_CaptureMode mode) async {
+    if (mode == _mode) return;
+    setState(() => _mode = mode);
+    final controller = _controller;
+    if (!_isFront &&
+        _torchOn &&
+        controller != null &&
+        controller.value.isInitialized) {
+      try {
+        await controller.setFlashMode(
+          mode == _CaptureMode.photo ? FlashMode.always : FlashMode.torch,
+        );
+      } catch (_) {
+        if (mounted) setState(() => _torchOn = false);
+      }
+    }
+  }
 
   Future<void> _toggleTorch() async {
     final controller = _controller;
@@ -375,21 +463,33 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       return;
     }
     try {
-      await controller.setFlashMode(next ? FlashMode.torch : FlashMode.off);
+      // En photo, demander un flash au déclenchement. En vidéo, garder la torche allumée.
+      final flashMode = !next
+          ? FlashMode.off
+          : (_mode == _CaptureMode.photo ? FlashMode.always : FlashMode.torch);
+      await controller.setFlashMode(flashMode);
       if (mounted) setState(() => _torchOn = next);
     } catch (_) {
-      _showMessage(kIsWeb
-          ? 'Le flash arrière n\'est pas disponible dans le navigateur.'
-          : 'Cette caméra n\'a pas de flash.');
+      _showMessage(
+        kIsWeb
+            ? 'Le flash arrière n\'est pas disponible dans le navigateur.'
+            : 'Cette caméra n\'a pas de flash.',
+      );
     }
   }
 
   /// Certains téléphones éteignent la torche quand l'enregistrement démarre : on la rallume.
   Future<void> _reapplyTorch() async {
     final controller = _controller;
-    if (controller == null || !controller.value.isInitialized || _isFront || !_torchOn) return;
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        _isFront ||
+        !_torchOn)
+      return;
     try {
-      await controller.setFlashMode(FlashMode.torch);
+      await controller.setFlashMode(
+        _mode == _CaptureMode.photo ? FlashMode.always : FlashMode.torch,
+      );
     } catch (_) {}
   }
 
@@ -405,7 +505,10 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     if (d.pointerCount >= 2) {
       _zoomed = true;
       final controller = _controller;
-      if (controller == null || !controller.value.isInitialized || _maxZoom <= _minZoom) return;
+      if (controller == null ||
+          !controller.value.isInitialized ||
+          _maxZoom <= _minZoom)
+        return;
       final z = (_zoomBase * d.scale).clamp(_minZoom, _maxZoom).toDouble();
       if ((z - _zoom).abs() < 0.03) return;
       _zoom = z;
@@ -424,13 +527,20 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
 
   Future<void> _focusAt(Offset p, Size size) async {
     final controller = _controller;
-    if (controller == null || !controller.value.isInitialized || size.width <= 0 || size.height <= 0) return;
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        size.width <= 0 ||
+        size.height <= 0)
+      return;
     setState(() => _focusPoint = p);
     _focusTimer?.cancel();
     _focusTimer = Timer(const Duration(milliseconds: 900), () {
       if (mounted) setState(() => _focusPoint = null);
     });
-    final n = Offset((p.dx / size.width).clamp(0.0, 1.0).toDouble(), (p.dy / size.height).clamp(0.0, 1.0).toDouble());
+    final n = Offset(
+      (p.dx / size.width).clamp(0.0, 1.0).toDouble(),
+      (p.dy / size.height).clamp(0.0, 1.0).toDouble(),
+    );
     try {
       await controller.setFocusMode(FocusMode.auto);
       await controller.setFocusPoint(n);
@@ -467,7 +577,12 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
 
   Future<void> _onShutterHoldStart() async {
     // Pression prolongée = filmer. Pas pendant un minuteur, un compte à rebours, en mode photo ou déjà en cours de tournage.
-    if (_mode != _CaptureMode.video || _isRecording || _timerSeconds > 0 || _countdown != null || _isBusy) return;
+    if (_mode != _CaptureMode.video ||
+        _isRecording ||
+        _timerSeconds > 0 ||
+        _countdown != null ||
+        _isBusy)
+      return;
     HapticFeedback.mediumImpact();
     _holdActive = true;
     await _toggleRecording();
@@ -522,7 +637,8 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     });
     // Le son choisi démarre avec le tournage, et reprend là où il s'était arrêté
     if (_sound != null) {
-      if (!resuming) await _soundPlayer?.seek(Duration(milliseconds: _sound?.startMs ?? 0));
+      if (!resuming)
+        await _soundPlayer?.seek(Duration(milliseconds: _sound?.startMs ?? 0));
       await _soundPlayer?.play();
     }
     _timer?.cancel();
@@ -546,7 +662,12 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     final secs = math.max(1, _seconds - _baseSeconds);
     if (kIsWeb) {
       final bytes = await file.readAsBytes();
-      _segWeb.add(WebMedia(bytes, 'reem_${DateTime.now().millisecondsSinceEpoch}_${_segWeb.length}.webm'));
+      _segWeb.add(
+        WebMedia(
+          bytes,
+          'reem_${DateTime.now().millisecondsSinceEpoch}_${_segWeb.length}.webm',
+        ),
+      );
     } else {
       _segPaths.add(file.path);
     }
@@ -590,7 +711,10 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     _resetSegments();
     if (kIsWeb) {
       if (widget.storyMode) {
-        _openNext(videoBytes: webClips.first.bytes, fileName: webClips.first.name);
+        _openNext(
+          videoBytes: webClips.first.bytes,
+          fileName: webClips.first.name,
+        );
       } else {
         _openWeb(webClips);
       }
@@ -629,7 +753,9 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       _seconds = _baseSeconds;
       if (_segCount == 0) _paused = false;
     });
-    _soundPlayer?.seek(Duration(milliseconds: (_sound?.startMs ?? 0) + _seconds * 1000));
+    _soundPlayer?.seek(
+      Duration(milliseconds: (_sound?.startMs ?? 0) + _seconds * 1000),
+    );
   }
 
   Future<void> _confirmClose() async {
@@ -645,8 +771,17 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         title: const Text('Abandonner la vidéo ?'),
         content: const Text('Les morceaux déjà filmés seront perdus.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Continuer')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Abandonner', style: TextStyle(color: ReemColors.like))),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Continuer'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Abandonner',
+              style: TextStyle(color: ReemColors.like),
+            ),
+          ),
         ],
       ),
     );
@@ -699,7 +834,12 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
 
     _isBusy = true;
     try {
+      if (_isFront && _torchOn) {
+        setState(() => _frontFlashPulse = true);
+        await Future<void>.delayed(const Duration(milliseconds: 180));
+      }
       final picture = await controller.takePicture();
+      if (mounted) setState(() => _frontFlashPulse = false);
       if (!mounted) return;
       if (kIsWeb) {
         final bytes = await picture.readAsBytes();
@@ -712,10 +852,14 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         }
         return;
       }
-      if (widget.storyMode) { _openNext(videoPath: picture.path, isImage: true); return; }
+      if (widget.storyMode) {
+        _openNext(videoPath: picture.path, isImage: true);
+        return;
+      }
       // La photo arrive telle quelle dans l'éditeur (durée réglable, on peut en ajouter d'autres)
       _openNext(mediaPaths: [picture.path]);
     } catch (e) {
+      if (mounted) setState(() => _frontFlashPulse = false);
       _showMessage('Photo impossible : $e');
     } finally {
       _isBusy = false;
@@ -731,7 +875,12 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     try {
       String source;
       if (kIsWeb) {
-        final url = createBlobUrl(sound.bytes, sound.fileName.toLowerCase().endsWith('.mp4') ? 'video/mp4' : 'audio/mpeg');
+        final url = createBlobUrl(
+          sound.bytes,
+          sound.fileName.toLowerCase().endsWith('.mp4')
+              ? 'video/mp4'
+              : 'audio/mpeg',
+        );
         if (url.isEmpty) {
           _showMessage('Impossible de lire ce son.');
           return;
@@ -742,7 +891,8 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         final dir = await getTemporaryDirectory();
         final dot = sound.fileName.lastIndexOf('.');
         final ext = dot < 0 ? 'mp3' : sound.fileName.substring(dot + 1);
-        final path = '${dir.path}${Platform.pathSeparator}reem_cam_${DateTime.now().microsecondsSinceEpoch}.$ext';
+        final path =
+            '${dir.path}${Platform.pathSeparator}reem_cam_${DateTime.now().microsecondsSinceEpoch}.$ext';
         await File(path).writeAsBytes(sound.bytes, flush: true);
         source = Uri.file(path).toString();
       }
@@ -752,7 +902,9 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       await player.setVolume(100);
       // Un son choisi pendant l'enregistrement se cale sur le temps déjà filmé
       if (_isRecording) {
-        await player.seek(Duration(milliseconds: (sound.startMs) + _seconds * 1000));
+        await player.seek(
+          Duration(milliseconds: (sound.startMs) + _seconds * 1000),
+        );
         await player.play();
       }
     } catch (_) {
@@ -768,7 +920,8 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     final sound = await showMusicLibrary(context);
     if (!mounted) return;
     if (sound == null) {
-      if (wasRecording && _isRecording && _sound != null) await _soundPlayer?.play();
+      if (wasRecording && _isRecording && _sound != null)
+        await _soundPlayer?.play();
       return;
     }
     setState(() => _sound = sound);
@@ -798,10 +951,13 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       onFilterChanged: (index) {
         if (index == _filterIndex) return;
         setState(() => _filterIndex = index);
-        if (_filterPager.hasClients) _filterPager.jumpToPage(index);
+        if (_filterPager.hasClients) _filterPager.jumpToPage(index + 1);
       },
     ).then((_) {
-      if (mounted) setState(() {}); // met à jour les pastilles « actif » de la colonne d'outils
+      if (mounted)
+        setState(
+          () {},
+        ); // met à jour les pastilles « actif » de la colonne d'outils
     });
   }
 
@@ -813,13 +969,26 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     setState(() => _filterIndex = next);
     _lookN.value = _lookN.value.copyWith(filterIndex: next, intensity: 1.0);
     if (toast) _showToast(ReemFilters.all[next].name);
-    if (_filterPager.hasClients && (_filterPager.page?.round() ?? next) != next) {
-      _filterPager.animateToPage(next, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+    if (_filterPager.hasClients &&
+        (_filterPager.page?.round() ?? next + 1) != next + 1) {
+      _filterPager.animateToPage(
+        next + 1,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
     }
   }
 
   // Le carrousel a été glissé du doigt : le filtre centré devient le filtre actif
-  void _onPagerChanged(int i) {
+  void _onPagerChanged(int page) {
+    final count = ReemFilters.all.length;
+    final i = (page - 1 + count) % count;
+    if (page == 0 || page == count + 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_filterPager.hasClients)
+          _filterPager.jumpToPage(page == 0 ? count : 1);
+      });
+    }
     if (i == _filterIndex) return;
     HapticFeedback.selectionClick();
     setState(() => _filterIndex = i);
@@ -839,7 +1008,10 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         return;
       }
 
-      final albums = await PhotoManager.getAssetPathList(type: RequestType.common, onlyAll: true);
+      final albums = await PhotoManager.getAssetPathList(
+        type: RequestType.common,
+        onlyAll: true,
+      );
       if (albums.isEmpty) return;
 
       final latest = await albums.first.getAssetListPaged(page: 0, size: 1);
@@ -879,7 +1051,10 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         fullscreenDialog: true,
         builder: (_) => Theme(
           data: ReemTheme.dark(),
-          child: _GalleryPickerPage(maxItems: widget.storyMode ? 1 : _maxItems, startMulti: multi),
+          child: _GalleryPickerPage(
+            maxItems: widget.storyMode ? 1 : _maxItems,
+            startMulti: multi,
+          ),
         ),
       ),
     );
@@ -916,8 +1091,14 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       }
       if (!mounted) return;
 
-      if (widget.storyMode && videoCount == 0) { _openNext(videoPath: paths.first, isImage: true); return; }
-      if (widget.storyMode) { _openNext(videoPath: paths.first); return; }
+      if (widget.storyMode && videoCount == 0) {
+        _openNext(videoPath: paths.first, isImage: true);
+        return;
+      }
+      if (widget.storyMode) {
+        _openNext(videoPath: paths.first);
+        return;
+      }
 
       // Tout arrive dans l'éditeur : une ligne de clips, chacun réglable, à compléter ensuite
       _openNext(mediaPaths: paths);
@@ -942,17 +1123,18 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     if (_isRecording || _isProcessing) return;
 
     try {
-          final result = await FilePicker.platform.pickFiles(
-          type: FileType.media,
-          allowMultiple: !widget.storyMode,
-          withData: kIsWeb,
-        );
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.media,
+        allowMultiple: !widget.storyMode,
+        withData: kIsWeb,
+      );
       if (!mounted || result == null || result.files.isEmpty) return;
 
       if (kIsWeb) {
         final picked = <WebMedia>[
           for (final f in result.files)
-            if (f.bytes != null && f.bytes!.isNotEmpty) WebMedia(f.bytes!, f.name),
+            if (f.bytes != null && f.bytes!.isNotEmpty)
+              WebMedia(f.bytes!, f.name),
         ];
         if (picked.isEmpty) {
           _showMessage('Impossible de lire le média sélectionné.');
@@ -984,7 +1166,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         }
       }
 
-     final total = videos.length + images.length;
+      final total = videos.length + images.length;
 
       if (total == 0) {
         _showMessage('Format non pris en charge.');
@@ -995,10 +1177,7 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       if (widget.storyMode) {
         final first = videos.isNotEmpty ? videos.first : images.first;
 
-        _openNext(
-          videoPath: first.path!,
-          isImage: videos.isEmpty,
-        );
+        _openNext(videoPath: first.path!, isImage: videos.isEmpty);
         return;
       }
 
@@ -1010,7 +1189,8 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       final ordered = [
         for (final file in result.files)
           if (file.path != null &&
-              (_videoExtensions.contains(_extensionOf(file)) || _imageExtensions.contains(_extensionOf(file))))
+              (_videoExtensions.contains(_extensionOf(file)) ||
+                  _imageExtensions.contains(_extensionOf(file))))
             file.path!,
       ];
       _openNext(mediaPaths: ordered);
@@ -1043,20 +1223,27 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
   Widget _buildBody(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: _framed(context, Column(
-        children: [
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(top: math.max(MediaQuery.paddingOf(context).top, 8.0)),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(28),
-                child: LayoutBuilder(builder: (context, box) => _buildPreview(box.biggest)),
+      body: _framed(
+        context,
+        Column(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: math.max(MediaQuery.paddingOf(context).top, 8.0),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(28),
+                  child: LayoutBuilder(
+                    builder: (context, box) => _buildPreview(box.biggest),
+                  ),
+                ),
               ),
             ),
-          ),
-          _buildBottomNav(),
-        ],
-      )),
+            _buildBottomNav(),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1089,7 +1276,12 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0x99000000), Color(0x00000000), Color(0x00000000), Color(0xCC000000)],
+                  colors: [
+                    Color(0x99000000),
+                    Color(0x00000000),
+                    Color(0x00000000),
+                    Color(0xCC000000),
+                  ],
                   stops: [0, 0.2, 0.6, 1],
                 ),
               ),
@@ -1097,13 +1289,24 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           ),
           // Grille de cadrage (règle des tiers)
           if (_grid)
-            const IgnorePointer(child: CustomPaint(painter: _GridPainter(), size: Size.infinite)),
+            const IgnorePointer(
+              child: CustomPaint(painter: _GridPainter(), size: Size.infinite),
+            ),
           // Flash caméra avant : anneau lumineux autour de l'image (l'écran éclaire le visage)
-          if (_torchOn && _isFront)
+          if (_isFront &&
+              _torchOn &&
+              (_mode == _CaptureMode.video || _frontFlashPulse))
             IgnorePointer(
-              child: Container(
-                decoration: BoxDecoration(border: Border.all(color: const Color(0xFFFFF1D0), width: 54)),
-              ),
+              child: _frontFlashPulse
+                  ? const ColoredBox(color: Color(0xFFFFF4D8))
+                  : Container(
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: const Color(0xFFFFF1D0),
+                          width: 54,
+                        ),
+                      ),
+                    ),
             ),
           // Mise au point : petit cadre là où on touche
           if (_focusPoint != null)
@@ -1130,9 +1333,21 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               child: IgnorePointer(
                 child: Center(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                    decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(14)),
-                    child: Text('${_zoom.toStringAsFixed(1)}×', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      '${_zoom.toStringAsFixed(1)}×',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1158,7 +1373,8 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               if (_bottomTab == 1) _buildBottomArea(),
             ],
           ),
-          if (_bottomTab == 1) Positioned(right: 10, top: 12, child: _buildSideTools()),
+          if (_bottomTab == 1)
+            Positioned(right: 10, top: 12, child: _buildSideTools()),
           // Nom du filtre qui apparaît quand on balaye
           if (_toastText != null)
             Center(
@@ -1168,9 +1384,13 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                   tween: Tween(begin: 0.7, end: 1),
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutBack,
-                  builder: (context, v, child) => Transform.scale(scale: v, child: child),
+                  builder: (context, v, child) =>
+                      Transform.scale(scale: v, child: child),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.55),
                       borderRadius: BorderRadius.circular(30),
@@ -1178,7 +1398,12 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                     ),
                     child: Text(
                       _toastText!,
-                      style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 0.5),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.5,
+                      ),
                     ),
                   ),
                 ),
@@ -1195,12 +1420,23 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                     tween: Tween(begin: 1.6, end: 1),
                     duration: const Duration(milliseconds: 600),
                     curve: Curves.easeOutCubic,
-                    builder: (context, v, child) => Transform.scale(scale: v, child: Opacity(opacity: (2 - v).clamp(0.2, 1.0), child: child)),
+                    builder: (context, v, child) => Transform.scale(
+                      scale: v,
+                      child: Opacity(
+                        opacity: (2 - v).clamp(0.2, 1.0),
+                        child: child,
+                      ),
+                    ),
                     child: ShaderMask(
-                      shaderCallback: (r) => ReemColors.gradient.createShader(r),
+                      shaderCallback: (r) =>
+                          ReemColors.gradient.createShader(r),
                       child: Text(
                         '$_countdown',
-                        style: const TextStyle(color: Colors.white, fontSize: 170, fontWeight: FontWeight.w900),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 170,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
                   ),
@@ -1215,9 +1451,14 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const CircularProgressIndicator(color: ReemColors.primary),
+                      const CircularProgressIndicator(
+                        color: ReemColors.primary,
+                      ),
                       const SizedBox(height: 16),
-                      Text(_processingLabel, style: const TextStyle(color: Colors.white)),
+                      Text(
+                        _processingLabel,
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ],
                   ),
                 ),
@@ -1238,7 +1479,10 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         if (!wide) return content;
         // Ordinateur : un grand cadre horizontal (format de la webcam), image entière, sans zoom
         final fh = math.max(320.0, box.maxHeight - 28);
-        final fw = math.min(box.maxWidth - 40, math.max(fh * 9 / 16, (fh - 90) * 16 / 9));
+        final fw = math.min(
+          box.maxWidth - 40,
+          math.max(fh * 9 / 16, (fh - 90) * 16 / 9),
+        );
         final mq = MediaQuery.of(context);
         return Container(
           decoration: const BoxDecoration(
@@ -1254,13 +1498,22 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               height: fh,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(26),
-                boxShadow: [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.35), blurRadius: 40)],
+                boxShadow: [
+                  BoxShadow(
+                    color: ReemColors.primary.withValues(alpha: 0.35),
+                    blurRadius: 40,
+                  ),
+                ],
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(26),
                 // Les mesures internes (SafeArea, mise au point) se font sur le cadre, pas sur la fenêtre
                 child: MediaQuery(
-                  data: mq.copyWith(size: Size(fw, fh), padding: EdgeInsets.zero, viewPadding: EdgeInsets.zero),
+                  data: mq.copyWith(
+                    size: Size(fw, fh),
+                    padding: EdgeInsets.zero,
+                    viewPadding: EdgeInsets.zero,
+                  ),
                   child: ColoredBox(color: Colors.black, child: content),
                 ),
               ),
@@ -1275,10 +1528,14 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     final controller = _controller;
 
     if (_isInitializing) {
-      return const Center(child: CircularProgressIndicator(color: ReemColors.primary));
+      return const Center(
+        child: CircularProgressIndicator(color: ReemColors.primary),
+      );
     }
 
-    if (_supportsCamera && controller != null && controller.value.isInitialized) {
+    if (_supportsCamera &&
+        controller != null &&
+        controller.value.isInitialized) {
       // Rapport largeur/hauteur figé (portrait) : on ne relit JAMAIS controller.value ici,
       // sinon l'aperçu change de taille quand l'enregistrement démarre.
       final fixed = _previewSize ?? const Size(1080, 1920);
@@ -1322,7 +1579,12 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       return RepaintBoundary(
         child: ValueListenableBuilder<ReemLook>(
           valueListenable: _lookN,
-          builder: (_, look, __) => ReemLookView(look: look, applyColor: !kIsWeb, applySpatial: !kIsWeb, child: basePreview),
+          builder: (_, look, __) => ReemLookView(
+            look: look,
+            applyColor: !kIsWeb,
+            applySpatial: !kIsWeb,
+            child: basePreview,
+          ),
         ),
       );
     }
@@ -1335,12 +1597,21 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           colors: [ReemColors.violetDeep, Color(0xFF06030F)],
         ),
       ),
-      child: Center(child: Icon(Icons.videocam_rounded, color: Colors.white38, size: 80)),
+      child: Center(
+        child: Icon(Icons.videocam_rounded, color: Colors.white38, size: 80),
+      ),
     );
   }
 
   // Pastille « verre » semi-transparente, base de tous les boutons de la caméra
-  Widget _glass({Key? key, required Widget child, double size = 44, VoidCallback? onTap, EdgeInsets? padding, bool circle = true}) {
+  Widget _glass({
+    Key? key,
+    required Widget child,
+    double size = 44,
+    VoidCallback? onTap,
+    EdgeInsets? padding,
+    bool circle = true,
+  }) {
     return GestureDetector(
       key: key,
       onTap: onTap,
@@ -1379,17 +1650,27 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
             const SizedBox(width: 6),
             Flexible(
               child: Text(
-                has ? (_sound!.title.isEmpty ? 'Son choisi' : _sound!.title) : 'Ajouter un son',
+                has
+                    ? (_sound!.title.isEmpty ? 'Son choisi' : _sound!.title)
+                    : 'Ajouter un son',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
             if (has) ...[
               const SizedBox(width: 6),
               GestureDetector(
                 onTap: _clearSound,
-                child: const Icon(Icons.close_rounded, color: Colors.white, size: 18),
+                child: const Icon(
+                  Icons.close_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
               ),
             ],
           ],
@@ -1409,26 +1690,50 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
             onTap: _isRecording ? null : _confirmClose,
             child: const Padding(
               padding: EdgeInsets.all(4),
-              child: Icon(Icons.close_rounded, color: Colors.white, size: 32, shadows: reemTextShadow),
+              child: Icon(
+                Icons.close_rounded,
+                color: Colors.white,
+                size: 32,
+                shadows: reemTextShadow,
+              ),
             ),
           ),
           Expanded(
             child: Column(
               children: [
-                if (!widget.storyMode && _supportsCamera && _bottomTab == 1) _buildSoundPill(),
+                if (!widget.storyMode && _supportsCamera && _bottomTab == 1)
+                  _buildSoundPill(),
                 if (_isRecording || _paused)
                   Container(
                     margin: const EdgeInsets.only(top: 6),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(color: _isRecording ? ReemColors.like : Colors.black54, borderRadius: BorderRadius.circular(20)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _isRecording ? ReemColors.like : Colors.black54,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (_isRecording) const _PulseDot() else const Icon(Icons.pause_rounded, color: Colors.white, size: 16),
+                        if (_isRecording)
+                          const _PulseDot()
+                        else
+                          const Icon(
+                            Icons.pause_rounded,
+                            color: Colors.white,
+                            size: 16,
+                          ),
                         const SizedBox(width: 7),
                         Text(
                           _clock(_seconds),
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 0.5),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 14,
+                            letterSpacing: 0.5,
+                          ),
                         ),
                       ],
                     ),
@@ -1448,7 +1753,13 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     if (!_supportsCamera) return const SizedBox.shrink();
     final canFlip = !_isRecording && _cameras.length > 1;
 
-    Widget tool(IconData icon, String tip, VoidCallback? onTap, {bool active = false, String? badge}) {
+    Widget tool(
+      IconData icon,
+      String tip,
+      VoidCallback? onTap, {
+      bool active = false,
+      String? badge,
+    }) {
       return Tooltip(
         message: tip,
         child: GestureDetector(
@@ -1462,14 +1773,24 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                 Icon(
                   icon,
                   size: 29,
-                  color: onTap == null ? Colors.white38 : (active ? ReemColors.accent : Colors.white),
+                  color: onTap == null
+                      ? Colors.white38
+                      : (active ? ReemColors.accent : Colors.white),
                   shadows: reemTextShadow,
                 ),
                 if (badge != null)
                   Positioned(
                     right: -6,
                     bottom: -4,
-                    child: Text(badge, style: const TextStyle(color: ReemColors.accent, fontSize: 11, fontWeight: FontWeight.w900, shadows: reemTextShadow)),
+                    child: Text(
+                      badge,
+                      style: const TextStyle(
+                        color: ReemColors.accent,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        shadows: reemTextShadow,
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -1481,35 +1802,84 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        tool(Icons.cameraswitch_rounded, 'Retourner la caméra', canFlip ? _flipCamera : null),
-        if (!widget.storyMode) tool(Icons.auto_awesome_rounded, 'Filtres', () => _openLookSheet(0), active: _filterIndex != 0),
-        if (!widget.storyMode) tool(Icons.blur_on_rounded, 'Effets', () => _openLookSheet(1), active: !_lookN.value.effects.isNone),
-        if (!widget.storyMode) tool(Icons.face_retouching_natural_rounded, 'Beauté et réglages', () => _openLookSheet(2), active: !_lookN.value.adjust.isNone),
-        if (_controller != null) tool(_torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded, 'Flash', _toggleTorch, active: _torchOn),
+        tool(
+          Icons.cameraswitch_rounded,
+          'Retourner la caméra',
+          canFlip ? _flipCamera : null,
+        ),
+        if (!widget.storyMode)
+          tool(
+            Icons.auto_awesome_rounded,
+            'Filtres',
+            () => _openLookSheet(0),
+            active: _filterIndex != 0,
+          ),
+        if (!widget.storyMode)
+          tool(
+            Icons.blur_on_rounded,
+            'Effets',
+            () => _openLookSheet(1),
+            active: !_lookN.value.effects.isNone,
+          ),
+        if (!widget.storyMode)
+          tool(
+            Icons.face_retouching_natural_rounded,
+            'Beauté et réglages',
+            () => _openLookSheet(2),
+            active: !_lookN.value.adjust.isNone,
+          ),
+        if (_controller != null)
+          tool(
+            _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+            'Flash',
+            _toggleTorch,
+            active: _torchOn,
+          ),
         if (_toolsExpanded && _controller != null) ...[
-          Container(width: 22, height: 1, margin: const EdgeInsets.symmetric(vertical: 3), color: Colors.white30),
+          Container(
+            width: 22,
+            height: 1,
+            margin: const EdgeInsets.symmetric(vertical: 3),
+            color: Colors.white30,
+          ),
           if (!widget.storyMode)
             tool(
               Icons.timer_outlined,
               'Minuteur',
               _isRecording || _mode == _CaptureMode.photo
                   ? null
-                  : () => setState(() => _timerSeconds = _timerSeconds == 0 ? 3 : (_timerSeconds == 3 ? 10 : 0)),
+                  : () => setState(
+                      () => _timerSeconds = _timerSeconds == 0
+                          ? 3
+                          : (_timerSeconds == 3 ? 10 : 0),
+                    ),
               active: _timerSeconds > 0,
               badge: _timerSeconds > 0 ? '$_timerSeconds' : null,
             ),
-          tool(Icons.grid_on_rounded, 'Grille', () => setState(() => _grid = !_grid), active: _grid),
+          tool(
+            Icons.grid_on_rounded,
+            'Grille',
+            () => setState(() => _grid = !_grid),
+            active: _grid,
+          ),
           if (_sourceLandscape && !_isRecording)
             tool(
-              _fillFrame ? Icons.crop_portrait_rounded : Icons.crop_landscape_rounded,
+              _fillFrame
+                  ? Icons.crop_portrait_rounded
+                  : Icons.crop_landscape_rounded,
               _fillFrame ? 'Remplir le cadre' : 'Image entière',
               () => setState(() => _fillOverride = !_fillFrame),
               active: !_fillFrame,
             ),
         ],
         if (_controller != null)
-          tool(_toolsExpanded ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_up_rounded,
-              _toolsExpanded ? 'Réduire' : 'Plus d’outils', () => setState(() => _toolsExpanded = !_toolsExpanded)),
+          tool(
+            _toolsExpanded
+                ? Icons.keyboard_arrow_down_rounded
+                : Icons.keyboard_arrow_up_rounded,
+            _toolsExpanded ? 'Réduire' : 'Plus d’outils',
+            () => setState(() => _toolsExpanded = !_toolsExpanded),
+          ),
       ],
     );
   }
@@ -1569,53 +1939,94 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (widget.storyMode)
-          item('VIDÉO', video, () => setState(() => _mode = _CaptureMode.video))
+          item('VIDÉO', video, () => _setCaptureMode(_CaptureMode.video))
         else
           for (final d in const [60, 30, 15])
-            item('${d}s', video && _durationChoice == d, () => setState(() {
-                  _mode = _CaptureMode.video;
-                  _durationChoice = d;
-                })),
-        item('PHOTO', !video, () => setState(() => _mode = _CaptureMode.photo)),
+            item('${d}s', video && _durationChoice == d, () {
+              setState(() => _durationChoice = d);
+              _setCaptureMode(_CaptureMode.video);
+            }),
+        item('PHOTO', !video, () => _setCaptureMode(_CaptureMode.photo)),
         item('TEXTE', false, _openTextCard),
       ],
     );
   }
 
   Widget _buildShutterRow() {
-    final showCarousel = !widget.storyMode && _supportsCamera && !_isRecording && !_paused;
+    final showCarousel =
+        !widget.storyMode && _supportsCamera && !_isRecording && !_paused;
     return SizedBox(
       height: 88,
       child: Stack(
         alignment: Alignment.center,
         children: [
           if (showCarousel)
-            Positioned.fill(
-              child: PageView.builder(
-                controller: _filterPager,
-                itemCount: ReemFilters.all.length,
-                onPageChanged: _onPagerChanged,
-                itemBuilder: (context, i) {
-                  final f = ReemFilters.all[i];
-                  final selected = i == _filterIndex;
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _filterPager.animateToPage(i, duration: const Duration(milliseconds: 240), curve: Curves.easeOut),
-                    child: Center(
-                      child: RepaintBoundary(child: AnimatedOpacity(
-                        duration: const Duration(milliseconds: 160),
-                        opacity: selected ? 0 : 1,
-                        child: Container(
-                          width: 50,
-                          height: 50,
-                          padding: const EdgeInsets.all(2),
-                          decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
-                          child: ClipOval(child: FilterThumb(filter: f, index: i, size: 46)),
+            Align(
+              alignment: Alignment.center,
+              child: SizedBox(
+                width: 270,
+                height: 88,
+                child: PageView.builder(
+                  controller: _filterPager,
+                  itemCount: ReemFilters.all.length + 2,
+                  onPageChanged: _onPagerChanged,
+                  itemBuilder: (context, i) {
+                    final filterIndex =
+                        (i - 1 + ReemFilters.all.length) %
+                        ReemFilters.all.length;
+                    final f = ReemFilters.all[filterIndex];
+                    final selected = filterIndex == _filterIndex;
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _filterPager.animateToPage(
+                        filterIndex + 1,
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOut,
+                      ),
+                      child: Center(
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 160),
+                          opacity: selected ? 0 : 1,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              RepaintBoundary(
+                                child: Container(
+                                  width: 48,
+                                  height: 48,
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Colors.white,
+                                  ),
+                                  child: ClipOval(
+                                    child: FilterThumb(
+                                      filter: f,
+                                      index: i,
+                                      size: 44,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                f.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w700,
+                                  shadows: reemTextShadow,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      )),
-                    ),
-                  );
-                },
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           _buildShutter(),
@@ -1630,8 +2041,15 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                   child: Container(
                     width: 48,
                     height: 48,
-                    decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                    child: const Icon(Icons.backspace_outlined, color: Colors.white, size: 22),
+                    decoration: const BoxDecoration(
+                      color: Colors.black54,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.backspace_outlined,
+                      color: Colors.white,
+                      size: 22,
+                    ),
                   ),
                 ),
               ),
@@ -1642,20 +2060,29 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               child: Padding(
                 padding: const EdgeInsets.only(right: 30),
                 child: GestureDetector(
-                  onTap: _isBusy ? null : () async {
-                    if (_isBusy) return;
-                    _isBusy = true;
-                    try {
-                      await _finishRecording();
-                    } finally {
-                      _isBusy = false;
-                    }
-                  },
+                  onTap: _isBusy
+                      ? null
+                      : () async {
+                          if (_isBusy) return;
+                          _isBusy = true;
+                          try {
+                            await _finishRecording();
+                          } finally {
+                            _isBusy = false;
+                          }
+                        },
                   child: Container(
                     width: 54,
                     height: 54,
-                    decoration: const BoxDecoration(color: ReemColors.like, shape: BoxShape.circle),
-                    child: const Icon(Icons.check_rounded, color: Colors.white, size: 32),
+                    decoration: const BoxDecoration(
+                      color: ReemColors.like,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.check_rounded,
+                      color: Colors.white,
+                      size: 32,
+                    ),
                   ),
                 ),
               ),
@@ -1744,14 +2171,34 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
         child: Stack(
           alignment: Alignment.center,
           children: [
-            Align(alignment: Alignment.centerLeft, child: _buildGalleryButton()),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _buildGalleryButton(),
+            ),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (!widget.storyMode)
-                  tab('LIVE', _bottomTab == 0, (_isRecording || _paused) ? null : () => setState(() => _bottomTab = 0)),
-                tab('CAMERA', _bottomTab == 1, () => setState(() => _bottomTab = 1)),
-                if (!widget.storyMode) tab('CREATE', false, (_isRecording || _paused) ? null : () => _openGallery(multi: true)),
+                  tab(
+                    'LIVE',
+                    _bottomTab == 0,
+                    (_isRecording || _paused)
+                        ? null
+                        : () => setState(() => _bottomTab = 0),
+                  ),
+                tab(
+                  'CAMERA',
+                  _bottomTab == 1,
+                  () => setState(() => _bottomTab = 1),
+                ),
+                if (!widget.storyMode)
+                  tab(
+                    'CREATE',
+                    false,
+                    (_isRecording || _paused)
+                        ? null
+                        : () => _openGallery(multi: true),
+                  ),
               ],
             ),
           ],
@@ -1797,7 +2244,14 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
           children: [
             Icon(icon, color: Colors.white, size: 18),
             const SizedBox(width: 7),
-            Text(label, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ],
         ),
       ),
@@ -1823,11 +2277,26 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                 Container(
                   width: 84,
                   height: 84,
-                  decoration: const BoxDecoration(shape: BoxShape.circle, gradient: ReemColors.gradient),
-                  child: const Icon(Icons.sensors_rounded, color: Colors.white, size: 42),
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: ReemColors.gradient,
+                  ),
+                  child: const Icon(
+                    Icons.sensors_rounded,
+                    color: Colors.white,
+                    size: 42,
+                  ),
                 ),
                 const SizedBox(height: 16),
-                const Text('LIVE', style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 2)),
+                const Text(
+                  'LIVE',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 34,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 2,
+                  ),
+                ),
                 const SizedBox(height: 14),
                 TextField(
                   controller: _liveTitle,
@@ -1840,7 +2309,10 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                     counterText: '',
                     filled: true,
                     fillColor: Colors.white12,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(26),
+                      borderSide: BorderSide.none,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -1849,17 +2321,46 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(vertical: 15),
-                    decoration: BoxDecoration(color: ReemColors.like, borderRadius: BorderRadius.circular(28)),
-                    child: const Text('Passer en direct', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900)),
+                    decoration: BoxDecoration(
+                      color: ReemColors.like,
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                    child: const Text(
+                      'Passer en direct',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 18),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    _liveChip(Icons.build_circle_outlined, 'Outils LIVE', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveToolsScreen()))),
+                    _liveChip(
+                      Icons.build_circle_outlined,
+                      'Outils LIVE',
+                      () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const LiveToolsScreen(),
+                        ),
+                      ),
+                    ),
                     const SizedBox(width: 10),
-                    _liveChip(Icons.live_tv_rounded, 'Lives en cours', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveListScreen()))),
+                    _liveChip(
+                      Icons.live_tv_rounded,
+                      'Lives en cours',
+                      () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const LiveListScreen(),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -1887,7 +2388,11 @@ void _openNext({String? videoPath, List<String>? mediaPaths, Uint8List? videoByt
               ? _AssetThumb(asset: _latestAsset!, showDuration: false)
               : const ColoredBox(
                   color: Color(0xFF1B1B1F),
-                  child: Icon(Icons.photo_library_rounded, color: Colors.white, size: 22),
+                  child: Icon(
+                    Icons.photo_library_rounded,
+                    color: Colors.white,
+                    size: 22,
+                  ),
                 ),
         ),
       ),
@@ -1938,24 +2443,25 @@ class _AssetThumbState extends State<_AssetThumb> {
           future: _thumb,
           builder: (context, snapshot) {
             final data = snapshot.data;
-            if (data == null) return const ColoredBox(color: ReemColors.surfaceHigh);
+            if (data == null)
+              return const ColoredBox(color: ReemColors.surfaceHigh);
             return Image.memory(data, fit: BoxFit.cover, gaplessPlayback: true);
           },
         ),
         if (widget.showDuration && widget.asset.type == AssetType.video)
-        Positioned(
-          left: 4,
-          bottom: 3,
-          child: Text(
-            _duration(),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              shadows: reemTextShadow,
+          Positioned(
+            left: 4,
+            bottom: 3,
+            child: Text(
+              _duration(),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                shadows: reemTextShadow,
+              ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -1989,7 +2495,11 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
   bool _hasMore = true;
 
   bool get _hasLive => defaultTargetPlatform == TargetPlatform.iOS;
-  RequestType get _type => _tab == 1 ? RequestType.video : (_tab == 2 || _tab == 3) ? RequestType.image : RequestType.common;
+  RequestType get _type => _tab == 1
+      ? RequestType.video
+      : (_tab == 2 || _tab == 3)
+      ? RequestType.image
+      : RequestType.common;
 
   @override
   void initState() {
@@ -2014,7 +2524,10 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
       _hasMore = true;
       _loading = true;
     });
-    final albums = await PhotoManager.getAssetPathList(type: _type, onlyAll: false);
+    final albums = await PhotoManager.getAssetPathList(
+      type: _type,
+      onlyAll: false,
+    );
     if (!mounted) return;
     _albums = albums;
     AssetPathEntity? pick;
@@ -2043,11 +2556,16 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
     try {
       var added = 0;
       while (added < 24 && _hasMore) {
-        final next = await _album!.getAssetListPaged(page: _page, size: _pageSize);
+        final next = await _album!.getAssetListPaged(
+          page: _page,
+          size: _pageSize,
+        );
         if (!mounted) return;
         _page++;
         _hasMore = next.length >= _pageSize;
-        final items = _tab == 3 ? next.where((a) => a.isLivePhoto).toList() : next;
+        final items = _tab == 3
+            ? next.where((a) => a.isLivePhoto).toList()
+            : next;
         added += items.length;
         setState(() => _assets.addAll(items));
       }
@@ -2084,12 +2602,21 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 11),
           decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: on ? Colors.white : Colors.transparent, width: 2)),
+            border: Border(
+              bottom: BorderSide(
+                color: on ? Colors.white : Colors.transparent,
+                width: 2,
+              ),
+            ),
           ),
           child: Text(
             label,
             textAlign: TextAlign.center,
-            style: TextStyle(color: on ? Colors.white : Colors.white54, fontWeight: on ? FontWeight.w800 : FontWeight.w600, fontSize: 15),
+            style: TextStyle(
+              color: on ? Colors.white : Colors.white54,
+              fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+              fontSize: 15,
+            ),
           ),
         ),
       ),
@@ -2098,7 +2625,9 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final title = _album == null ? 'Récents' : (_album!.isAll ? 'Récents' : _album!.name);
+    final title = _album == null
+        ? 'Récents'
+        : (_album!.isAll ? 'Récents' : _album!.name);
     return Scaffold(
       backgroundColor: ReemColors.background,
       body: SafeArea(
@@ -2109,7 +2638,11 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
               child: Row(
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white,
+                      size: 28,
+                    ),
                     onPressed: () => Navigator.pop(context),
                   ),
                   PopupMenuButton<AssetPathEntity>(
@@ -2123,22 +2656,41 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
                       for (final a in _albums)
                         PopupMenuItem(
                           value: a,
-                          child: Text(a.isAll ? 'Récents' : a.name, style: const TextStyle(color: Colors.white)),
+                          child: Text(
+                            a.isAll ? 'Récents' : a.name,
+                            style: const TextStyle(color: Colors.white),
+                          ),
                         ),
                     ],
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(title, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-                        const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white),
+                        Text(
+                          title,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: Colors.white,
+                        ),
                       ],
                     ),
                   ),
                   const Spacer(),
                   IconButton(
                     tooltip: 'Fichiers',
-                    icon: const Icon(Icons.folder_open_rounded, color: Colors.white70),
-                    onPressed: () => Navigator.pop(context, const _PickerResult(useFiles: true)),
+                    icon: const Icon(
+                      Icons.folder_open_rounded,
+                      color: Colors.white70,
+                    ),
+                    onPressed: () => Navigator.pop(
+                      context,
+                      const _PickerResult(useFiles: true),
+                    ),
                   ),
                   if (widget.maxItems > 1)
                     GestureDetector(
@@ -2148,10 +2700,22 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
                       }),
                       child: Row(
                         children: [
-                          Icon(_multi ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
-                              color: _multi ? ReemColors.primary : Colors.white70, size: 22),
+                          Icon(
+                            _multi
+                                ? Icons.radio_button_checked_rounded
+                                : Icons.radio_button_unchecked_rounded,
+                            color: _multi ? ReemColors.primary : Colors.white70,
+                            size: 22,
+                          ),
                           const SizedBox(width: 6),
-                          const Text('Sélectionner', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                          const Text(
+                            'Sélectionner',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -2171,17 +2735,21 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
                   ? Center(
                       child: _loading || _hasMore
                           ? const CircularProgressIndicator()
-                          : const Text('Rien à afficher ici.', style: TextStyle(color: ReemColors.textMuted)),
+                          : const Text(
+                              'Rien à afficher ici.',
+                              style: TextStyle(color: ReemColors.textMuted),
+                            ),
                     )
                   : GridView.builder(
                       controller: _scroll,
                       padding: const EdgeInsets.only(top: 2, bottom: 8),
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        mainAxisSpacing: 2,
-                        crossAxisSpacing: 2,
-                        childAspectRatio: 0.8,
-                      ),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 3,
+                            mainAxisSpacing: 2,
+                            crossAxisSpacing: 2,
+                            childAspectRatio: 0.8,
+                          ),
                       itemCount: _assets.length,
                       itemBuilder: (context, index) {
                         final asset = _assets[index];
@@ -2192,7 +2760,12 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
                             fit: StackFit.expand,
                             children: [
                               _AssetThumb(asset: asset),
-                              if (order >= 0) Container(color: ReemColors.primary.withValues(alpha: 0.35)),
+                              if (order >= 0)
+                                Container(
+                                  color: ReemColors.primary.withValues(
+                                    alpha: 0.35,
+                                  ),
+                                ),
                               if (_multi)
                                 Positioned(
                                   top: 6,
@@ -2202,12 +2775,24 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
                                     height: 24,
                                     alignment: Alignment.center,
                                     decoration: BoxDecoration(
-                                      color: order >= 0 ? ReemColors.primary : Colors.black38,
+                                      color: order >= 0
+                                          ? ReemColors.primary
+                                          : Colors.black38,
                                       shape: BoxShape.circle,
-                                      border: Border.all(color: Colors.white, width: 1.5),
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 1.5,
+                                      ),
                                     ),
                                     child: order >= 0
-                                        ? Text('${order + 1}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800))
+                                        ? Text(
+                                            '${order + 1}',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          )
                                         : null,
                                   ),
                                 ),
@@ -2223,8 +2808,17 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
                 child: SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: _selected.isEmpty ? null : () => Navigator.pop(context, _PickerResult(assets: List.of(_selected))),
-                    child: Text(_selected.isEmpty ? 'Choisis des photos ou vidéos' : 'Importer (${_selected.length})'),
+                    onPressed: _selected.isEmpty
+                        ? null
+                        : () => Navigator.pop(
+                            context,
+                            _PickerResult(assets: List.of(_selected)),
+                          ),
+                    child: Text(
+                      _selected.isEmpty
+                          ? 'Choisis des photos ou vidéos'
+                          : 'Importer (${_selected.length})',
+                    ),
                   ),
                 ),
               ),
@@ -2235,7 +2829,6 @@ class _GalleryPickerPageState extends State<_GalleryPickerPage> {
   }
 }
 
-
 /// Petites barres qui dansent (indique le son)
 class _EqualizerBars extends StatefulWidget {
   const _EqualizerBars();
@@ -2244,8 +2837,12 @@ class _EqualizerBars extends StatefulWidget {
   State<_EqualizerBars> createState() => _EqualizerBarsState();
 }
 
-class _EqualizerBarsState extends State<_EqualizerBars> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat();
+class _EqualizerBarsState extends State<_EqualizerBars>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat();
 
   @override
   void dispose() {
@@ -2261,13 +2858,21 @@ class _EqualizerBarsState extends State<_EqualizerBars> with SingleTickerProvide
       child: AnimatedBuilder(
         animation: _c,
         builder: (context, _) {
-          double h(double phase) => 5 + 11 * (0.5 + 0.5 * math.sin((_c.value + phase) * 2 * math.pi));
+          double h(double phase) =>
+              5 + 11 * (0.5 + 0.5 * math.sin((_c.value + phase) * 2 * math.pi));
           return Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               for (final p in [0.0, 0.33, 0.66])
-                Container(width: 4, height: h(p), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(2))),
+                Container(
+                  width: 4,
+                  height: h(p),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
             ],
           );
         },
@@ -2284,8 +2889,12 @@ class _PulseDot extends StatefulWidget {
   State<_PulseDot> createState() => _PulseDotState();
 }
 
-class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 700))..repeat(reverse: true);
+class _PulseDotState extends State<_PulseDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 700),
+  )..repeat(reverse: true);
 
   @override
   void dispose() {
@@ -2297,7 +2906,11 @@ class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixi
   Widget build(BuildContext context) {
     return FadeTransition(
       opacity: Tween(begin: 0.3, end: 1.0).animate(_c),
-      child: const Icon(Icons.fiber_manual_record, color: Colors.white, size: 13),
+      child: const Icon(
+        Icons.fiber_manual_record,
+        color: Colors.white,
+        size: 13,
+      ),
     );
   }
 }
@@ -2312,8 +2925,16 @@ class _GridPainter extends CustomPainter {
       ..color = Colors.white.withValues(alpha: 0.35)
       ..strokeWidth = 1;
     for (var i = 1; i < 3; i++) {
-      canvas.drawLine(Offset(size.width * i / 3, 0), Offset(size.width * i / 3, size.height), paint);
-      canvas.drawLine(Offset(0, size.height * i / 3), Offset(size.width, size.height * i / 3), paint);
+      canvas.drawLine(
+        Offset(size.width * i / 3, 0),
+        Offset(size.width * i / 3, size.height),
+        paint,
+      );
+      canvas.drawLine(
+        Offset(0, size.height * i / 3),
+        Offset(size.width, size.height * i / 3),
+        paint,
+      );
     }
   }
 
