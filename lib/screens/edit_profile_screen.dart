@@ -138,11 +138,45 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
-  Widget _label(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 6, top: 18),
-        child: Text(
-          text,
-          style: TextStyle(color: context.reem.textSecondary, fontSize: 13, fontWeight: FontWeight.w600),
+  InputDecoration _dec(String hint, IconData icon, {String? prefix, String? helper}) => InputDecoration(
+        hintText: hint,
+        prefixText: prefix,
+        helperText: helper,
+        helperStyle: TextStyle(color: context.reem.textMuted, fontSize: 11),
+        prefixIcon: Icon(icon, color: ReemColors.primary, size: 20),
+        filled: true,
+        fillColor: context.reem.surfaceHigh,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: ReemColors.primary, width: 1.6),
+        ),
+      );
+
+  Widget _card(String title, IconData icon, List<Widget> children) => Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        decoration: BoxDecoration(
+          color: context.reem.surface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: Colors.white.withOpacity(0.05)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(10)),
+                child: Icon(icon, color: Colors.white, size: 15),
+              ),
+              const SizedBox(width: 10),
+              Text(title, style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w800, fontSize: 14)),
+            ]),
+            const SizedBox(height: 14),
+            ...children,
+          ],
         ),
       );
 
@@ -151,125 +185,174 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final shownPhoto = absoluteMediaUrl(_photoUrl);
     final hasPhoto = _newPhotoBytes != null || shownPhoto != null;
     final email = SessionManager().currentUser?['email']?.toString() ?? '';
+    final reem = context.reem;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Modifier le profil'),
-        actions: [
-          TextButton(
-            onPressed: _saving ? null : _save,
-            child: _saving
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Enregistrer', style: TextStyle(fontWeight: FontWeight.w800)),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+      backgroundColor: reem.background,
+      body: Stack(
         children: [
-          Center(
-            child: GestureDetector(
-              onTap: _pickPhoto,
-              child: Stack(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: const BoxDecoration(shape: BoxShape.circle, gradient: ReemColors.gradient),
-                    child: CircleAvatar(
-                      radius: 56,
-                      backgroundColor: context.reem.surfaceHigh,
-                      backgroundImage: _newPhotoBytes != null
-                          ? MemoryImage(_newPhotoBytes!)
-                          : (shownPhoto != null ? NetworkImage(shownPhoto) as ImageProvider : null),
-                      child: !hasPhoto ? Icon(Icons.person_rounded, color: context.reem.textMuted, size: 54) : null,
-                    ),
-                  ),
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: ReemColors.primary,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: context.reem.background, width: 3),
-                      ),
-                      child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 18),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          ListView(
+            padding: EdgeInsets.zero,
             children: [
-              TextButton(onPressed: _pickPhoto, child: const Text('Changer la photo')),
-              if (hasPhoto)
-                TextButton(
-                  onPressed: _removingPhoto ? null : _removePhoto,
-                  child: const Text('Supprimer', style: TextStyle(color: ReemColors.like)),
+              // En-tête dégradé avec la photo
+              Container(
+                padding: EdgeInsets.fromLTRB(8, MediaQuery.paddingOf(context).top + 4, 8, 26),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [ReemColors.violetDeep, ReemColors.primary.withOpacity(0.55), reem.background],
+                  ),
                 ),
+                child: Column(
+                  children: [
+                    Row(children: [
+                      IconButton(
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
+                      ),
+                      const Expanded(
+                        child: Text('Modifier le profil',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                      ),
+                      const SizedBox(width: 48),
+                    ]),
+                    const SizedBox(height: 10),
+                    GestureDetector(
+                      onTap: _pickPhoto,
+                      child: Stack(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(3.5),
+                            decoration: const BoxDecoration(shape: BoxShape.circle, gradient: ReemColors.gradient),
+                            child: CircleAvatar(
+                              radius: 58,
+                              backgroundColor: reem.surfaceHigh,
+                              backgroundImage: _newPhotoBytes != null
+                                  ? MemoryImage(_newPhotoBytes!)
+                                  : (shownPhoto != null ? NetworkImage(shownPhoto) as ImageProvider : null),
+                              child: !hasPhoto ? Icon(Icons.person_rounded, color: reem.textMuted, size: 56) : null,
+                            ),
+                          ),
+                          Positioned(
+                            right: 2,
+                            bottom: 2,
+                            child: Container(
+                              padding: const EdgeInsets.all(9),
+                              decoration: BoxDecoration(
+                                color: ReemColors.accent,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: reem.background, width: 3),
+                              ),
+                              child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 18),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      TextButton.icon(
+                        onPressed: _pickPhoto,
+                        icon: const Icon(Icons.photo_library_rounded, size: 16, color: Colors.white),
+                        label: const Text('Changer la photo', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                      ),
+                      if (hasPhoto)
+                        TextButton.icon(
+                          onPressed: _removingPhoto ? null : _removePhoto,
+                          icon: const Icon(Icons.delete_outline_rounded, size: 16, color: ReemColors.like),
+                          label: const Text('Retirer', style: TextStyle(color: ReemColors.like, fontWeight: FontWeight.w700)),
+                        ),
+                    ]),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+                child: Column(
+                  children: [
+                    _card('Qui es-tu ?', Icons.emoji_emotions_rounded, [
+                      TextField(
+                        controller: _name,
+                        textCapitalization: TextCapitalization.words,
+                        style: TextStyle(color: reem.text),
+                        decoration: _dec('Ton nom', Icons.badge_rounded),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _username,
+                        autocorrect: false,
+                        style: TextStyle(color: reem.text),
+                        decoration: _dec('ex. awa_ouedraogo', Icons.alternate_email_rounded,
+                            helper: 'Lettres, chiffres, points et tirets bas (3 à 30 caractères)'),
+                      ),
+                    ]),
+                    _card('À propos de toi', Icons.edit_note_rounded, [
+                      TextField(
+                        controller: _bio,
+                        maxLines: 4,
+                        maxLength: 300,
+                        style: TextStyle(color: reem.text),
+                        decoration: _dec('Parle un peu de toi…', Icons.chat_bubble_outline_rounded),
+                      ),
+                      const SizedBox(height: 4),
+                      TextField(
+                        controller: _website,
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        style: TextStyle(color: reem.text),
+                        decoration: _dec('https://…', Icons.link_rounded),
+                      ),
+                    ]),
+                    _card('Compte', Icons.shield_rounded, [
+                      TextField(
+                        controller: TextEditingController(text: email),
+                        enabled: false,
+                        style: TextStyle(color: reem.textMuted),
+                        decoration: _dec('', Icons.lock_outline_rounded),
+                      ),
+                      const SizedBox(height: 6),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.lock_reset_rounded, color: reem.text),
+                        title: Text('Changer le mot de passe', style: TextStyle(color: reem.text)),
+                        trailing: Icon(Icons.chevron_right_rounded, color: reem.textMuted),
+                        onTap: () => showChangePasswordDialog(context),
+                      ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.delete_forever_rounded, color: ReemColors.like),
+                        title: const Text('Supprimer mon compte', style: TextStyle(color: ReemColors.like)),
+                        trailing: Icon(Icons.chevron_right_rounded, color: reem.textMuted),
+                        onTap: () => showDeleteAccountDialog(context),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
             ],
           ),
-          _label('Nom'),
-          TextField(
-            controller: _name,
-            textCapitalization: TextCapitalization.words,
-            style: TextStyle(color: context.reem.text),
-            decoration: const InputDecoration(hintText: 'Ton nom'),
-          ),
-          _label('Nom d’utilisateur'),
-          TextField(
-            controller: _username,
-            autocorrect: false,
-            style: TextStyle(color: context.reem.text),
-            decoration: InputDecoration(
-              hintText: 'ex. awa_ouedraogo',
-              prefixText: '@',
-              helperText: 'Lettres, chiffres, points et tirets bas (3 à 30 caractères)',
-              helperStyle: TextStyle(color: context.reem.textMuted),
+          // Bouton Enregistrer fixe en bas
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: MediaQuery.paddingOf(context).bottom + 14,
+            child: GestureDetector(
+              onTap: _saving ? null : _save,
+              child: Container(
+                height: 54,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  gradient: ReemColors.gradient,
+                  borderRadius: BorderRadius.circular(28),
+                  boxShadow: [BoxShadow(color: ReemColors.primary.withOpacity(0.45), blurRadius: 18, offset: const Offset(0, 6))],
+                ),
+                child: _saving
+                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                    : const Text('Enregistrer', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+              ),
             ),
-          ),
-          _label('Bio'),
-          TextField(
-            controller: _bio,
-            maxLines: 4,
-            maxLength: 300,
-            style: TextStyle(color: context.reem.text),
-            decoration: const InputDecoration(hintText: 'Parle un peu de toi…'),
-          ),
-          _label('Site web'),
-          TextField(
-            controller: _website,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            style: TextStyle(color: context.reem.text),
-            decoration: const InputDecoration(hintText: 'https://…'),
-          ),
-          _label('E-mail'),
-          TextField(
-            controller: TextEditingController(text: email),
-            enabled: false,
-            style: TextStyle(color: context.reem.textMuted),
-            decoration: InputDecoration(prefixIcon: Icon(Icons.lock_outline_rounded, color: context.reem.textMuted, size: 20)),
-          ),
-          const SizedBox(height: 30),
-          const Divider(),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.lock_reset_rounded, color: context.reem.text),
-            title: Text('Changer le mot de passe', style: TextStyle(color: context.reem.text)),
-            trailing: Icon(Icons.chevron_right_rounded, color: context.reem.textMuted),
-            onTap: () => showChangePasswordDialog(context),
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.delete_forever_rounded, color: ReemColors.like),
-            title: const Text('Supprimer mon compte', style: TextStyle(color: ReemColors.like)),
-            trailing: Icon(Icons.chevron_right_rounded, color: context.reem.textMuted),
-            onTap: () => showDeleteAccountDialog(context),
           ),
         ],
       ),

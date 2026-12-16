@@ -1774,56 +1774,86 @@ class _FeedScreenState extends State<FeedScreen> {
       if (g.isMe) mine = g;
     }
 
-    void expand() => _storyMode[tab].value = 1;
+    final pc = _mobileVideoControllers[tab];
+    void expand() {
+      _storyMode[tab].value = 1;
+      if (pc.hasClients) pc.animateToPage(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+    }
+
+    // 0 = première vidéo (grande ligne), 1 = on est passé aux vidéos suivantes (tout petit sur la vidéo)
+    double progress() {
+      if (!pc.hasClients || !pc.position.haveDimensions) return 0.0;
+      return (pc.page ?? 0.0).clamp(0.0, 1.0).toDouble();
+    }
+
     return ValueListenableBuilder<int>(
       valueListenable: _storyMode[tab],
-      child: NotificationListener<ScrollNotification>(onNotification: (n) => _onStoryScroll(tab, n), child: body),
+      child: body,
       builder: (context, rawMode, pagerBody) {
-        final mode = emptyTab ? 2 : rawMode;
-        final rowH = mode == 0 ? 0.0 : (mode == 2 ? 118.0 : 90.0);
-        return Stack(
-          children: [
-            // Bandeau noir en haut : les stories ont leur place, la vidéo commence en dessous
-            Column(
+        final collapsed = rawMode == 0 && !emptyTab;
+        return AnimatedBuilder(
+          animation: pc,
+          builder: (context, _) {
+            final p = collapsed ? 1.0 : progress();
+            const rowH = 118.0;
+            final bandH = (top + rowH) * (1 - p);
+            return Stack(
               children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 260),
-                  curve: Curves.easeOutCubic,
-                  height: mode == 0 ? 0 : top + rowH,
-                  width: double.infinity,
-                  color: Colors.black,
-                  clipBehavior: Clip.hardEdge,
-                  child: OverflowBox(
-                    alignment: Alignment.bottomCenter,
-                    minHeight: 0,
-                    maxHeight: top + 118,
-                    child: Padding(
-                      padding: EdgeInsets.only(top: top),
-                      child: FeedStoriesHeader(
-                        groups: others,
-                        mine: mine,
-                        mode: mode,
-                        onOpen: _openStoryGroup,
-                        onOpenMine: () {
-                          final i = _storyGroups.indexWhere((g) => g.isMe);
-                          if (i >= 0) _openStoryViewer(i);
-                        },
-                        onAdd: _addStory,
-                        onExpand: expand,
-                        onCollapse: () => _storyMode[tab].value = 0,
-                        onLive: (live) => openLive(context, live),
-                      ),
+                Column(
+                  children: [
+                    // Bandeau noir : grand sur la 1re vidéo, il rétrécit peu à peu quand on pousse vers le haut
+                    Container(
+                      height: bandH,
+                      width: double.infinity,
+                      color: Colors.black,
+                      clipBehavior: Clip.hardEdge,
+                      child: bandH < 4
+                          ? null
+                          : OverflowBox(
+                              alignment: Alignment.bottomCenter,
+                              minHeight: 0,
+                              maxHeight: top + rowH,
+                              child: Opacity(
+                                opacity: (1 - p * 1.4).clamp(0.0, 1.0),
+                                child: Padding(
+                                  padding: EdgeInsets.only(top: top),
+                                  child: FeedStoriesHeader(
+                                    groups: others,
+                                    mine: mine,
+                                    mode: 2,
+                                    onOpen: _openStoryGroup,
+                                    onOpenMine: () {
+                                      final i = _storyGroups.indexWhere((g) => g.isMe);
+                                      if (i >= 0) _openStoryViewer(i);
+                                    },
+                                    onAdd: _addStory,
+                                    onExpand: expand,
+                                    onCollapse: () => _storyMode[tab].value = 0,
+                                    onLive: (live) => openLive(context, live),
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                    Expanded(child: pagerBody!),
+                  ],
+                ),
+                // Sur les vidéos suivantes : très petit, en haut à gauche, directement sur la vidéo
+                if (p > 0.25)
+                  Positioned(
+                    left: tab == 3 ? 0 : 14,
+                    right: tab == 3 ? 0 : null,
+                    top: top + 4,
+                    child: Opacity(
+                      opacity: ((p - 0.25) / 0.75).clamp(0.0, 1.0),
+                      child: tab == 3
+                          ? Center(child: FeedStoriesPill(groups: others, onTap: expand))
+                          : FeedStoriesMini(groups: others, onTap: expand),
                     ),
                   ),
-                ),
-                Expanded(child: pagerBody!),
               ],
-            ),
-            if (mode == 0 && tab == 1)
-              Positioned(left: 14, top: top + 4, child: FeedStoriesMini(groups: others, onTap: expand)),
-            if (mode == 0 && tab == 3)
-              Positioned(top: top + 4, left: 0, right: 0, child: Center(child: FeedStoriesPill(groups: others, onTap: expand))),
-          ],
+            );
+          },
         );
       },
     );
@@ -1848,7 +1878,7 @@ class _FeedScreenState extends State<FeedScreen> {
     }
     if (videos.isEmpty) return _buildEmptyState(friends: tab == 1, following: tab == 3);
 
-    return PageView.builder(
+    final pager = PageView.builder(
       controller: _mobileVideoControllers[tab],
       scrollDirection: Axis.vertical,
       // Prépare la vidéo suivante (elle se charge avant qu'on arrive dessus)
@@ -1889,6 +1919,23 @@ class _FeedScreenState extends State<FeedScreen> {
         },
       );
       },
+    );
+    // Tirer vers le bas sur la première vidéo = actualiser (Amis, Suivis, Pour toi)
+    if (tab == 0) return pager;
+    return RefreshIndicator(
+      color: const Color(0xFF8F55FF),
+      backgroundColor: const Color(0xFF161026),
+      displacement: 24,
+      onRefresh: () async {
+        if (tab == 1) {
+          await Future.wait([_fetchFriendsVideos(), _fetchStories()]);
+        } else if (tab == 3) {
+          await Future.wait([_fetchFollowingVideos(), _fetchStories()]);
+        } else {
+          await _fetchVideos();
+        }
+      },
+      child: pager,
     );
   }
 
