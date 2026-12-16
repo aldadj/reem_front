@@ -35,7 +35,8 @@ class UploadJob {
   final UploadPhase phase;
   final String? message;
 
-  UploadJob copyWith({double? progress, UploadPhase? phase, String? message}) => UploadJob(
+  UploadJob copyWith({double? progress, UploadPhase? phase, String? message}) =>
+      UploadJob(
         label: label,
         progress: progress ?? this.progress,
         phase: phase ?? this.phase,
@@ -50,10 +51,15 @@ class UploadTasks {
   UploadTasks._();
 
   /// Publication affichée par la pastille (null = rien à montrer).
-  static final ValueNotifier<UploadJob?> current = ValueNotifier<UploadJob?>(null);
+  static final ValueNotifier<UploadJob?> current = ValueNotifier<UploadJob?>(
+    null,
+  );
 
   /// Augmente à chaque publication réussie (l'accueil s'en sert pour se rafraîchir).
   static final ValueNotifier<int> publishedTick = ValueNotifier<int>(0);
+
+  /// ID de la dernière vidéo publiée, consommé par l'accueil pour l'ouvrir.
+  static final ValueNotifier<int?> publishedVideoId = ValueNotifier<int?>(null);
 
   static Future<void> _queue = Future<void>.value();
   static Timer? _hideTimer;
@@ -87,52 +93,83 @@ class UploadTasks {
     Future<PreparedMedia?> Function()? prepare,
     Map<String, String> extraFields = const {},
   }) {
-    _enqueue(() => _run(
-          label: 'Publication de la vidéo…',
-          successMessage: 'Publication réussie ✓',
-          job: (onProgress) async {
-            final token = SessionManager().authToken;
-            if (token == null || token.isEmpty) return 'Tu dois être connecté pour publier.';
+    publishedVideoId.value = null;
+    _enqueue(
+      () => _run(
+        label: 'Publication de la vidéo…',
+        successMessage: 'Publication réussie ✓',
+        job: (onProgress) async {
+          final token = SessionManager().authToken;
+          if (token == null || token.isEmpty)
+            return 'Tu dois être connecté pour publier.';
 
-            var mPath = path;
-            var mBytes = bytes;
-            var mName = fileName;
-            if (prepare != null) {
-              final made = await prepare();
-              if (made == null) return 'Impossible de préparer la vidéo.';
-              mPath = made.path;
-              mBytes = made.bytes;
-              mName = made.fileName ?? mName;
-            }
+          var mPath = path;
+          var mBytes = bytes;
+          var mName = fileName;
+          if (prepare != null) {
+            final made = await prepare();
+            if (made == null) return 'Impossible de préparer la vidéo.';
+            mPath = made.path;
+            mBytes = made.bytes;
+            mName = made.fileName ?? mName;
+          }
 
-            final request = _ProgressRequest('POST', Uri.parse('${AuthService.baseUrl}/videos'), onProgress)
-              ..headers['Authorization'] = 'Bearer $token'
-              ..headers['Accept'] = 'application/json';
+          final request =
+              _ProgressRequest(
+                  'POST',
+                  Uri.parse('${AuthService.baseUrl}/videos'),
+                  onProgress,
+                )
+                ..headers['Authorization'] = 'Bearer $token'
+                ..headers['Accept'] = 'application/json';
 
-            final text = description.trim();
-            if (text.isNotEmpty) {
-              request.fields['title'] = titleFromCaption(text);
-              request.fields['description'] = text;
-            }
-            request.fields['visibility'] = visibility;
-            // REEM MUSIC : morceau, passage et volumes
-            request.fields.addAll(extraFields);
+          final text = description.trim();
+          if (text.isNotEmpty) {
+            request.fields['title'] = titleFromCaption(text);
+            request.fields['description'] = text;
+          }
+          request.fields['visibility'] = visibility;
+          // REEM MUSIC : morceau, passage et volumes
+          request.fields.addAll(extraFields);
 
-            final name = mName ?? _nameOf(mPath ?? 'video.mp4');
-            final type = MediaType.parse(_mime(name));
-            if (mBytes != null) {
-              request.files.add(http.MultipartFile.fromBytes('video', mBytes, filename: name, contentType: type));
-            } else if (mPath != null) {
-              request.files.add(await http.MultipartFile.fromPath('video', mPath, contentType: type));
-            } else {
-              return 'Aucune vidéo à envoyer.';
-            }
+          final name = mName ?? _nameOf(mPath ?? 'video.mp4');
+          final type = MediaType.parse(_mime(name));
+          if (mBytes != null) {
+            request.files.add(
+              http.MultipartFile.fromBytes(
+                'video',
+                mBytes,
+                filename: name,
+                contentType: type,
+              ),
+            );
+          } else if (mPath != null) {
+            request.files.add(
+              await http.MultipartFile.fromPath(
+                'video',
+                mPath,
+                contentType: type,
+              ),
+            );
+          } else {
+            return 'Aucune vidéo à envoyer.';
+          }
 
-            final response = await http.Response.fromStream(await request.send());
-            if (response.statusCode == 200 || response.statusCode == 201) return null;
-            return parsePublishError(response.body);
-          },
-        ));
+          final response = await http.Response.fromStream(await request.send());
+          if (response.statusCode == 200 || response.statusCode == 201) {
+            try {
+              final payload = jsonDecode(response.body);
+              final rawId = payload is Map && payload['video'] is Map
+                  ? payload['video']['id']
+                  : null;
+              publishedVideoId.value = int.tryParse('$rawId');
+            } catch (_) {}
+            return null;
+          }
+          return parsePublishError(response.body);
+        },
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -146,53 +183,73 @@ class UploadTasks {
     String? caption,
     Future<PreparedMedia?> Function()? prepare,
   }) {
-    _enqueue(() => _run(
-          label: 'Publication de la story…',
-          successMessage: 'Story publiée ✓',
-          job: (onProgress) async {
-            final token = SessionManager().authToken;
-            if (token == null || token.isEmpty) return 'Tu dois être connecté pour publier.';
+    publishedVideoId.value = null;
+    _enqueue(
+      () => _run(
+        label: 'Publication de la story…',
+        successMessage: 'Story publiée ✓',
+        job: (onProgress) async {
+          final token = SessionManager().authToken;
+          if (token == null || token.isEmpty)
+            return 'Tu dois être connecté pour publier.';
 
-            var mPath = path;
-            var mBytes = bytes;
-            var mName = fileName;
-            if (prepare != null) {
-              final made = await prepare();
-              if (made == null) return 'Impossible de préparer la story.';
-              mPath = made.path;
-              mBytes = made.bytes;
-              mName = made.fileName ?? mName;
-            }
+          var mPath = path;
+          var mBytes = bytes;
+          var mName = fileName;
+          if (prepare != null) {
+            final made = await prepare();
+            if (made == null) return 'Impossible de préparer la story.';
+            mPath = made.path;
+            mBytes = made.bytes;
+            mName = made.fileName ?? mName;
+          }
 
-            final request = _ProgressRequest('POST', Uri.parse('${AuthService.baseUrl}/stories'), onProgress)
-              ..headers['Authorization'] = 'Bearer $token'
-              ..headers['Accept'] = 'application/json';
-            if (caption != null && caption.trim().isNotEmpty) request.fields['caption'] = caption.trim();
+          final request =
+              _ProgressRequest(
+                  'POST',
+                  Uri.parse('${AuthService.baseUrl}/stories'),
+                  onProgress,
+                )
+                ..headers['Authorization'] = 'Bearer $token'
+                ..headers['Accept'] = 'application/json';
+          if (caption != null && caption.trim().isNotEmpty)
+            request.fields['caption'] = caption.trim();
 
-            if (mBytes != null) {
-              request.files.add(http.MultipartFile.fromBytes('media', mBytes, filename: mName ?? 'story.mp4'));
-            } else if (mPath != null) {
-              request.files.add(await http.MultipartFile.fromPath('media', mPath));
-            } else {
-              return 'Aucun fichier à envoyer.';
-            }
+          if (mBytes != null) {
+            request.files.add(
+              http.MultipartFile.fromBytes(
+                'media',
+                mBytes,
+                filename: mName ?? 'story.mp4',
+              ),
+            );
+          } else if (mPath != null) {
+            request.files.add(
+              await http.MultipartFile.fromPath('media', mPath),
+            );
+          } else {
+            return 'Aucun fichier à envoyer.';
+          }
 
-            final response = await http.Response.fromStream(await request.send());
-            if (response.statusCode == 201 || response.statusCode == 200) return null;
-            try {
-              final body = jsonDecode(response.body);
-              if (body is Map) {
-                final errors = body['errors'];
-                if (errors is Map && errors.isNotEmpty) {
-                  final first = errors.values.first;
-                  if (first is List && first.isNotEmpty) return first.first.toString();
-                }
-                if (body['message'] != null) return body['message'].toString();
+          final response = await http.Response.fromStream(await request.send());
+          if (response.statusCode == 201 || response.statusCode == 200)
+            return null;
+          try {
+            final body = jsonDecode(response.body);
+            if (body is Map) {
+              final errors = body['errors'];
+              if (errors is Map && errors.isNotEmpty) {
+                final first = errors.values.first;
+                if (first is List && first.isNotEmpty)
+                  return first.first.toString();
               }
-            } catch (_) {}
-            return 'Impossible de publier la story.';
-          },
-        ));
+              if (body['message'] != null) return body['message'].toString();
+            }
+          } catch (_) {}
+          return 'Impossible de publier la story.';
+        },
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -217,14 +274,18 @@ class UploadTasks {
       error = await job((value) {
         final shown = value.clamp(0.0, 0.97).toDouble();
         final now = current.value;
-        if (now != null && now.phase == UploadPhase.uploading && shown > now.progress) {
+        if (now != null &&
+            now.phase == UploadPhase.uploading &&
+            shown > now.progress) {
           current.value = now.copyWith(progress: shown);
         }
       });
     } catch (e) {
       debugPrint('Erreur publication : $e');
       final text = e.toString().replaceFirst('Exception: ', '');
-      error = text.length > 4 && text.length < 160 ? text : 'Échec de l\'envoi. Vérifie ta connexion.';
+      error = text.length > 4 && text.length < 160
+          ? text
+          : 'Échec de l\'envoi. Vérifie ta connexion.';
     }
 
     if (error == null) {
@@ -240,7 +301,11 @@ class UploadTasks {
         if (current.value?.phase == UploadPhase.success) current.value = null;
       });
     } else {
-      current.value = UploadJob(label: label, phase: UploadPhase.error, message: error);
+      current.value = UploadJob(
+        label: label,
+        phase: UploadPhase.error,
+        message: error,
+      );
     }
   }
 
@@ -278,14 +343,16 @@ class _ProgressRequest extends http.MultipartRequest {
     final stream = super.finalize();
     final total = contentLength;
     var sent = 0;
-    return http.ByteStream(stream.transform(
-      StreamTransformer<List<int>, List<int>>.fromHandlers(
-        handleData: (data, sink) {
-          sent += data.length;
-          if (total > 0) onProgress(sent / total);
-          sink.add(data);
-        },
+    return http.ByteStream(
+      stream.transform(
+        StreamTransformer<List<int>, List<int>>.fromHandlers(
+          handleData: (data, sink) {
+            sent += data.length;
+            if (total > 0) onProgress(sent / total);
+            sink.add(data);
+          },
+        ),
       ),
-    ));
+    );
   }
 }

@@ -52,13 +52,18 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _onScroll() {
     if (!_scroll.hasClients) return;
-    final far = _scroll.offset > 500; // la liste est inversée : 0 = dernier message
+    final far =
+        _scroll.offset > 500; // la liste est inversée : 0 = dernier message
     if (far != _showDown.value) _showDown.value = far;
   }
 
   void _scrollToBottom() {
     if (!_scroll.hasClients) return;
-    _scroll.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+    _scroll.animateTo(
+      0,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   Future<void> _jumpToMessage(dynamic rawId) async {
@@ -72,8 +77,14 @@ class _ChatScreenState extends State<ChatScreen> {
     if (target == null) {
       final start = _scroll.offset;
       var guard = 0;
-      while (target == null && guard < 80 && _scroll.position.pixels < _scroll.position.maxScrollExtent) {
-        _scroll.jumpTo((_scroll.position.pixels + 700).clamp(0.0, _scroll.position.maxScrollExtent).toDouble());
+      while (target == null &&
+          guard < 80 &&
+          _scroll.position.pixels < _scroll.position.maxScrollExtent) {
+        _scroll.jumpTo(
+          (_scroll.position.pixels + 700)
+              .clamp(0.0, _scroll.position.maxScrollExtent)
+              .toDouble(),
+        );
         await WidgetsBinding.instance.endOfFrame;
         target = _msgKeys[id]?.currentContext;
         guard++;
@@ -83,7 +94,11 @@ class _ChatScreenState extends State<ChatScreen> {
         _scroll.jumpTo(start);
         guard = 0;
         while (target == null && guard < 80 && _scroll.position.pixels > 0) {
-          _scroll.jumpTo((_scroll.position.pixels - 700).clamp(0.0, _scroll.position.maxScrollExtent).toDouble());
+          _scroll.jumpTo(
+            (_scroll.position.pixels - 700)
+                .clamp(0.0, _scroll.position.maxScrollExtent)
+                .toDouble(),
+          );
           await WidgetsBinding.instance.endOfFrame;
           target = _msgKeys[id]?.currentContext;
           guard++;
@@ -118,10 +133,10 @@ class _ChatScreenState extends State<ChatScreen> {
   String? _otherUserPhoto;
 
   Map<String, String> get _headers => {
-        'Authorization': 'Bearer ${_sessionManager.authToken}',
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      };
+    'Authorization': 'Bearer ${_sessionManager.authToken}',
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  };
 
   @override
   void initState() {
@@ -187,7 +202,8 @@ class _ChatScreenState extends State<ChatScreen> {
       (participant) => participant['id'] != currentUserId,
       orElse: () => participants.first,
     );
-    _otherUserName = widget.otherUserName ?? other['name']?.toString() ?? 'Discussion';
+    _otherUserName =
+        widget.otherUserName ?? other['name']?.toString() ?? 'Discussion';
     _otherUserPhoto = other['profile_photo_path']?.toString();
   }
 
@@ -220,7 +236,9 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() => _isSending = true);
     try {
       final response = await http.post(
-        Uri.parse('${AuthService.baseUrl}/conversations/$_conversationId/messages'),
+        Uri.parse(
+          '${AuthService.baseUrl}/conversations/$_conversationId/messages',
+        ),
         headers: _headers,
         body: jsonEncode({
           'body': body,
@@ -235,7 +253,8 @@ class _ChatScreenState extends State<ChatScreen> {
           _messageController.clear();
           _replyTo = null;
         });
-        if (_scroll.hasClients) _scroll.jumpTo(0); // la liste est inversée : 0 = dernier message
+        if (_scroll.hasClients)
+          _scroll.jumpTo(0); // la liste est inversée : 0 = dernier message
       } else if (mounted) {
         _toast('Message non envoyé. Réessaie.');
       }
@@ -247,7 +266,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   // ---------------------------------------------------------------------------
@@ -261,7 +282,8 @@ class _ChatScreenState extends State<ChatScreen> {
     return id is int ? id : int.tryParse('$id');
   }
 
-  bool _isDeleted(Map<String, dynamic> message) => message['deleted_at'] != null;
+  bool _isDeleted(Map<String, dynamic> message) =>
+      message['deleted_at'] != null;
 
   /// Texte court d'un message (pour l'aperçu de réponse).
   String _previewOf(Map<String, dynamic>? message) {
@@ -286,7 +308,13 @@ class _ChatScreenState extends State<ChatScreen> {
         Widget tile(IconData icon, String label, String value, {Color? color}) {
           return ListTile(
             leading: Icon(icon, color: color ?? context.reem.text),
-            title: Text(label, style: TextStyle(color: color ?? context.reem.text, fontWeight: FontWeight.w600)),
+            title: Text(
+              label,
+              style: TextStyle(
+                color: color ?? context.reem.text,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             onTap: () => Navigator.pop(sheetContext, value),
           );
         }
@@ -304,17 +332,24 @@ class _ChatScreenState extends State<ChatScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
                       for (final emoji in _quickEmojis)
                         InkWell(
                           borderRadius: BorderRadius.circular(20),
-                          onTap: () => Navigator.pop(sheetContext, 'react:$emoji'),
+                          onTap: () =>
+                              Navigator.pop(sheetContext, 'react:$emoji'),
                           child: Padding(
                             padding: const EdgeInsets.all(8),
-                            child: Text(emoji, style: const TextStyle(fontSize: 28)),
+                            child: Text(
+                              emoji,
+                              style: const TextStyle(fontSize: 28),
+                            ),
                           ),
                         ),
                     ],
@@ -323,7 +358,13 @@ class _ChatScreenState extends State<ChatScreen> {
                 Divider(height: 1, color: context.reem.border),
                 tile(Icons.reply_rounded, 'Répondre', 'reply'),
                 if (!isVideo) tile(Icons.copy_rounded, 'Copier', 'copy'),
-                if (fromMe) tile(Icons.delete_outline_rounded, 'Supprimer pour tout le monde', 'delete', color: ReemColors.like),
+                if (fromMe)
+                  tile(
+                    Icons.delete_outline_rounded,
+                    'Supprimer pour tout le monde',
+                    'delete',
+                    color: ReemColors.like,
+                  ),
               ],
             ),
           ),
@@ -350,12 +391,20 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Supprimer ce message ?'),
-        content: const Text('Il sera supprimé pour tout le monde dans cette discussion.'),
+        content: const Text(
+          'Il sera supprimé pour tout le monde dans cette discussion.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annuler'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Supprimer', style: TextStyle(color: ReemColors.like)),
+            child: const Text(
+              'Supprimer',
+              style: TextStyle(color: ReemColors.like),
+            ),
           ),
         ],
       ),
@@ -397,7 +446,10 @@ class _ChatScreenState extends State<ChatScreen> {
     final index = _messages.indexWhere((m) => m['id'] == id);
     if (index >= 0) {
       setState(() {
-        _messages[index] = {...Map<String, dynamic>.from(_messages[index] as Map), 'reactions': result};
+        _messages[index] = {
+          ...Map<String, dynamic>.from(_messages[index] as Map),
+          'reactions': result,
+        };
       });
     }
   }
@@ -409,12 +461,20 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Supprimer la discussion ?'),
-        content: const Text('Elle disparaît de ta liste. L\'autre personne la conserve de son côté.'),
+        content: const Text(
+          'Elle disparaît de ta liste. L\'autre personne la conserve de son côté.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Annuler')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annuler'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Supprimer', style: TextStyle(color: ReemColors.like)),
+            child: const Text(
+              'Supprimer',
+              style: TextStyle(color: ReemColors.like),
+            ),
           ),
         ],
       ),
@@ -460,16 +520,35 @@ class _ChatScreenState extends State<ChatScreen> {
         decoration: BoxDecoration(
           color: context.reem.surface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: mine != null ? ReemColors.primary : context.reem.border, width: 1.2),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 4, offset: const Offset(0, 1))],
+          border: Border.all(
+            color: mine != null ? ReemColors.primary : context.reem.border,
+            width: 1.2,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.18),
+              blurRadius: 4,
+              offset: const Offset(0, 1),
+            ),
+          ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(counts.keys.take(3).join(), style: const TextStyle(fontSize: 12)),
+            Text(
+              counts.keys.take(3).join(),
+              style: const TextStyle(fontSize: 12),
+            ),
             if (total > 1) ...[
               const SizedBox(width: 3),
-              Text('$total', style: TextStyle(color: context.reem.text, fontSize: 11, fontWeight: FontWeight.w700)),
+              Text(
+                '$total',
+                style: TextStyle(
+                  color: context.reem.text,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ],
           ],
         ),
@@ -481,41 +560,51 @@ class _ChatScreenState extends State<ChatScreen> {
     final reply = message['reply_to'];
     if (reply is! Map) return const SizedBox.shrink();
     final r = Map<String, dynamic>.from(reply);
-    final author = (r['sender'] is Map ? r['sender']['name'] : null)?.toString() ?? 'Message';
+    final author =
+        (r['sender'] is Map ? r['sender']['name'] : null)?.toString() ??
+        'Message';
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _jumpToMessage(r['id'] ?? message['reply_to_id']),
       child: Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: fromMe ? 0.18 : 0.08),
-        borderRadius: BorderRadius.circular(8),
-        border: Border(left: BorderSide(color: fromMe ? Colors.white : ReemColors.primary, width: 3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            author,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: fromMe ? 0.18 : 0.08),
+          borderRadius: BorderRadius.circular(8),
+          border: Border(
+            left: BorderSide(
               color: fromMe ? Colors.white : ReemColors.primary,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+              width: 3,
             ),
           ),
-          Text(
-            _previewOf(r),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: fromMe ? Colors.white70 : context.reem.textSecondary, fontSize: 12.5),
-          ),
-        ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              author,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fromMe ? Colors.white : ReemColors.primary,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              _previewOf(r),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fromMe ? Colors.white70 : context.reem.textSecondary,
+                fontSize: 12.5,
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
     );
   }
 
@@ -538,12 +627,23 @@ class _ChatScreenState extends State<ChatScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Réponse à $author',
-                    style: const TextStyle(color: ReemColors.primary, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                Text(_previewOf(reply),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: context.reem.textSecondary, fontSize: 13)),
+                Text(
+                  'Réponse à $author',
+                  style: const TextStyle(
+                    color: ReemColors.primary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  _previewOf(reply),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.reem.textSecondary,
+                    fontSize: 13,
+                  ),
+                ),
               ],
             ),
           ),
@@ -565,11 +665,15 @@ class _ChatScreenState extends State<ChatScreen> {
     const marker = 'REEM_VIDEO:';
 
     if (!body.startsWith(marker)) {
-      return Text(body, style: TextStyle(color: textColor, fontSize: 15, height: 1.3));
+      return Text(
+        body,
+        style: TextStyle(color: textColor, fontSize: 15, height: 1.3),
+      );
     }
 
     try {
-      final shared = jsonDecode(body.substring(marker.length)) as Map<String, dynamic>;
+      final shared =
+          jsonDecode(body.substring(marker.length)) as Map<String, dynamic>;
       final videoUrl = shared['video_url']?.toString() ?? '';
       final video = app_models.Video(
         id: shared['id'] as int,
@@ -590,7 +694,10 @@ class _ChatScreenState extends State<ChatScreen> {
           MaterialPageRoute(
             builder: (_) => Scaffold(
               backgroundColor: Colors.black,
-              body: VideoPlayerItem(video: video, feedVisible: ValueNotifier<bool>(true)),
+              body: VideoPlayerItem(
+                video: video,
+                feedVisible: ValueNotifier<bool>(true),
+              ),
             ),
           ),
         ),
@@ -618,7 +725,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 'Vidéo de @${video.username} · Appuyer pour regarder',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: textColor.withValues(alpha: 0.7), fontSize: 12),
+                style: TextStyle(
+                  color: textColor.withValues(alpha: 0.7),
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -657,7 +767,14 @@ class _ChatScreenState extends State<ChatScreen> {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: context.reem.border),
         ),
-        child: Text(label, style: TextStyle(color: context.reem.textSecondary, fontSize: 12, fontWeight: FontWeight.w700)),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: context.reem.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
     );
   }
@@ -672,7 +789,11 @@ class _ChatScreenState extends State<ChatScreen> {
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.block_rounded, size: 15, color: fromMe ? Colors.white70 : context.reem.textMuted),
+              Icon(
+                Icons.block_rounded,
+                size: 15,
+                color: fromMe ? Colors.white70 : context.reem.textMuted,
+              ),
               const SizedBox(width: 6),
               Text(
                 'Message supprimé',
@@ -686,7 +807,8 @@ class _ChatScreenState extends State<ChatScreen> {
           )
         : _buildMessageContent(body, fromMe);
 
-    final hasReactions = !deleted && ((message['reactions'] as List?)?.isNotEmpty ?? false);
+    final hasReactions =
+        !deleted && ((message['reactions'] as List?)?.isNotEmpty ?? false);
 
     final bubble = GestureDetector(
       onLongPress: deleted ? null : () => _showMessageActions(message),
@@ -695,7 +817,9 @@ class _ChatScreenState extends State<ChatScreen> {
         children: [
           Container(
             margin: EdgeInsets.only(bottom: hasReactions ? 16 : 5),
-            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+            ),
             padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
             decoration: BoxDecoration(
               gradient: fromMe
@@ -707,7 +831,13 @@ class _ChatScreenState extends State<ChatScreen> {
                   : null,
               color: fromMe ? null : context.reem.surfaceHigh,
               boxShadow: fromMe
-                  ? [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.25), blurRadius: 10, offset: const Offset(0, 3))]
+                  ? [
+                      BoxShadow(
+                        color: ReemColors.primary.withValues(alpha: 0.25),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
                   : null,
               borderRadius: BorderRadius.only(
                 topLeft: const Radius.circular(20),
@@ -728,12 +858,36 @@ class _ChatScreenState extends State<ChatScreen> {
                       padding: const EdgeInsets.only(top: 3),
                       child: Align(
                         alignment: Alignment.centerRight,
-                        child: Text(
-                          DateLabels.clock(date),
-                          style: TextStyle(
-                            color: fromMe ? Colors.white70 : context.reem.textMuted,
-                            fontSize: 11,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              DateLabels.clock(date),
+                              style: TextStyle(
+                                color: fromMe
+                                    ? Colors.white70
+                                    : context.reem.textMuted,
+                                fontSize: 11,
+                              ),
+                            ),
+                            if (fromMe && !deleted) ...[
+                              const SizedBox(width: 4),
+                              Tooltip(
+                                message: message['read_at'] != null
+                                    ? 'Vu'
+                                    : 'Envoyé',
+                                child: Icon(
+                                  message['read_at'] != null
+                                      ? Icons.done_all_rounded
+                                      : Icons.check_rounded,
+                                  size: 14,
+                                  color: message['read_at'] != null
+                                      ? const Color(0xFF8CE7FF)
+                                      : Colors.white70,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ),
@@ -742,16 +896,14 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           if (hasReactions)
-            Positioned(
-              right: 8,
-              bottom: 0,
-              child: _reactionBadge(message),
-            ),
+            Positioned(right: 8, bottom: 0, child: _reactionBadge(message)),
         ],
       ),
     );
 
-    final messageId = message['id'] is int ? message['id'] as int : int.tryParse('${message['id']}');
+    final messageId = message['id'] is int
+        ? message['id'] as int
+        : int.tryParse('${message['id']}');
     final aligned = AnimatedContainer(
       key: messageId != null ? _keyFor(messageId) : null,
       duration: const Duration(milliseconds: 300),
@@ -798,18 +950,26 @@ class _ChatScreenState extends State<ChatScreen> {
               userId: widget.otherUserId,
               gap: 4,
               child: Container(
-              padding: const EdgeInsets.all(2),
-              decoration: const BoxDecoration(gradient: ReemColors.gradient, shape: BoxShape.circle),
-              child: CircleAvatar(
-                radius: 18,
-                backgroundColor: context.reem.surfaceHigh,
-                backgroundImage: photo != null ? NetworkImage(photo) : null,
-                child: photo == null
-                    ? Text(name.isNotEmpty ? name[0].toUpperCase() : '?',
-                        style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w800))
-                    : null,
+                padding: const EdgeInsets.all(2),
+                decoration: const BoxDecoration(
+                  gradient: ReemColors.gradient,
+                  shape: BoxShape.circle,
+                ),
+                child: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: context.reem.surfaceHigh,
+                  backgroundImage: photo != null ? NetworkImage(photo) : null,
+                  child: photo == null
+                      ? Text(
+                          name.isNotEmpty ? name[0].toUpperCase() : '?',
+                          style: TextStyle(
+                            color: context.reem.text,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        )
+                      : null,
+                ),
               ),
-            ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -817,7 +977,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 17,
+                ),
               ),
             ),
           ],
@@ -826,7 +989,9 @@ class _ChatScreenState extends State<ChatScreen> {
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert_rounded),
             color: context.reem.surfaceHigh,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             onSelected: (value) {
               if (value == 'delete') _confirmDeleteConversation();
             },
@@ -850,7 +1015,10 @@ class _ChatScreenState extends State<ChatScreen> {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [context.reem.background, Color.lerp(context.reem.background, ReemColors.primary, 0.07)!],
+            colors: [
+              context.reem.background,
+              Color.lerp(context.reem.background, ReemColors.primary, 0.07)!,
+            ],
           ),
         ),
         child: Column(
@@ -877,7 +1045,10 @@ class _ChatScreenState extends State<ChatScreen> {
                             onTap: _scrollToBottom,
                             child: Padding(
                               padding: const EdgeInsets.all(10),
-                              child: Icon(Icons.keyboard_arrow_down_rounded, color: context.reem.text),
+                              child: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                color: context.reem.text,
+                              ),
                             ),
                           ),
                         ),
@@ -897,110 +1068,132 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _messagesArea(String name, List<Object> timeline) {
     return _isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _messages.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 88,
-                                height: 88,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: RadialGradient(colors: [ReemColors.primary.withValues(alpha: 0.3), Colors.transparent]),
-                                ),
-                                child: const Icon(Icons.waving_hand_rounded, color: ReemColors.accent, size: 40),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'Aucun message pour le moment.\nDis bonjour à $name !',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(color: context.reem.textMuted, height: 1.4),
-                              ),
-                            ],
-                          ),
-                        )
-                      : ListView.builder(
-                          controller: _scroll,
-                          reverse: true, // on démarre en bas, sur le dernier message
-                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-                          itemCount: timeline.length,
-                          itemBuilder: (context, index) {
-                            final entry = timeline[index];
-                            if (entry is String) return _daySeparator(entry);
-                            return _bubble(Map<String, dynamic>.from(entry as Map));
-                          },
-                        );
+        ? const Center(child: CircularProgressIndicator())
+        : _messages.isEmpty
+        ? Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 88,
+                  height: 88,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        ReemColors.primary.withValues(alpha: 0.3),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.waving_hand_rounded,
+                    color: ReemColors.accent,
+                    size: 40,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Aucun message pour le moment.\nDis bonjour à $name !',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: context.reem.textMuted, height: 1.4),
+                ),
+              ],
+            ),
+          )
+        : ListView.builder(
+            controller: _scroll,
+            reverse: true, // on démarre en bas, sur le dernier message
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+            itemCount: timeline.length,
+            itemBuilder: (context, index) {
+              final entry = timeline[index];
+              if (entry is String) return _daySeparator(entry);
+              return _bubble(Map<String, dynamic>.from(entry as Map));
+            },
+          );
   }
 
   Widget _composer(bool canSend) {
     return SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: context.reem.surface,
-                          borderRadius: BorderRadius.circular(26),
-                          border: Border.all(color: context.reem.border),
-                        ),
-                        child: TextField(
-                          controller: _messageController,
-                          minLines: 1,
-                          maxLines: 5,
-                          textCapitalization: TextCapitalization.sentences,
-                          style: TextStyle(color: context.reem.text, fontSize: 15),
-                          decoration: InputDecoration(
-                            hintText: 'Écrire un message…',
-                            filled: false,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                          ),
-                        ),
-                      ),
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: context.reem.surface,
+                  borderRadius: BorderRadius.circular(26),
+                  border: Border.all(color: context.reem.border),
+                ),
+                child: TextField(
+                  controller: _messageController,
+                  minLines: 1,
+                  maxLines: 5,
+                  textCapitalization: TextCapitalization.sentences,
+                  style: TextStyle(color: context.reem.text, fontSize: 15),
+                  decoration: InputDecoration(
+                    hintText: 'Écrire un message…',
+                    filled: false,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
                     ),
-                    const SizedBox(width: 8),
-                    GestureDetector(
-                      onTap: canSend ? _sendMessage : null,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          gradient: canSend || _isSending ? ReemColors.gradient : null,
-                          color: canSend || _isSending ? null : context.reem.surfaceHigh,
-                          shape: BoxShape.circle,
-                          boxShadow: canSend
-                              ? [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.45), blurRadius: 14, offset: const Offset(0, 4))]
-                              : null,
-                        ),
-                        child: _isSending
-                            ? const Padding(
-                                padding: EdgeInsets.all(14),
-                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                              )
-                            : Icon(
-                                Icons.send_rounded,
-                                color: canSend ? Colors.white : context.reem.textMuted,
-                                size: 22,
-                              ),
-                      ),
-                    ),
-                  ],
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                  ),
                 ),
               ),
-            );
+            ),
+            const SizedBox(width: 8),
+            GestureDetector(
+              onTap: canSend ? _sendMessage : null,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  gradient: canSend || _isSending ? ReemColors.gradient : null,
+                  color: canSend || _isSending
+                      ? null
+                      : context.reem.surfaceHigh,
+                  shape: BoxShape.circle,
+                  boxShadow: canSend
+                      ? [
+                          BoxShadow(
+                            color: ReemColors.primary.withValues(alpha: 0.45),
+                            blurRadius: 14,
+                            offset: const Offset(0, 4),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: _isSending
+                    ? const Padding(
+                        padding: EdgeInsets.all(14),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Icon(
+                        Icons.send_rounded,
+                        color: canSend ? Colors.white : context.reem.textMuted,
+                        size: 22,
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
-
 
 /// Glisser un message vers la droite = « Répondre » (comme sur WhatsApp).
 class _SwipeToReply extends StatefulWidget {
@@ -1013,16 +1206,20 @@ class _SwipeToReply extends StatefulWidget {
   State<_SwipeToReply> createState() => _SwipeToReplyState();
 }
 
-class _SwipeToReplyState extends State<_SwipeToReply> with SingleTickerProviderStateMixin {
+class _SwipeToReplyState extends State<_SwipeToReply>
+    with SingleTickerProviderStateMixin {
   static const double _trigger = 56;
   static const double _max = 84;
 
-  late final AnimationController _back = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 220),
-  )..addListener(() {
-      setState(() => _dx = _from * (1 - Curves.easeOutCubic.transform(_back.value)));
-    });
+  late final AnimationController _back =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 220),
+      )..addListener(() {
+        setState(
+          () => _dx = _from * (1 - Curves.easeOutCubic.transform(_back.value)),
+        );
+      });
 
   double _dx = 0;
   double _from = 0;
@@ -1081,7 +1278,11 @@ class _SwipeToReplyState extends State<_SwipeToReply> with SingleTickerProviderS
                     color: context.reem.surfaceHigh,
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(Icons.reply_rounded, size: 20, color: _armed ? ReemColors.primary : context.reem.textMuted),
+                  child: Icon(
+                    Icons.reply_rounded,
+                    size: 20,
+                    color: _armed ? ReemColors.primary : context.reem.textMuted,
+                  ),
                 ),
               ),
             ),

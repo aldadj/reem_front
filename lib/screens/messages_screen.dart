@@ -49,12 +49,14 @@ class _MessagesScreenState extends State<MessagesScreen> {
   String _query = '';
   bool _onlyUnread = false;
   bool _showArchived = false;
+  bool _showArchivedConversations = false;
   String _notifFilter = 'all'; // all | like | comment | mention | follow
 
   bool _isLoading = true;
   List<dynamic> _notifications = [];
   List<dynamic> _archivedNotifications = [];
   List<dynamic> _conversations = [];
+  List<dynamic> _archivedConversations = [];
 
   @override
   void initState() {
@@ -83,6 +85,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       _inbox.fetchNotifications(),
       _inbox.fetchNotifications(archived: true),
       _inbox.fetchConversations(),
+      _inbox.fetchConversations(archived: true),
     ]);
     if (!mounted) return;
     setState(() {
@@ -98,6 +101,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
           )
           .toList();
       _conversations = results[2];
+      _archivedConversations = results[3];
       _isLoading = false;
     });
     _publishUnread();
@@ -197,6 +201,49 @@ class _MessagesScreenState extends State<MessagesScreen> {
     return ok;
   }
 
+  Future<void> _deleteNotification(Map<String, dynamic> notification) async {
+    final confirm = await _confirm(
+      title: 'Supprimer cette notification ?',
+      message: 'Cette action est définitive.',
+      action: 'Supprimer',
+    );
+    if (confirm != true) return;
+    final id = _asInt(notification['id']);
+    if (id == null) return;
+    final ok = await _inbox.deleteNotification(id);
+    if (!mounted) return;
+    if (!ok) {
+      _toast('Suppression impossible. Réessaie.');
+      return;
+    }
+    setState(() {
+      _notifications.removeWhere((n) => n['id'] == notification['id']);
+      _archivedNotifications.removeWhere((n) => n['id'] == notification['id']);
+    });
+    _publishUnread();
+  }
+
+  void _moveNotificationLocally(
+    Map<String, dynamic> notification, {
+    required bool toArchived,
+  }) {
+    setState(() {
+      if (toArchived) {
+        _notifications.removeWhere((n) => n['id'] == notification['id']);
+        _archivedNotifications.insert(
+          0,
+          notification..['archived_at'] = DateTime.now().toIso8601String(),
+        );
+      } else {
+        _archivedNotifications.removeWhere(
+          (n) => n['id'] == notification['id'],
+        );
+        _notifications.insert(0, notification..['archived_at'] = null);
+      }
+    });
+    _publishUnread();
+  }
+
   Future<void> _markAllRead() async {
     if (_unreadCount == 0) return;
     final ok = await _inbox.markAllRead();
@@ -269,6 +316,37 @@ class _MessagesScreenState extends State<MessagesScreen> {
     return ok;
   }
 
+  Future<bool> _setConversationArchived(
+    Map<String, dynamic> conversation,
+    bool archived,
+  ) async {
+    final id = _asInt(conversation['id']);
+    if (id == null) return false;
+    final ok = await _inbox.setConversationArchived(id, archived: archived);
+    if (!ok)
+      _toast(
+        'Impossible de ${archived ? 'archiver' : 'restaurer'} la discussion.',
+      );
+    return ok;
+  }
+
+  void _moveConversationLocally(
+    Map<String, dynamic> conversation, {
+    required bool toArchived,
+  }) {
+    setState(() {
+      if (toArchived) {
+        _conversations.removeWhere((c) => c['id'] == conversation['id']);
+        _archivedConversations.insert(0, conversation);
+      } else {
+        _archivedConversations.removeWhere(
+          (c) => c['id'] == conversation['id'],
+        );
+        _conversations.insert(0, conversation);
+      }
+    });
+  }
+
   /// Appui long sur une discussion (indispensable sur le web, où le glissement est peu pratique).
   Future<void> _showConversationMenu(
     Map<String, dynamic> conversation,
@@ -315,6 +393,19 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 onTap: () => Navigator.pop(sheetContext, 'open'),
               ),
               ListTile(
+                leading: Icon(
+                  _showArchivedConversations
+                      ? Icons.unarchive_outlined
+                      : Icons.archive_outlined,
+                  color: sheetContext.reem.text,
+                ),
+                title: Text(
+                  _showArchivedConversations ? 'Restaurer' : 'Archiver',
+                  style: TextStyle(color: sheetContext.reem.text),
+                ),
+                onTap: () => Navigator.pop(sheetContext, 'archive'),
+              ),
+              ListTile(
                 leading: const Icon(
                   Icons.delete_outline_rounded,
                   color: ReemColors.like,
@@ -333,13 +424,26 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (!mounted || action == null) return;
     if (action == 'open') {
       _openConversation(conversation);
+    } else if (action == 'archive') {
+      final ok = await _setConversationArchived(
+        conversation,
+        !_showArchivedConversations,
+      );
+      if (ok && mounted) {
+        _moveConversationLocally(
+          conversation,
+          toArchived: !_showArchivedConversations,
+        );
+      }
     } else if (action == 'delete') {
       final ok = await _deleteConversation(conversation);
       if (ok && mounted) {
-        setState(
-          () =>
-              _conversations.removeWhere((c) => c['id'] == conversation['id']),
-        );
+        setState(() {
+          _conversations.removeWhere((c) => c['id'] == conversation['id']);
+          _archivedConversations.removeWhere(
+            (c) => c['id'] == conversation['id'],
+          );
+        });
       }
     }
   }
@@ -482,6 +586,19 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 ),
               ),
               if (signedIn && isConv) ...[
+                _panelButton(
+                  _showArchivedConversations
+                      ? Icons.forum_outlined
+                      : Icons.archive_outlined,
+                  _showArchivedConversations
+                      ? 'Discussions actives'
+                      : 'Discussions archivées',
+                  () => setState(
+                    () => _showArchivedConversations =
+                        !_showArchivedConversations,
+                  ),
+                ),
+                const SizedBox(width: 8),
                 _panelButton(
                   Icons.edit_square,
                   'Nouveau message',
@@ -871,23 +988,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
     );
   }
 
-  Widget _deleteBackground() {
-    return Container(
-      alignment: Alignment.centerRight,
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-      padding: const EdgeInsets.only(right: 24),
-      decoration: BoxDecoration(
-        color: ReemColors.like,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: const Icon(
-        Icons.delete_outline_rounded,
-        color: Colors.white,
-        size: 26,
-      ),
-    );
-  }
-
   Widget _archiveBackground({required bool restoring}) {
     return Container(
       alignment: Alignment.centerRight,
@@ -920,9 +1020,32 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   // ---- Discussions ----
 
+  Widget _conversationFolders() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+    child: Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        _filterChip(
+          'Discussions',
+          !_showArchivedConversations,
+          () => setState(() => _showArchivedConversations = false),
+        ),
+        _filterChip(
+          'Archivées · ${_archivedConversations.length}',
+          _showArchivedConversations,
+          () => setState(() => _showArchivedConversations = true),
+        ),
+      ],
+    ),
+  );
+
   Widget _buildConversations() {
     final q = _query.trim().toLowerCase();
-    final visible = _conversations.where((c) {
+    final folder = _showArchivedConversations
+        ? _archivedConversations
+        : _conversations;
+    final visible = folder.where((c) {
       if (q.isEmpty) return true;
       final other = _otherParticipant(Map<String, dynamic>.from(c as Map));
       return (other?['name']?.toString().toLowerCase() ?? '').contains(q);
@@ -930,24 +1053,42 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
     return RefreshIndicator(
       onRefresh: _loadData,
-      child: _conversations.isEmpty
-          ? _emptyState(
-              icon: Icons.forum_rounded,
-              title: 'Aucune discussion',
-              subtitle: 'Écris à quelqu’un pour commencer à discuter.',
-              action: ElevatedButton.icon(
-                onPressed: _showNewMessageSheet,
-                icon: const Icon(Icons.edit_square, size: 18),
-                label: const Text('Nouveau message'),
-              ),
+      child: folder.isEmpty
+          ? Column(
+              children: [
+                _conversationFolders(),
+                Expanded(
+                  child: _emptyState(
+                    icon: _showArchivedConversations
+                        ? Icons.archive_outlined
+                        : Icons.forum_rounded,
+                    title: _showArchivedConversations
+                        ? 'Aucune discussion archivée'
+                        : 'Aucune discussion',
+                    subtitle: _showArchivedConversations
+                        ? 'Les discussions archivées apparaîtront ici.'
+                        : 'Écris à quelqu’un pour commencer à discuter.',
+                    action: _showArchivedConversations
+                        ? null
+                        : ElevatedButton.icon(
+                            onPressed: _showNewMessageSheet,
+                            icon: const Icon(Icons.edit_square, size: 18),
+                            label: const Text('Nouveau message'),
+                          ),
+                  ),
+                ),
+              ],
             )
           : ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.only(bottom: widget.bottomInset + 8),
-              itemCount: visible.length + 1,
+              itemCount: visible.length + 2,
               itemBuilder: (context, index) {
                 if (index == 0) {
+                  return _conversationFolders();
+                }
+                if (index == 1) {
                   return Padding(
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
                     child: TextField(
@@ -1001,7 +1142,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   );
                 }
                 final conversation = Map<String, dynamic>.from(
-                  visible[index - 1] as Map,
+                  visible[index - 2] as Map,
                 );
                 final other = _otherParticipant(conversation);
                 final messages =
@@ -1021,12 +1162,16 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 return Dismissible(
                   key: ValueKey('conv_${conversation['id']}'),
                   direction: DismissDirection.endToStart,
-                  background: _deleteBackground(),
-                  confirmDismiss: (_) => _deleteConversation(conversation),
-                  onDismissed: (_) => setState(
-                    () => _conversations.removeWhere(
-                      (c) => c['id'] == conversation['id'],
-                    ),
+                  background: _archiveBackground(
+                    restoring: _showArchivedConversations,
+                  ),
+                  confirmDismiss: (_) => _setConversationArchived(
+                    conversation,
+                    !_showArchivedConversations,
+                  ),
+                  onDismissed: (_) => _moveConversationLocally(
+                    conversation,
+                    toArchived: !_showArchivedConversations,
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -1353,28 +1498,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   confirmDismiss: (_) =>
                       _setNotificationArchived(notification, !_showArchived),
                   onDismissed: (_) {
-                    setState(() {
-                      if (_showArchived) {
-                        _archivedNotifications.removeWhere(
-                          (n) => n['id'] == notification['id'],
-                        );
-                        _notifications.insert(
-                          0,
-                          notification..['archived_at'] = null,
-                        );
-                      } else {
-                        _notifications.removeWhere(
-                          (n) => n['id'] == notification['id'],
-                        );
-                        _archivedNotifications.insert(
-                          0,
-                          notification
-                            ..['archived_at'] = DateTime.now()
-                                .toIso8601String(),
-                        );
-                      }
-                    });
-                    _publishUnread();
+                    _moveNotificationLocally(
+                      notification,
+                      toArchived: !_showArchived,
+                    );
                   },
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -1474,6 +1601,69 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                   ),
                                 ),
                               ],
+                              PopupMenuButton<String>(
+                                tooltip: 'Actions de notification',
+                                icon: Icon(
+                                  Icons.more_horiz_rounded,
+                                  color: context.reem.textMuted,
+                                  size: 21,
+                                ),
+                                color: context.reem.surfaceHigh,
+                                onSelected: (action) async {
+                                  if (action == 'delete') {
+                                    await _deleteNotification(notification);
+                                  } else {
+                                    final archived = action == 'archive';
+                                    final ok = await _setNotificationArchived(
+                                      notification,
+                                      archived,
+                                    );
+                                    if (ok && mounted) {
+                                      _moveNotificationLocally(
+                                        notification,
+                                        toArchived: archived,
+                                      );
+                                    }
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    value: _showArchived
+                                        ? 'restore'
+                                        : 'archive',
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          _showArchived
+                                              ? Icons.unarchive_outlined
+                                              : Icons.archive_outlined,
+                                          size: 19,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Text(
+                                          _showArchived
+                                              ? 'Restaurer'
+                                              : 'Archiver',
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const PopupMenuItem(
+                                    value: 'delete',
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.delete_outline_rounded,
+                                          color: ReemColors.like,
+                                          size: 19,
+                                        ),
+                                        SizedBox(width: 10),
+                                        Text('Supprimer'),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                         ),

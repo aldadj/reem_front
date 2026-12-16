@@ -7,6 +7,7 @@ class PickedSound {
     required this.bytes,
     required this.fileName,
     required this.title,
+    this.sourceUrl,
     this.trackId,
     this.artistName = '',
     this.coverUrl = '',
@@ -21,6 +22,9 @@ class PickedSound {
   final Uint8List bytes;
   final String fileName;
   final String title;
+
+  /// Source lue immédiatement en caméra pendant le téléchargement des octets.
+  final String? sourceUrl;
 
   /// Identifiant du morceau REEM MUSIC (null = fichier de l'appareil)
   final int? trackId;

@@ -13,6 +13,7 @@ import '../services/media_access_stub.dart'
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:http/http.dart' as http;
 import '../services/blob_url_stub.dart'
     if (dart.library.js_interop) '../services/blob_url_web.dart';
 import '../services/pending_sound.dart';
@@ -121,6 +122,7 @@ class _UploadScreenState extends State<UploadScreen>
 
   // Sons, filtres en direct, minuteur
   PickedSound? _sound;
+  Future<PickedSound?>? _soundDownloadFuture;
   Player? _soundPlayer;
   final List<String> _blobUrls = [];
   int _filterIndex = 0;
@@ -213,6 +215,9 @@ class _UploadScreenState extends State<UploadScreen>
     if (incoming != null) {
       _sound = incoming;
       _prepareSound(incoming);
+      if (incoming.sourceUrl != null && incoming.bytes.isEmpty) {
+        _soundDownloadFuture = _downloadPendingSound(incoming);
+      }
     }
   }
 
@@ -259,10 +264,29 @@ class _UploadScreenState extends State<UploadScreen>
   }
 
   // Le son et le filtre choisis dans la caméra suivent jusqu'à l'éditeur
-  void _handoff() {
+  Future<bool> _handoff() async {
     _soundPlayer?.pause();
-    if (widget.storyMode) return;
-    final sound = _sound;
+    if (widget.storyMode) return true;
+    var sound = _sound;
+    if (sound != null && sound.bytes.isEmpty && sound.sourceUrl != null) {
+      setState(() {
+        _processingLabel = 'Préparation du son…';
+        _isProcessing = true;
+      });
+      try {
+        sound = await (_soundDownloadFuture ??= _downloadPendingSound(sound));
+      } finally {
+        if (mounted) setState(() => _isProcessing = false);
+      }
+      if (!mounted) return false;
+      if (sound == null) {
+        _showMessage(
+          'Impossible de récupérer le son. Réessaie avec une autre vidéo.',
+        );
+        return false;
+      }
+      setState(() => _sound = sound);
+    }
     if (sound != null) {
       PendingSound.set(sound);
     } else {
@@ -272,21 +296,22 @@ class _UploadScreenState extends State<UploadScreen>
     PendingSound.look = _lookN.value.isNone ? null : _lookN.value.toJson();
     // Image large (webcam) : l'éditeur reprend le même cadrage que l'aperçu (remplir = recadrer au centre)
     PendingSound.cropFill = _sourceLandscape ? _fillFrame : null;
+    return true;
   }
 
-  void _openWeb(List<WebMedia> media) {
-    _handoff();
+  Future<void> _openWeb(List<WebMedia> media) async {
+    if (!await _handoff() || !mounted) return;
     openPublishScreen(context: context, webMedia: media);
   }
 
-  void _openNext({
+  Future<void> _openNext({
     String? videoPath,
     List<String>? mediaPaths,
     Uint8List? videoBytes,
     String? fileName,
     bool isImage = false,
-  }) {
-    _handoff();
+  }) async {
+    if (!await _handoff() || !mounted) return;
     if (widget.storyMode) {
       Navigator.push(
         context,
@@ -310,6 +335,35 @@ class _UploadScreenState extends State<UploadScreen>
       videoBytes: videoBytes,
       fileName: fileName,
     );
+  }
+
+  Future<PickedSound?> _downloadPendingSound(PickedSound sound) async {
+    final url = sound.sourceUrl;
+    if (url == null || url.isEmpty) return sound;
+    try {
+      final response = await http
+          .get(Uri.parse(url))
+          .timeout(const Duration(seconds: 120));
+      if (response.statusCode != 200 ||
+          response.bodyBytes.isEmpty ||
+          response.bodyBytes.length > 100 * 1024 * 1024) {
+        return null;
+      }
+      return PickedSound(
+        bytes: response.bodyBytes,
+        fileName: sound.fileName,
+        title: sound.title,
+        sourceUrl: sound.sourceUrl,
+        startMs: sound.startMs,
+        endMs: sound.endMs,
+        musicVolume: sound.musicVolume,
+        originalVolume: sound.originalVolume,
+        durationMs: sound.durationMs,
+        waveform: sound.waveform,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   void _showMessage(String message) {
@@ -874,7 +928,9 @@ class _UploadScreenState extends State<UploadScreen>
   Future<void> _prepareSound(PickedSound sound) async {
     try {
       String source;
-      if (kIsWeb) {
+      if (sound.bytes.isEmpty && sound.sourceUrl != null) {
+        source = sound.sourceUrl!;
+      } else if (kIsWeb) {
         final url = createBlobUrl(
           sound.bytes,
           sound.fileName.toLowerCase().endsWith('.mp4')
@@ -1886,8 +1942,9 @@ class _UploadScreenState extends State<UploadScreen>
 
   // Bas de l'aperçu : durées / PHOTO, puis carrousel de filtres avec le déclencheur au centre
   Widget _buildBottomArea() {
+    final recordingLayout = _isRecording || _paused;
     return Container(
-      padding: const EdgeInsets.only(top: 30, bottom: 14),
+      padding: EdgeInsets.only(top: recordingLayout ? 8 : 30, bottom: 8),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -1898,8 +1955,8 @@ class _UploadScreenState extends State<UploadScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_supportsCamera) _buildModeSwitch(),
-          const SizedBox(height: 12),
+          if (_supportsCamera && !recordingLayout) _buildModeSwitch(),
+          if (!recordingLayout) const SizedBox(height: 12),
           _buildShutterRow(),
         ],
       ),
@@ -1908,7 +1965,7 @@ class _UploadScreenState extends State<UploadScreen>
 
   // 60s · 30s · 15s · PHOTO : le choix actif est dans une pastille blanche
   Widget _buildModeSwitch() {
-    if (_isRecording || _paused) return const SizedBox(height: 34);
+    if (_isRecording || _paused) return const SizedBox.shrink();
     Widget item(String label, bool selected, VoidCallback onTap) {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,

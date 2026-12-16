@@ -46,13 +46,13 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _goToFeed() async {
     // Afficher brièvement l'identité de l'application sans retarder l'accès au fil
     // par des demandes d'autorisation qui ne sont utiles qu'à la création de contenu.
-    await Future<void>.delayed(const Duration(milliseconds: 650));
+    await WidgetsBinding.instance.endOfFrame;
 
     if (!mounted) return;
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 450),
+        transitionDuration: const Duration(milliseconds: 180),
         pageBuilder: (_, __, ___) => const FeedScreen(),
         transitionsBuilder: (_, animation, __, child) {
           return FadeTransition(

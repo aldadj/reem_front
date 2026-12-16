@@ -11,7 +11,11 @@ import 'web_media.dart';
 
 /// Un clip à envoyer au serveur de montage.
 class ComposeClip {
-  const ComposeClip({required this.media, required this.startMs, required this.endMs});
+  const ComposeClip({
+    required this.media,
+    required this.startMs,
+    required this.endMs,
+  });
 
   final WebMedia media;
   final double startMs;
@@ -41,13 +45,15 @@ class ComposeClient {
 
     final spec = {
       'clips': [
-        for (final c in clips) {'start_ms': c.startMs.round(), 'end_ms': c.endMs.round()},
+        for (final c in clips)
+          {'start_ms': c.startMs.round(), 'end_ms': c.endMs.round()},
       ],
       'mute': mute,
       'original_volume': originalVolume,
       'music_volume': musicVolume,
       if (musicTrackId != null) 'music_track_id': musicTrackId,
-      if (musicTrackId != null || music != null) 'music_start_ms': musicStartMs.round(),
+      if (musicTrackId != null || music != null)
+        'music_start_ms': musicStartMs.round(),
       'crop_fill': cropFill,
       'zoom': zoom,
       'pan_x': panX,
@@ -66,33 +72,43 @@ class ComposeClient {
       },
     };
 
-    final request = http.MultipartRequest('POST', Uri.parse('${AuthService.baseUrl}/compose'))
-      ..headers['Authorization'] = 'Bearer $token'
-      ..headers['Accept'] = 'application/json'
-      ..fields['spec'] = jsonEncode(spec);
+    final request =
+        http.MultipartRequest(
+            'POST',
+            Uri.parse('${AuthService.baseUrl}/compose'),
+          )
+          ..headers['Authorization'] = 'Bearer $token'
+          ..headers['Accept'] = 'application/json'
+          ..fields['spec'] = jsonEncode(spec);
 
     for (final c in clips) {
-      request.files.add(http.MultipartFile.fromBytes(
-        'clips[]',
-        c.media.bytes,
-        filename: c.media.name,
-        contentType: MediaType.parse(c.media.mime),
-      ));
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'clips[]',
+          c.media.bytes,
+          filename: c.media.name,
+          contentType: MediaType.parse(c.media.mime),
+        ),
+      );
     }
     if (music != null) {
-      request.files.add(http.MultipartFile.fromBytes(
-        'music',
-        music.bytes,
-        filename: music.name,
-        contentType: MediaType.parse(_audioMime(music.ext)),
-      ));
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'music',
+          music.bytes,
+          filename: music.name,
+          contentType: MediaType.parse(_audioMime(music.ext)),
+        ),
+      );
     }
 
     final http.StreamedResponse streamed;
     try {
       streamed = await request.send().timeout(const Duration(minutes: 8));
     } catch (_) {
-      throw Exception('Le serveur de montage ne répond pas. Vérifie ta connexion et réessaie.');
+      throw Exception(
+        'Le serveur de montage ne répond pas. Vérifie ta connexion et réessaie.',
+      );
     }
     final response = await http.Response.fromStream(streamed);
 
@@ -101,16 +117,27 @@ class ComposeClient {
     }
 
     var message = 'Le montage a échoué (code ${response.statusCode}).';
-    if (response.statusCode == 413) message = 'Les fichiers sont trop lourds pour le serveur.';
+    if (response.statusCode == 413)
+      message = 'Les fichiers sont trop lourds pour le serveur.';
     try {
       final data = jsonDecode(response.body);
-      if (data is Map && data['message'] is String) message = data['message'] as String;
+      if (data is Map && data['message'] is String)
+        message = data['message'] as String;
     } catch (_) {}
     throw Exception(message);
   }
 
   String _audioMime(String ext) {
     switch (ext) {
+      case 'mp4':
+      case 'm4v':
+        return 'video/mp4';
+      case 'mov':
+        return 'video/quicktime';
+      case 'webm':
+        return 'video/webm';
+      case 'mkv':
+        return 'video/x-matroska';
       case 'wav':
         return 'audio/wav';
       case 'ogg':

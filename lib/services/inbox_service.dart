@@ -92,16 +92,29 @@ class InboxService {
     }
   }
 
-  Future<List<dynamic>> fetchConversations() async {
+  Future<List<dynamic>> fetchConversations({bool archived = false}) async {
     try {
-      final response = await http.get(
-        Uri.parse('$_base/conversations'),
-        headers: _headers(),
-      );
+      final uri = Uri.parse(
+        '$_base/conversations',
+      ).replace(queryParameters: archived ? {'archived': '1'} : null);
+      final response = await http.get(uri, headers: _headers());
       if (response.statusCode == 200)
         return jsonDecode(response.body) as List<dynamic>;
     } catch (_) {}
     return [];
+  }
+
+  Future<bool> setConversationArchived(int id, {required bool archived}) async {
+    try {
+      final action = archived ? 'archive' : 'restore';
+      final response = await http.post(
+        Uri.parse('$_base/conversations/$id/$action'),
+        headers: _headers(),
+      );
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> deleteConversation(int id) async {

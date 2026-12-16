@@ -109,32 +109,59 @@ class _StudioScreenState extends State<StudioScreen> {
     dynamic value, [
     Color color = ReemColors.primary,
   ]) => Container(
-    width: 156,
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
       color: context.reem.surface,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(22),
       border: Border.all(color: context.reem.border),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(12),
+        Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: Icon(icon, color: color, size: 21),
+            ),
+            const Spacer(),
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+          ],
+        ),
+        const Spacer(),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            _n(value),
+            style: TextStyle(
+              color: context.reem.text,
+              fontSize: 30,
+              height: 1,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.8,
+            ),
           ),
-          child: Icon(icon, color: color, size: 20),
         ),
-        const SizedBox(height: 10),
-        Text(
-          _n(value),
-          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
-        ),
+        const SizedBox(height: 6),
         Text(
           label,
-          style: const TextStyle(color: ReemColors.textMuted, fontSize: 12.5),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: context.reem.textMuted,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ],
     ),
@@ -334,63 +361,82 @@ class _StudioScreenState extends State<StudioScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        _stat(
-                          Icons.play_circle_outline_rounded,
-                          'Vidéos',
-                          t['videos'],
-                        ),
-                        _stat(
-                          Icons.remove_red_eye_outlined,
-                          'Vues',
-                          t['views'],
-                          const Color(0xFF3BA7FF),
-                        ),
-                        _stat(
-                          Icons.favorite_border_rounded,
-                          'J’aime',
-                          t['likes'],
-                          ReemColors.like,
-                        ),
-                        _stat(
-                          Icons.chat_bubble_outline_rounded,
-                          'Commentaires',
-                          t['comments'],
-                          ReemColors.accent,
-                        ),
-                        _stat(
-                          Icons.repeat_rounded,
-                          'Partages',
-                          t['reposts'],
-                          const Color(0xFF16A394),
-                        ),
-                        _stat(
-                          Icons.people_outline_rounded,
-                          'Abonnés',
-                          t['followers'],
-                        ),
-                        _stat(
-                          Icons.person_add_alt_outlined,
-                          'Abonnements',
-                          t['following'],
-                          const Color(0xFF3BA7FF),
-                        ),
-                        _stat(
-                          Icons.sensors_rounded,
-                          'Lives',
-                          t['lives'],
-                          ReemColors.like,
-                        ),
-                        _stat(
-                          Icons.movie_filter_outlined,
-                          'Séries',
-                          t['series'],
-                          ReemColors.gold,
-                        ),
-                      ],
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final stats = <(IconData, String, dynamic, Color)>[
+                          (
+                            Icons.play_circle_outline_rounded,
+                            'Vidéos',
+                            t['videos'],
+                            ReemColors.primary,
+                          ),
+                          (
+                            Icons.remove_red_eye_outlined,
+                            'Vues',
+                            t['views'],
+                            const Color(0xFF3BA7FF),
+                          ),
+                          (
+                            Icons.favorite_border_rounded,
+                            'J’aime',
+                            t['likes'],
+                            ReemColors.like,
+                          ),
+                          (
+                            Icons.chat_bubble_outline_rounded,
+                            'Commentaires',
+                            t['comments'],
+                            ReemColors.accent,
+                          ),
+                          (
+                            Icons.repeat_rounded,
+                            'Partages',
+                            t['reposts'],
+                            const Color(0xFF16A394),
+                          ),
+                          (
+                            Icons.people_outline_rounded,
+                            'Abonnés',
+                            t['followers'],
+                            ReemColors.primary,
+                          ),
+                          (
+                            Icons.person_add_alt_outlined,
+                            'Abonnements',
+                            t['following'],
+                            const Color(0xFF3BA7FF),
+                          ),
+                          (
+                            Icons.sensors_rounded,
+                            'Lives',
+                            t['lives'],
+                            ReemColors.like,
+                          ),
+                          (
+                            Icons.movie_filter_outlined,
+                            'Séries',
+                            t['series'],
+                            ReemColors.gold,
+                          ),
+                        ];
+                        final columns = constraints.maxWidth >= 620 ? 3 : 2;
+                        return GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: stats.length,
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: columns,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 12,
+                                childAspectRatio: columns == 3 ? 1.25 : 1.35,
+                              ),
+                          itemBuilder: (context, index) {
+                            final stat = stats[index];
+                            return _stat(stat.$1, stat.$2, stat.$3, stat.$4);
+                          },
+                        );
+                      },
                     ),
                     const SizedBox(height: 18),
                     _StudioCharts(

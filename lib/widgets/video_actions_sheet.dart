@@ -37,14 +37,15 @@ Future<void> showVideoActionsSheet(
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
-    barrierColor: Colors.black54, // fond légèrement assombri derrière la feuille
+    barrierColor:
+        Colors.black54, // fond légèrement assombri derrière la feuille
     builder: (_) => DraggableScrollableSheet(
       // S'ouvre sur la moitié de l'écran ; on tire vers le haut pour voir la suite
-      initialChildSize: 0.5,
-      minChildSize: 0.3,
+      initialChildSize: 0.68,
+      minChildSize: 0.48,
       maxChildSize: 0.92,
       snap: true,
-      snapSizes: const [0.5, 0.92],
+      snapSizes: const [0.68, 0.92],
       expand: false,
       builder: (context, scrollController) => _VideoActionsSheet(
         scrollController: scrollController,
@@ -133,7 +134,10 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
     final list = await _inbox.fetchFriends();
     if (!mounted) return;
     setState(() {
-      _friends = list.whereType<Map>().map((f) => Map<String, dynamic>.from(f)).toList();
+      _friends = list
+          .whereType<Map>()
+          .map((f) => Map<String, dynamic>.from(f))
+          .toList();
       _loadingFriends = false;
     });
   }
@@ -146,7 +150,10 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
   // ACTIONS
   // ---------------------------------------------------------------------------
 
-  Future<void> _sendTo(Map<String, dynamic> friend, [VoidCallback? refresh]) async {
+  Future<void> _sendTo(
+    Map<String, dynamic> friend, [
+    VoidCallback? refresh,
+  ]) async {
     final id = int.tryParse('${friend['id']}');
     if (id == null || _sendStates[id] == _SendState.sending) return;
 
@@ -175,11 +182,15 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
   }
 
   Future<void> _nativeShare() async {
-    await SharePlus.instance.share(ShareParams(text: _shareText, subject: widget.video.title));
+    await SharePlus.instance.share(
+      ShareParams(text: _shareText, subject: widget.video.title),
+    );
   }
 
   Future<void> _facebook() async {
-    final url = Uri.parse('https://www.facebook.com/sharer/sharer.php?u=${Uri.encodeComponent(_link)}');
+    final url = Uri.parse(
+      'https://www.facebook.com/sharer/sharer.php?u=${Uri.encodeComponent(_link)}',
+    );
     try {
       if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
     } catch (_) {}
@@ -192,7 +203,10 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
     await Clipboard.setData(ClipboardData(text: _link));
     var opened = false;
     try {
-      opened = await launchUrl(Uri.parse('instagram://app'), mode: LaunchMode.externalApplication);
+      opened = await launchUrl(
+        Uri.parse('instagram://app'),
+        mode: LaunchMode.externalApplication,
+      );
     } catch (_) {}
     if (!mounted) return;
     if (opened) {
@@ -204,7 +218,10 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
 
   void _goToLogin() {
     Navigator.pop(context);
-    Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+    );
   }
 
   Future<void> _toggleFavorite() async {
@@ -235,7 +252,11 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'Pourquoi signales-tu cette vidéo ?',
-                  style: TextStyle(color: sheetContext.reem.text, fontSize: 17, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    color: sheetContext.reem.text,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),
@@ -248,8 +269,14 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
               ('other', 'Autre raison'),
             ])
               ListTile(
-                title: Text(option.$2, style: TextStyle(color: sheetContext.reem.text)),
-                trailing: Icon(Icons.chevron_right_rounded, color: sheetContext.reem.textMuted),
+                title: Text(
+                  option.$2,
+                  style: TextStyle(color: sheetContext.reem.text),
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  color: sheetContext.reem.textMuted,
+                ),
                 onTap: () => Navigator.pop(sheetContext, option.$1),
               ),
             const SizedBox(height: 8),
@@ -295,7 +322,10 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
                 Expanded(
                   child: shown.isEmpty
                       ? Center(
-                          child: Text('Aucun ami trouvé', style: TextStyle(color: context.reem.textMuted)),
+                          child: Text(
+                            'Aucun ami trouvé',
+                            style: TextStyle(color: context.reem.textMuted),
+                          ),
                         )
                       : ListView.builder(
                           itemCount: shown.length,
@@ -307,32 +337,51 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
                               leading: _avatar(friend, 22),
                               title: Text(
                                 '${friend['name']}',
-                                style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w600),
+                                style: TextStyle(
+                                  color: context.reem.text,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                              subtitle: (friend['username'] ?? '').toString().isEmpty
+                              subtitle:
+                                  (friend['username'] ?? '').toString().isEmpty
                                   ? null
-                                  : Text('@${friend['username']}', style: TextStyle(color: context.reem.textMuted)),
+                                  : Text(
+                                      '@${friend['username']}',
+                                      style: TextStyle(
+                                        color: context.reem.textMuted,
+                                      ),
+                                    ),
                               trailing: SizedBox(
                                 width: 92,
                                 child: ElevatedButton(
-                                  onPressed: state == _SendState.sending || state == _SendState.sent
+                                  onPressed:
+                                      state == _SendState.sending ||
+                                          state == _SendState.sent
                                       ? null
-                                      : () => _sendTo(friend, () => setInner(() {})),
+                                      : () => _sendTo(
+                                          friend,
+                                          () => setInner(() {}),
+                                        ),
                                   style: ElevatedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(vertical: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                    ),
                                   ),
                                   child: state == _SendState.sending
                                       ? const SizedBox(
                                           width: 16,
                                           height: 16,
-                                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
                                         )
                                       : Text(
                                           state == _SendState.sent
                                               ? 'Envoyé'
                                               : state == _SendState.failed
-                                                  ? 'Réessayer'
-                                                  : 'Envoyer',
+                                              ? 'Réessayer'
+                                              : 'Envoyer',
                                         ),
                                 ),
                               ),
@@ -362,7 +411,11 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
       child: photo == null
           ? Text(
               name.isNotEmpty ? name[0].toUpperCase() : '?',
-              style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w700, fontSize: radius * 0.8),
+              style: TextStyle(
+                color: context.reem.text,
+                fontWeight: FontWeight.w700,
+                fontSize: radius * 0.8,
+              ),
             )
           : null,
     );
@@ -370,14 +423,13 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
 
   Widget _title(String text) {
     return Padding(
-      padding: const EdgeInsets.only(top: 18, bottom: 10),
+      padding: const EdgeInsets.only(top: 20, bottom: 10),
       child: Text(
-        text.toUpperCase(),
+        text,
         style: TextStyle(
-          color: context.reem.textMuted,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1,
+          color: context.reem.text,
+          fontSize: 15,
+          fontWeight: FontWeight.w800,
         ),
       ),
     );
@@ -411,10 +463,15 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
                             ? const SizedBox(
                                 width: 22,
                                 height: 22,
-                                child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.4,
+                                  color: Colors.white,
+                                ),
                               )
                             : Icon(
-                                state == _SendState.sent ? Icons.check_rounded : Icons.refresh_rounded,
+                                state == _SendState.sent
+                                    ? Icons.check_rounded
+                                    : Icons.refresh_rounded,
                                 color: Colors.white,
                                 size: 26,
                               ),
@@ -447,7 +504,10 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
       );
     }
     if (_loadingFriends) {
-      return const SizedBox(height: 80, child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)));
+      return const SizedBox(
+        height: 80,
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)),
+      );
     }
     if (_friends.isEmpty) {
       return Text(
@@ -479,7 +539,10 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
                       child: Icon(Icons.apps_rounded, color: context.reem.text),
                     ),
                     const SizedBox(height: 6),
-                    Text('Voir tous', style: TextStyle(color: context.reem.text, fontSize: 12)),
+                    Text(
+                      'Voir tous',
+                      style: TextStyle(color: context.reem.text, fontSize: 12),
+                    ),
                   ],
                 ),
               ),
@@ -507,7 +570,9 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
               height: 52,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: gradient == null ? (color ?? context.reem.surfaceHigh) : null,
+                color: gradient == null
+                    ? (color ?? context.reem.surfaceHigh)
+                    : null,
                 gradient: gradient,
               ),
               child: Center(child: icon),
@@ -531,18 +596,30 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
       runSpacing: 12,
       children: [
         _roundAction(
-          icon: Icon(_copied ? Icons.check_rounded : Icons.link_rounded, color: context.reem.text, size: 26),
+          icon: Icon(
+            _copied ? Icons.check_rounded : Icons.link_rounded,
+            color: context.reem.text,
+            size: 26,
+          ),
           label: _copied ? 'Copié !' : 'Copier le lien',
           onTap: _copyLink,
         ),
         _roundAction(
-          icon: const Icon(Icons.facebook_rounded, color: Colors.white, size: 28),
+          icon: const Icon(
+            Icons.facebook_rounded,
+            color: Colors.white,
+            size: 28,
+          ),
           label: 'Facebook',
           color: const Color(0xFF1877F2),
           onTap: _facebook,
         ),
         _roundAction(
-          icon: const Icon(Icons.photo_camera_outlined, color: Colors.white, size: 26),
+          icon: const Icon(
+            Icons.photo_camera_outlined,
+            color: Colors.white,
+            size: 26,
+          ),
           label: 'Instagram',
           gradient: const LinearGradient(
             colors: [Color(0xFF8A3AB9), Color(0xFFE95950), Color(0xFFFCAF45)],
@@ -604,7 +681,10 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
       contentPadding: EdgeInsets.zero,
       dense: true,
       leading: Icon(icon, color: tint),
-      title: Text(title, style: TextStyle(color: tint, fontWeight: FontWeight.w600)),
+      title: Text(
+        title,
+        style: TextStyle(color: tint, fontWeight: FontWeight.w600),
+      ),
       trailing: trailing,
       onTap: onTap,
     );
@@ -638,6 +718,46 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
                 ),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.only(top: 14, bottom: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Options de la vidéo',
+                          style: TextStyle(
+                            color: context.reem.text,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '@${widget.video.username}',
+                          style: TextStyle(
+                            color: context.reem.textMuted,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Material(
+                    color: context.reem.surfaceHigh,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      tooltip: 'Fermer',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(Icons.close_rounded, color: context.reem.text),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             _title('Envoyer à un ami'),
             _friendsSection(),
             _title('Partager'),
@@ -645,7 +765,13 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
             if (_hint != null)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
-                child: Text(_hint!, style: const TextStyle(color: ReemColors.primary, fontWeight: FontWeight.w600)),
+                child: Text(
+                  _hint!,
+                  style: const TextStyle(
+                    color: ReemColors.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             _title('Vitesse de lecture'),
             _speedSection(),
@@ -653,7 +779,13 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: Text('Défilement automatique', style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w600)),
+              title: Text(
+                'Défilement automatique',
+                style: TextStyle(
+                  color: context.reem.text,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               subtitle: Text(
                 'Passe à la vidéo suivante quand celle-ci se termine',
                 style: TextStyle(color: context.reem.textMuted, fontSize: 12),
@@ -666,28 +798,45 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
             ),
             if (!isMobile)
               SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              secondary: Icon(
-                ReemAudio.muted.value ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                color: context.reem.textSecondary,
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                secondary: Icon(
+                  ReemAudio.muted.value
+                      ? Icons.volume_off_rounded
+                      : Icons.volume_up_rounded,
+                  color: context.reem.textSecondary,
+                ),
+                title: Text(
+                  'Couper le son',
+                  style: TextStyle(
+                    color: context.reem.text,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  'Pour toutes les vidéos',
+                  style: TextStyle(color: context.reem.textMuted, fontSize: 12),
+                ),
+                value: ReemAudio.muted.value,
+                onChanged: (value) {
+                  ReemAudio.muted.value = value;
+                  setState(() {});
+                },
               ),
-              title: Text('Couper le son', style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w600)),
-              subtitle: Text(
-                'Pour toutes les vidéos',
-                style: TextStyle(color: context.reem.textMuted, fontSize: 12),
-              ),
-              value: ReemAudio.muted.value,
-              onChanged: (value) {
-                ReemAudio.muted.value = value;
-                setState(() {});
-              },
-            ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              secondary: Icon(Icons.closed_caption_rounded, color: context.reem.textSecondary),
-              title: Text('Sous-titres', style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w600)),
+              secondary: Icon(
+                Icons.closed_caption_rounded,
+                color: context.reem.textSecondary,
+              ),
+              title: Text(
+                'Sous-titres',
+                style: TextStyle(
+                  color: context.reem.text,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               subtitle: Text(
                 'Texte de ce qui est dit dans la vidéo (peut prendre quelques secondes)',
                 style: TextStyle(color: context.reem.textMuted, fontSize: 12),
@@ -700,29 +849,44 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
             ),
             if (!isMobile)
               Row(
-              children: [
-                Icon(_volume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded, color: context.reem.textSecondary),
-                Expanded(
-                  child: Slider(
-                    min: 0,
-                    max: 100,
-                    value: _volume,
-                    onChanged: (value) {
-                      setState(() => _volume = value);
-                      widget.onVolume(value);
-                    },
+                children: [
+                  Icon(
+                    _volume == 0
+                        ? Icons.volume_off_rounded
+                        : Icons.volume_up_rounded,
+                    color: context.reem.textSecondary,
                   ),
-                ),
-                SizedBox(
-                  width: 42,
-                  child: Text('${_volume.round()}%', style: TextStyle(color: context.reem.textMuted, fontSize: 12)),
-                ),
-              ],
-            ),
+                  Expanded(
+                    child: Slider(
+                      min: 0,
+                      max: 100,
+                      value: _volume,
+                      onChanged: (value) {
+                        setState(() => _volume = value);
+                        widget.onVolume(value);
+                      },
+                    ),
+                  ),
+                  SizedBox(
+                    width: 42,
+                    child: Text(
+                      '${_volume.round()}%',
+                      style: TextStyle(
+                        color: context.reem.textMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             _title('Actions'),
             _actionTile(
-              icon: _favorited ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-              title: _favorited ? 'Retirer des favoris' : 'Enregistrer dans mes favoris',
+              icon: _favorited
+                  ? Icons.bookmark_rounded
+                  : Icons.bookmark_border_rounded,
+              title: _favorited
+                  ? 'Retirer des favoris'
+                  : 'Enregistrer dans mes favoris',
               color: _favorited ? ReemColors.gold : null,
               onTap: _toggleFavorite,
             ),
