@@ -19,9 +19,10 @@ import '../widgets/video_thumbnail.dart';
 /// Recherche façon TikTok : Top, Utilisateurs, Vidéos, Photos, Live, Sons, Hashtags.
 /// Les onglets sans données réelles pour le moment (Photos, Live, Sons) le disent clairement.
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key, this.initialQuery});
+  const SearchScreen({super.key, this.initialQuery, this.initialVideos = const []});
 
   final String? initialQuery;
+  final List<Map<String, dynamic>> initialVideos;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -82,10 +83,11 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
       setState(() {
         _query = '';
         _cache.clear();
+        _loading.clear();
       });
       return;
     }
-    _debounce = Timer(const Duration(milliseconds: 450), () => _submit(term, remember: false));
+    _debounce = Timer(const Duration(milliseconds: 220), () => _submit(term, remember: false));
   }
 
   void _submit(String value, {bool remember = true}) {
@@ -105,6 +107,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     setState(() {
       _query = term;
       _cache.clear();
+      _loading.clear();
     });
     _loadCurrentTab();
   }
@@ -120,13 +123,31 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     if (type == null || _query.isEmpty || _cache.containsKey(type) || _loading.contains(type)) return;
 
     final term = _query;
-    setState(() => _loading.add(type));
+    final localVideos = type == 'videos' ? _searchLocalVideos(term) : const <Map<String, dynamic>>[];
+    setState(() {
+      _loading.add(type);
+      if (localVideos.isNotEmpty) {
+        _cache[type] = SearchResults(videos: localVideos);
+      }
+    });
     final results = await _search.search(term, type);
     if (!mounted || term != _query) return;
     setState(() {
       _loading.remove(type);
       _cache[type] = results ?? const SearchResults();
     });
+  }
+
+  List<Map<String, dynamic>> _searchLocalVideos(String term) {
+    final needle = term.replaceFirst(RegExp(r'^#'), '').toLowerCase();
+    return widget.initialVideos.where((video) {
+      final user = video['user'] is Map ? video['user'] as Map : const {};
+      final searchable = [video['title'], video['description'], user['name'], user['username']]
+          .whereType<Object>()
+          .join(' ')
+          .toLowerCase();
+      return searchable.contains(needle);
+    }).take(24).toList();
   }
 
   // ---------------------------------------------------------------------------
@@ -177,7 +198,10 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 6, 12, 0),
-              child: Row(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1080),
+                  child: Row(
                 children: [
                   IconButton(
                     icon: const Icon(Icons.arrow_back_rounded),
@@ -195,6 +219,8 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                       decoration: InputDecoration(
                         hintText: 'Rechercher',
                         prefixIcon: const Icon(Icons.search_rounded),
+                        filled: true,
+                        fillColor: context.reem.surfaceHigh,
                         suffixIcon: _controller.text.isEmpty
                             ? null
                             : IconButton(
@@ -205,28 +231,40 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
                                   setState(() {});
                                 },
                               ),
-                        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                        contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: ReemColors.primary, width: 1.5)),
                       ),
                     ),
                   ),
                   const SizedBox(width: 6),
-                  TextButton(
+                  FilledButton.icon(
                     onPressed: () => _submit(_controller.text),
-                    child: const Text('Rechercher'),
+                    icon: const Icon(Icons.search_rounded, size: 18),
+                    label: const Text('Chercher'),
+                    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15)),
                   ),
                 ],
+                  ),
+                ),
               ),
             ),
-            TabBar(
+            Container(
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+              decoration: BoxDecoration(color: context.reem.surfaceHigh, borderRadius: BorderRadius.circular(16)),
+              child: TabBar(
               controller: _tabController,
               isScrollable: true,
               tabAlignment: TabAlignment.start,
-              indicatorColor: context.reem.text,
-              labelColor: context.reem.text,
+              indicator: BoxDecoration(color: ReemColors.primary, borderRadius: BorderRadius.circular(13)),
+              indicatorSize: TabBarIndicatorSize.tab,
+              labelColor: Colors.white,
               unselectedLabelColor: context.reem.textMuted,
               labelStyle: const TextStyle(fontWeight: FontWeight.w700),
               dividerColor: context.reem.border,
               tabs: [for (final tab in _tabs) Tab(text: tab)],
+              ),
             ),
             Expanded(
               child: _query.isEmpty
@@ -443,7 +481,7 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
   // ---- Vidéos ----
 
   Widget _buildVideos() {
-    if (_loading.contains('videos') || !_cache.containsKey('videos')) return _loader();
+    if (!_cache.containsKey('videos')) return _loader();
     final videos = _cache['videos']!.videos;
     if (videos.isEmpty) return _empty('Aucune vidéo trouvée pour « $_query ».');
 

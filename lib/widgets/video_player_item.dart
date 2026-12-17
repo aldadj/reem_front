@@ -192,6 +192,16 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
     // on relance la lecture (cas des défilements rapides où un « play » se perdait).
     _playWatchdog = Timer.periodic(const Duration(milliseconds: 1400), (_) {
       if (!mounted || !_appActive) return;
+      // Une ouverture réseau peut échouer ou rester en attente. Tant que la
+      // page est visible, on retente l'ouverture au lieu de laisser une vidéo
+      // bloquée définitivement sur son poster.
+      if (_shouldPlay &&
+          !_userPaused &&
+          _loadedUrl != widget.video.videoUrl &&
+          _openingUrl == null) {
+        _openVideo(widget.video.videoUrl);
+        return;
+      }
       if (_shouldPlay &&
           !_userPaused &&
           !_isPlaying &&
@@ -334,12 +344,17 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
     if (_loadedUrl == url || _openingUrl == url) return;
     _openingUrl = url;
     try {
-      await player.open(
-        Media(VideoPreloader.cachedPath(url) ?? url),
-        play: false,
-      );
       await player.setPlaylistMode(PlaylistMode.single);
       await player.setVolume(_effectiveVolume);
+      // Ouvrir en lecture réduit le délai entre la préparation du média et
+      // l'image/son de départ. Le coordinateur garde une seule lecture active.
+      await VideoPlaybackCoordinator.activate(_playerId, () async {
+        if (!mounted || !_appActive || !_shouldPlay || _userPaused) return;
+        await player.open(
+          Media(VideoPreloader.cachedPath(url) ?? url),
+          play: true,
+        );
+      });
     } catch (e) {
       if (_openingUrl == url) _openingUrl = null;
       debugPrint('[Reem autoplay] ouverture impossible ($url) : $e');
@@ -348,7 +363,11 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
     if (!mounted || _openingUrl != url) return;
     _loadedUrl = url;
     _openingUrl = null;
-    if (_shouldPlay && !_userPaused) await _activatePlayback();
+    // Certains lecteurs ne démarrent pas malgré play:true (notamment après
+    // une reprise d'application ou un refus d'autoplay du navigateur).
+    if (_shouldPlay && !_userPaused && !_isPlaying) {
+      await _activatePlayback();
+    }
   }
 
   // Faux quand l'application est en arrière-plan : plus aucune lecture ne doit démarrer

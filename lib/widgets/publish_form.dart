@@ -82,31 +82,31 @@ class PublishForm extends StatelessWidget {
     );
   }
 
-  Widget _card({required Widget child, EdgeInsets padding = const EdgeInsets.all(14)}) {
+  Widget _card(BuildContext context, {required Widget child, EdgeInsets padding = const EdgeInsets.all(14)}) {
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: ReemColors.surface,
+        color: context.reem.surface,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: ReemColors.border),
+        border: Border.all(color: context.reem.border),
       ),
       child: child,
     );
   }
 
-  Widget _sectionTitle(String text) {
+  Widget _sectionTitle(BuildContext context, String text) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
       child: Text(
         text,
-        style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800),
+        style: TextStyle(color: context.reem.text, fontSize: 15.5, fontWeight: FontWeight.w800),
       ),
     );
   }
 
-  Widget _toolChip(IconData icon, String label, VoidCallback? onTap) {
+  Widget _toolChip(BuildContext context, IconData icon, String label, VoidCallback? onTap) {
     return Material(
-      color: ReemColors.surfaceHigh,
+      color: context.reem.surfaceHigh,
       borderRadius: BorderRadius.circular(20),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
@@ -116,9 +116,9 @@ class PublishForm extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 15, color: ReemColors.textSecondary),
+              Icon(icon, size: 15, color: context.reem.textSecondary),
               const SizedBox(width: 5),
-              Text(label, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+              Text(label, style: TextStyle(color: context.reem.textSecondary, fontSize: 13, fontWeight: FontWeight.w600)),
             ],
           ),
         ),
@@ -135,9 +135,9 @@ class PublishForm extends StatelessWidget {
           margin: const EdgeInsets.all(12),
           padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
           decoration: BoxDecoration(
-            color: ReemColors.surface,
+            color: context.reem.surface,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: ReemColors.border),
+            border: Border.all(color: context.reem.border),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -175,8 +175,8 @@ class PublishForm extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        _sectionTitle('Détails'),
-        _card(
+        _sectionTitle(context, 'Détails'),
+        _card(context,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -192,7 +192,7 @@ class PublishForm extends StatelessWidget {
                       maxLength: captionMaxLength,
                       buildCounter: (_, {required currentLength, required isFocused, maxLength}) => null,
                       textCapitalization: TextCapitalization.sentences,
-                      style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.35),
+                      style: TextStyle(color: context.reem.text, fontSize: 15, height: 1.35),
                       decoration: const InputDecoration(
                         hintText: 'Décris ta vidéo : ajoute des #hashtags ou mentionne des @amis…',
                         hintStyle: TextStyle(color: ReemColors.textMuted, fontSize: 15),
@@ -215,9 +215,9 @@ class PublishForm extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  _toolChip(Icons.tag_rounded, 'Hashtags', enabled ? () => _insertSymbol('#') : null),
+                  _toolChip(context, Icons.tag_rounded, 'Hashtags', enabled ? () => _insertSymbol('#') : null),
                   const SizedBox(width: 8),
-                  _toolChip(Icons.alternate_email_rounded, 'Mention', enabled ? () => _insertSymbol('@') : null),
+                  _toolChip(context, Icons.alternate_email_rounded, 'Mention', enabled ? () => _insertSymbol('@') : null),
                   const Spacer(),
                   ValueListenableBuilder<TextEditingValue>(
                     valueListenable: captionController,
@@ -232,8 +232,8 @@ class PublishForm extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 18),
-        _sectionTitle('Paramètres'),
-        _card(
+        _sectionTitle(context, 'Paramètres'),
+        _card(context,
           padding: EdgeInsets.zero,
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
@@ -244,15 +244,15 @@ class PublishForm extends StatelessWidget {
                 children: [
                   Icon(selected.$2, color: ReemColors.primary, size: 22),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Qui peut voir cette vidéo',
-                      style: TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w600),
+                      style: TextStyle(color: context.reem.text, fontSize: 14.5, fontWeight: FontWeight.w600),
                     ),
                   ),
-                  Text(selected.$3, style: const TextStyle(color: ReemColors.textSecondary, fontSize: 13.5)),
+                  Text(selected.$3, style: TextStyle(color: context.reem.textSecondary, fontSize: 13.5)),
                   const SizedBox(width: 2),
-                  const Icon(Icons.chevron_right_rounded, color: ReemColors.textMuted),
+                  Icon(Icons.chevron_right_rounded, color: context.reem.textMuted),
                 ],
               ),
             ),

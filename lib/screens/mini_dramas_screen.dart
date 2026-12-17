@@ -297,7 +297,7 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
     return DefaultTabController(
       length: _signedIn ? 2 : 1,
       child: Scaffold(
-        backgroundColor: ReemColors.background,
+        backgroundColor: context.reem.background,
         floatingActionButton: wide ? null : Container(
           decoration: BoxDecoration(
             gradient: ReemColors.gradient,
@@ -330,11 +330,13 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
         body: Column(
           children: [
             Container(
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFF2A1166), Color(0xFF0B0714)],
+                  colors: context.isDarkMode
+                      ? const [Color(0xFF2A1166), Color(0xFF0B0714)]
+                      : const [Color(0xFFE9E4F0), Color(0xFFF1EEF6)],
                 ),
               ),
               child: Center(
@@ -353,9 +355,9 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
                     children: [
                       IconButton(
                         onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.arrow_back_ios_new_rounded,
-                          color: Colors.white,
+                          color: context.reem.text,
                           size: 20,
                         ),
                       ),
@@ -365,11 +367,11 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
                         size: 24,
                       ),
                       const SizedBox(width: 8),
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Mini-dramas',
                           style: TextStyle(
-                            color: Colors.white,
+                            color: context.reem.text,
                             fontSize: 22,
                             fontWeight: FontWeight.w900,
                             letterSpacing: -0.4,
@@ -392,13 +394,13 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
                       ],
                     ],
                   ),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.fromLTRB(14, 2, 0, 12),
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
                         'Des histoires courtes, des épisodes qui s’enchaînent.',
-                        style: TextStyle(color: Colors.white70, fontSize: 13),
+                        style: TextStyle(color: context.reem.textSecondary, fontSize: 13),
                       ),
                     ),
                   ),
@@ -406,7 +408,9 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
                     height: 44,
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.08),
+                      color: context.isDarkMode
+                          ? Colors.white.withOpacity(0.08)
+                          : context.reem.surface.withOpacity(0.75),
                       borderRadius: BorderRadius.circular(16),
                     ),
                     child: TabBar(
@@ -417,7 +421,7 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       labelColor: Colors.white,
-                      unselectedLabelColor: Colors.white60,
+                      unselectedLabelColor: context.reem.textSecondary,
                       labelStyle: const TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 13.5,
@@ -552,9 +556,9 @@ class _SeriesCreateScreenState extends State<SeriesCreateScreen> {
                 child: Container(
                   height: 190,
                   decoration: BoxDecoration(
-                    color: ReemColors.surface,
+                    color: context.reem.surface,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: ReemColors.border),
+                    border: Border.all(color: context.reem.border),
                   ),
                   child: _cover == null
                       ? const Column(
@@ -836,7 +840,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: ReemColors.surface,
+        backgroundColor: context.reem.surface,
         title: const Text('Publier la saison ?'),
         content: Text(
           'Les ${_eps.length} épisode(s) seront publiés en bloc, tous en même temps. Tu ne pourras plus les modifier ensuite.',
@@ -870,7 +874,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: ReemColors.surface,
+        backgroundColor: context.reem.surface,
         title: const Text('Supprimer la série ?'),
         content: const Text('Tous les épisodes seront supprimés.'),
         actions: [
@@ -1059,12 +1063,12 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                                         '',
                                     fit: BoxFit.cover,
                                     errorBuilder: (_, __, ___) =>
-                                        const ColoredBox(
-                                          color: ReemColors.surfaceHigh,
+                                        ColoredBox(
+                                          color: context.reem.surfaceHigh,
                                         ),
                                   )
-                                : const ColoredBox(
-                                    color: ReemColors.surfaceHigh,
+                                : ColoredBox(
+                                    color: context.reem.surfaceHigh,
                                   ),
                           ),
                         ),

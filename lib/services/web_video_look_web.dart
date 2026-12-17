@@ -8,12 +8,12 @@ const String _svgNs = 'http://www.w3.org/2000/svg';
 const String _identity =
     '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0';
 
-void applyVideoLook(List<double>? matrix) {
+void applyVideoLook(List<double>? matrix, {bool cameraOnly = false}) {
   try {
     final videos = <web.HTMLElement>[];
     final roots = <web.Node>[];
 
-    _collect(web.document, videos, roots);
+    _collect(web.document, videos, roots, cameraOnly: cameraOnly);
 
     if (videos.isEmpty) return;
 
@@ -35,11 +35,11 @@ void applyVideoLook(List<double>? matrix) {
 
       if (node == null) {
         final svg = web.document.createElementNS(_svgNs, 'svg');
-        svg.setAttribute('width', '0');
-        svg.setAttribute('height', '0');
+        svg.setAttribute('width', '1');
+        svg.setAttribute('height', '1');
         svg.setAttribute(
           'style',
-          'position:absolute;width:0;height:0',
+          'position:fixed;left:-2px;top:-2px;width:1px;height:1px;opacity:0;pointer-events:none',
         );
 
         final filter =
@@ -50,6 +50,10 @@ void applyVideoLook(List<double>? matrix) {
           'color-interpolation-filters',
           'sRGB',
         );
+        filter.setAttribute('x', '-100%');
+        filter.setAttribute('y', '-100%');
+        filter.setAttribute('width', '300%');
+        filter.setAttribute('height', '300%');
 
         node = web.document.createElementNS(
           _svgNs,
@@ -120,6 +124,7 @@ void _collect(
   web.Node root,
   List<web.HTMLElement> videos,
   List<web.Node> roots,
+  {bool cameraOnly = false}
 ) {
   final foundVideos = _queryAll(root, 'video');
 
@@ -127,8 +132,10 @@ void _collect(
     for (var i = 0; i < foundVideos.length; i++) {
       final element = foundVideos.item(i);
 
-      if (element != null && element.isA<web.HTMLElement>()) {
-        videos.add(element as web.HTMLElement);
+      if (element != null && element.isA<web.HTMLVideoElement>()) {
+        final video = element as web.HTMLVideoElement;
+        if (cameraOnly && video.srcObject == null) continue;
+        videos.add(video);
 
         if (!roots.contains(root)) {
           roots.add(root);
@@ -148,7 +155,7 @@ void _collect(
       final shadowRoot = (element as web.Element).shadowRoot;
 
       if (shadowRoot != null) {
-        _collect(shadowRoot, videos, roots);
+        _collect(shadowRoot, videos, roots, cameraOnly: cameraOnly);
       }
     }
   }

@@ -159,7 +159,7 @@ class _UploadScreenState extends State<UploadScreen>
     // Anti-saccades : pendant qu'on fait défiler les filtres, le filtre SVG n'est recalculé qu'une fois le doigt posé
     _lookDebounce?.cancel();
     _lookDebounce = Timer(const Duration(milliseconds: 70), () {
-      if (mounted) applyVideoLook(_lookN.value.matrix);
+      if (mounted) applyVideoLook(_lookN.value.matrix, cameraOnly: true);
     });
   }
 

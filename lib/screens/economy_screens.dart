@@ -32,7 +32,7 @@ Future<void> offerBuyCoins(BuildContext context, {String? text}) async {
   final go = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: ReemColors.surface,
+      backgroundColor: context.reem.surface,
       title: const Text('Il te faut des pièces'),
       content: Text(text ?? 'Tu n’as pas assez de pièces pour cette action. Tu peux en acheter avec Orange Money ou Moov Money.'),
       actions: [
@@ -205,7 +205,7 @@ class _CoinsScreenState extends State<CoinsScreen> {
                         Expanded(
                           child: Container(
                             padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: ReemColors.border)),
+                            decoration: BoxDecoration(color: context.reem.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: context.reem.border)),
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               const Row(children: [Icon(Icons.account_balance_wallet_outlined, color: ReemColors.gold, size: 18), SizedBox(width: 6), Text('Mes gains', style: TextStyle(color: ReemColors.textMuted, fontWeight: FontWeight.w700))]),
                               const SizedBox(height: 6),
@@ -240,7 +240,7 @@ class _CoinsScreenState extends State<CoinsScreen> {
                         for (final p in w.packs)
                           Container(
                             margin: const EdgeInsets.only(bottom: 10),
-                            decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: ReemColors.border)),
+                            decoration: BoxDecoration(color: context.reem.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: context.reem.border)),
                             child: ListTile(
                               leading: Container(
                                 width: 44,
@@ -392,7 +392,7 @@ class _PayInstructionsScreenState extends State<PayInstructionsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: ReemColors.surface,
+        backgroundColor: context.reem.surface,
         title: const Text('Annuler cette demande ?'),
         content: const Text('Si tu as déjà envoyé l’argent, ne l’annule pas : donne plutôt la référence.'),
         actions: [
@@ -445,7 +445,7 @@ class _PayInstructionsScreenState extends State<PayInstructionsScreen> {
             Container(
               margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: ReemColors.border)),
+              decoration: BoxDecoration(color: context.reem.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: context.reem.border)),
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -560,7 +560,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: ReemColors.surface,
+        backgroundColor: context.reem.surface,
         title: const Text('Confirmer le retrait'),
         content: Text('Tu vas recevoir ${fcfa(_amt - fee)} sur le ${_phone.text.trim()}${fee > 0 ? ' (frais : ${fcfa(fee)})' : ''}.'),
         actions: [
@@ -605,7 +605,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                   children: [
                     Container(
                       padding: const EdgeInsets.all(18),
-                      decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: ReemColors.border)),
+                      decoration: BoxDecoration(color: context.reem.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: context.reem.border)),
                       child: Column(children: [
                         const Text('Gains disponibles', style: TextStyle(color: ReemColors.textMuted)),
                         const SizedBox(height: 4),
@@ -913,7 +913,7 @@ Future<bool> unlockSeriesFlow(BuildContext context, {required int seriesId, requ
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      backgroundColor: ReemColors.surface,
+      backgroundColor: context.reem.surface,
       title: const Text('Débloquer la saison'),
       content: Text('« $title » : accès à tous les épisodes pour $price pièces.\nTon solde : ${w?.coins ?? 0} pièces.'),
       actions: [

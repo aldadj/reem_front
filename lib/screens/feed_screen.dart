@@ -3034,7 +3034,11 @@ class _FeedScreenState extends State<FeedScreen> {
 
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const SearchScreen()),
+      MaterialPageRoute(
+        builder: (_) => SearchScreen(
+          initialVideos: _videos.whereType<Map>().map((video) => Map<String, dynamic>.from(video)).toList(),
+        ),
+      ),
     );
 
     if (!mounted) return;

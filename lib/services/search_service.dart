@@ -21,6 +21,9 @@ class SearchResults {
 }
 
 class SearchService {
+  static final Map<String, ({DateTime savedAt, SearchResults value})> _memoryCache = {};
+  static const _cacheLifetime = Duration(seconds: 40);
+
   final SessionManager _session = SessionManager();
 
   Map<String, String> get _headers => {
@@ -35,18 +38,27 @@ class SearchService {
 
   /// [type] : top | users | videos | hashtags
   Future<SearchResults?> search(String query, String type) async {
+    final term = query.trim();
+    final key = '${_session.currentUser?['id'] ?? 'guest'}:$type:${term.toLowerCase()}';
+    final cached = _memoryCache[key];
+    if (cached != null && DateTime.now().difference(cached.savedAt) < _cacheLifetime) {
+      return cached.value;
+    }
     try {
       final response = await http.get(
-        Uri.parse('${AuthService.baseUrl}/search?type=$type&q=${Uri.encodeQueryComponent(query)}'),
+        Uri.parse('${AuthService.baseUrl}/search?type=$type&q=${Uri.encodeQueryComponent(term)}'),
         headers: _headers,
-      );
+      ).timeout(const Duration(seconds: 8));
       if (response.statusCode != 200) return null;
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      return SearchResults(
+      final results = SearchResults(
         users: _maps(data['users']),
         videos: _maps(data['videos']),
         hashtags: _maps(data['hashtags']),
       );
+      if (_memoryCache.length >= 60) _memoryCache.remove(_memoryCache.keys.first);
+      _memoryCache[key] = (savedAt: DateTime.now(), value: results);
+      return results;
     } catch (_) {
       return null;
     }

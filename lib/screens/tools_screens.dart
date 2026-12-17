@@ -256,14 +256,20 @@ class _StudioScreenState extends State<StudioScreen> {
                     Container(
                       padding: const EdgeInsets.all(22),
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
+                        gradient: LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: [
-                            Color(0xFF2A1166),
-                            Color(0xFF7042D9),
-                            Color(0xFF9B62F4),
-                          ],
+                          colors: context.isDarkMode
+                              ? const [
+                                  Color(0xFF2A1166),
+                                  Color(0xFF7042D9),
+                                  Color(0xFF9B62F4),
+                                ]
+                              : const [
+                                  Color(0xFFF0E8FF),
+                                  Color(0xFFE4D8FF),
+                                  Color(0xFFFAF7FF),
+                                ],
                         ),
                         borderRadius: BorderRadius.circular(26),
                       ),
@@ -277,8 +283,8 @@ class _StudioScreenState extends State<StudioScreen> {
                                   name.isEmpty
                                       ? 'Bienvenue au Studio'
                                       : 'Salut $name 👋',
-                                  style: const TextStyle(
-                                    color: Colors.white,
+                                  style: TextStyle(
+                                    color: context.isDarkMode ? Colors.white : context.reem.text,
                                     fontSize: 20,
                                     fontWeight: FontWeight.w900,
                                   ),
@@ -286,8 +292,10 @@ class _StudioScreenState extends State<StudioScreen> {
                                 const SizedBox(height: 4),
                                 Text(
                                   '${_n(t['views'])} vues · ${_n(t['followers'])} abonnés',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
+                                  style: TextStyle(
+                                    color: context.isDarkMode
+                                        ? Colors.white70
+                                        : context.reem.textSecondary,
                                     fontSize: 13,
                                   ),
                                 ),
@@ -588,7 +596,7 @@ class _LiveToolsScreenState extends State<LiveToolsScreen> {
                       leading: CircleAvatar(
                         backgroundColor: l.status == 'live'
                             ? ReemColors.like
-                            : ReemColors.surfaceHigh,
+                            : context.reem.surfaceHigh,
                         child: const Icon(
                           Icons.sensors_rounded,
                           color: Colors.white,
@@ -1041,7 +1049,7 @@ class HelpScreen extends StatelessWidget {
           children: [
             for (final q in _faq)
               Card(
-                color: ReemColors.surface,
+                color: context.reem.surface,
                 child: ExpansionTile(
                   shape: const Border(),
                   title: Text(
@@ -1053,8 +1061,8 @@ class HelpScreen extends StatelessWidget {
                   children: [
                     Text(
                       q.$2,
-                      style: const TextStyle(
-                        color: ReemColors.textSecondary,
+                      style: TextStyle(
+                        color: context.reem.textSecondary,
                         height: 1.4,
                       ),
                     ),
@@ -1107,9 +1115,9 @@ class _StudioChartsState extends State<_StudioCharts> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: ReemColors.surface,
+        color: context.reem.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: ReemColors.border),
+        border: Border.all(color: context.reem.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

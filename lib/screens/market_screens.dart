@@ -161,7 +161,7 @@ class _MarketScreenState extends State<MarketScreen> with SingleTickerProviderSt
         _loadAll();
       },
       child: Container(
-        decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: ReemColors.border)),
+        decoration: BoxDecoration(color: context.reem.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: context.reem.border)),
         clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -208,7 +208,7 @@ class _MarketScreenState extends State<MarketScreen> with SingleTickerProviderSt
     final hidden = '${p['status']}' == 'hidden';
     return Container(
       margin: const EdgeInsets.only(top: 10),
-      decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: ReemColors.border)),
+      decoration: BoxDecoration(color: context.reem.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: context.reem.border)),
       child: ListTile(
         leading: ClipRRect(borderRadius: BorderRadius.circular(10), child: _img(images.isNotEmpty ? '${images.first}' : null, w: 52, h: 52)),
         title: Text('${p['title']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -235,7 +235,7 @@ class _MarketScreenState extends State<MarketScreen> with SingleTickerProviderSt
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: ReemColors.surface,
+        backgroundColor: context.reem.surface,
         title: const Text('Stock disponible'),
         content: TextField(controller: c, keyboardType: TextInputType.number),
         actions: [
@@ -296,7 +296,7 @@ class _OrderCardState extends State<_OrderCard> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          backgroundColor: ReemColors.surface,
+          backgroundColor: context.reem.surface,
           content: Text(confirmText),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Non')),
@@ -329,7 +329,7 @@ class _OrderCardState extends State<_OrderCard> {
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: ReemColors.border)),
+      decoration: BoxDecoration(color: context.reem.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: context.reem.border)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -407,7 +407,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final done = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: ReemColors.surface,
+      backgroundColor: context.reem.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => _BuySheet(product: _p!),
     );
@@ -667,7 +667,7 @@ class _SellProductScreenState extends State<SellProductScreen> {
             onTap: _pick,
             child: Container(
               height: 120,
-              decoration: BoxDecoration(color: ReemColors.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: ReemColors.border)),
+              decoration: BoxDecoration(color: context.reem.surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: context.reem.border)),
               child: _files.isEmpty
                   ? const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                       Icon(Icons.add_photo_alternate_outlined, size: 36, color: ReemColors.textMuted),
@@ -683,7 +683,7 @@ class _SellProductScreenState extends State<SellProductScreen> {
                             padding: const EdgeInsets.only(right: 8),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(10),
-                              child: f.bytes != null ? Image.memory(f.bytes!, width: 100, height: 100, fit: BoxFit.cover) : Container(width: 100, height: 100, color: ReemColors.surfaceHigh, child: const Icon(Icons.image_rounded)),
+                              child: f.bytes != null ? Image.memory(f.bytes!, width: 100, height: 100, fit: BoxFit.cover) : Container(width: 100, height: 100, color: context.reem.surfaceHigh, child: const Icon(Icons.image_rounded)),
                             ),
                           ),
                       ],

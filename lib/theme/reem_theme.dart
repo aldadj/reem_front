@@ -18,7 +18,9 @@ class ReemColors {
   static const Color violetDeep = Color(0xFF2A1166); // indigo profond du « R »
 
   static const Color textSecondary = Color(0xB3FFFFFF);
-  static const Color textMuted = Color(0x80FFFFFF);
+  // Opaque et lisible sur fond clair comme sur fond sombre. Les composants
+  // qui ont besoin d'une teinte précise utilisent plutôt context.reem.textMuted.
+  static const Color textMuted = Color(0xFF82789C);
   static const Color border = Color(0x14FFFFFF);
 
   static const LinearGradient gradient = LinearGradient(
@@ -66,13 +68,13 @@ class ReemPalette extends ThemeExtension<ReemPalette> {
   );
 
   static const ReemPalette light = ReemPalette(
-    background: Color(0xFFF6F2FD),
-    sidebar: Color(0xFFFFFFFF),
-    surface: Color(0xFFFFFFFF),
-    surfaceHigh: Color(0xFFECE4FA),
-    text: Color(0xFF150F26),
-    textSecondary: Color(0xFF50466B),
-    textMuted: Color(0xFF82789C),
+    background: Color(0xFFF1EEF6),
+    sidebar: Color(0xFFF8F6FB),
+    surface: Color(0xFFFAF8FC),
+    surfaceHigh: Color(0xFFE9E4F0),
+    text: Color(0xFF211A2E),
+    textSecondary: Color(0xFF51485E),
+    textMuted: Color(0xFF6D667A),
     border: Color(0x1F150F26),
   );
 

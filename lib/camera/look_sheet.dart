@@ -46,8 +46,8 @@ class ReemLookView extends StatelessWidget {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: RadialGradient(
-                  radius: 0.95,
-                  colors: [Colors.transparent, Colors.black.withValues(alpha: 0.75 * v.clamp(0.0, 1.0))],
+                  radius: 1.15,
+                  colors: [Colors.transparent, Colors.black.withValues(alpha: 0.38 * v.clamp(0.0, 1.0))],
                   stops: const [0.55, 1.0],
                 ),
               ),
