@@ -278,7 +278,7 @@ class _Tile extends StatelessWidget {
 }
 
 
-/// Rangée repliée de « Amis » : deux tout petits cercles en haut à gauche.
+/// Stories repliées : jusqu'à trois petits cercles superposés en haut à gauche.
 class FeedStoriesMini extends StatelessWidget {
   const FeedStoriesMini({super.key, required this.groups, required this.onTap});
 
@@ -288,16 +288,17 @@ class FeedStoriesMini extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (groups.isEmpty) return const SizedBox.shrink();
-    final two = groups.length > 1;
+    final visible = groups.take(3).toList();
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
-        width: 26.0 + (two ? 16.0 : 0),
+        width: 26.0 + (visible.length - 1) * 14.0,
         height: 28,
         child: Stack(
           children: [
-            for (var i = two ? 1 : 0; i >= 0; i--) Positioned(left: 16.0 * i, child: _MiniRing(group: groups[i])),
+            for (var i = visible.length - 1; i >= 0; i--)
+              Positioned(left: 14.0 * i, child: _MiniRing(group: visible[i])),
           ],
         ),
       ),
@@ -305,7 +306,7 @@ class FeedStoriesMini extends StatelessWidget {
   }
 }
 
-/// Pastille « 2 LIVE · 67 Stories ▾ » quand le bandeau est rangé (Suivis), comme sur TikTok.
+/// Pastille de résumé utilisée sur les mises en page qui ne montrent pas les cercles.
 class FeedStoriesPill extends StatelessWidget {
   const FeedStoriesPill({super.key, required this.groups, required this.onTap});
 

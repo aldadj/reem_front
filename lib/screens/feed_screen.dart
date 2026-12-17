@@ -621,7 +621,11 @@ class _FeedScreenState extends State<FeedScreen> {
     }
   }
 
-  void _activateMobileFeedTab(int index, {bool animate = false}) {
+  void _activateMobileFeedTab(
+    int index, {
+    bool animate = false,
+    bool refresh = false,
+  }) {
     final visibleTabs = _visibleMobileTabIds;
     final pageIndex = visibleTabs.indexOf(index);
     if (pageIndex < 0) return;
@@ -643,11 +647,13 @@ class _FeedScreenState extends State<FeedScreen> {
       }
     });
     if (index == 1 || index == 3) _storyMode[index].value = 1;
-    if (index == 0 && _exploreVideos.isEmpty) _fetchExploreVideos();
+    if (index == 0 && (refresh || _exploreVideos.isEmpty)) _fetchExploreVideos();
     if (index == 0 && _sessionManager.isAuthenticated) _fetchStories();
-    if (index == 1 && _friendsVideos.isEmpty) _fetchFriendsVideos();
-    if (index == 2 && _videos.isEmpty) _fetchVideos();
-    if (index == 3 && _followingVideos.isEmpty) _fetchFollowingVideos();
+    if (index == 1 && (refresh || _friendsVideos.isEmpty)) _fetchFriendsVideos();
+    if (index == 1 && refresh) _fetchStories();
+    if (index == 2 && (refresh || _videos.isEmpty)) _fetchVideos();
+    if (index == 3 && (refresh || _followingVideos.isEmpty)) _fetchFollowingVideos();
+    if (index == 3 && refresh) _fetchStories();
   }
 
   // Accueil : Communauté | Pour toi.  Amis : un écran à part (titre « Amis » seulement)
@@ -1839,24 +1845,21 @@ class _FeedScreenState extends State<FeedScreen> {
       }
     } else {
       if (index == 0 || index == 1) {
+        final reselecting = _currentBottomIndex == index;
+        // Recliquer sur Accueil actualise le sous-fil déjà ouvert. En revenant
+        // d'un autre onglet, on reprend le fil « Pour toi ».
+        final tab = index == 1 ? 1 : (reselecting ? _mobileFeedTabIndex : 2);
         // On change d'abord l'écran actif : les onglets visibles en dépendent
         setState(() => _currentBottomIndex = index);
         _isFeedVisible.value = true;
-        final tab = index == 1 ? 1 : 2;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           final pageIndex = _visibleMobileTabIds.indexOf(tab);
           if (_mobileTabsController.hasClients && pageIndex >= 0) {
             _mobileTabsController.jumpToPage(pageIndex);
           }
-          _activateMobileFeedTab(tab);
+          _activateMobileFeedTab(tab, refresh: true);
         });
-        // Chaque appui (même sur l'écran déjà ouvert) actualise : ordre aléatoire / amis à jour
-        if (index == 1 && _friendsVideos.isEmpty) {
-          _fetchFriendsVideos();
-        } else if (index == 0 && _videos.isEmpty) {
-          _fetchVideos();
-        }
       } else {
         _isFeedVisible.value = false;
         for (final visibility in _mobileTabVisibility) {
@@ -2680,14 +2683,7 @@ class _FeedScreenState extends State<FeedScreen> {
                     top: top + 4,
                     child: Opacity(
                       opacity: ((p - 0.25) / 0.75).clamp(0.0, 1.0),
-                      child: tab == 3
-                          ? Center(
-                              child: FeedStoriesPill(
-                                groups: others,
-                                onTap: expand,
-                              ),
-                            )
-                          : FeedStoriesMini(groups: others, onTap: expand),
+                      child: FeedStoriesMini(groups: others, onTap: expand),
                     ),
                   ),
               ],
