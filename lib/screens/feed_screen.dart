@@ -2596,15 +2596,9 @@ class _FeedScreenState extends State<FeedScreen> {
       if (g.isMe) mine = g;
     }
 
-    final pc = _mobileVideoControllers[tab];
     void expand() {
-      _storyMode[tab].value = 1;
-      if (pc.hasClients)
-        pc.animateToPage(
-          0,
-          duration: const Duration(milliseconds: 320),
-          curve: Curves.easeOutCubic,
-        );
+      // Ouvre la rangée en surimpression, sans toucher à la page vidéo active.
+      _storyMode[tab].value = 2;
     }
 
     // _storyP : 0 = première vidéo (grande ligne), 1 = vidéos suivantes (tout petit sur la vidéo)
@@ -2676,7 +2670,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   ],
                 ),
                 // Sur les vidéos suivantes : très petit, en haut à gauche, directement sur la vidéo
-                if (p > 0.25)
+                if (p > 0.25 && rawMode != 2)
                   Positioned(
                     left: tab == 3 ? 0 : 14,
                     right: tab == 3 ? 0 : null,
@@ -2684,6 +2678,32 @@ class _FeedScreenState extends State<FeedScreen> {
                     child: Opacity(
                       opacity: ((p - 0.25) / 0.75).clamp(0.0, 1.0),
                       child: FeedStoriesMini(groups: others, onTap: expand),
+                    ),
+                  ),
+                // L'aperçu s'ouvre au-dessus de la vidéo courante. La page du
+                // fil ne bouge pas, et toute la rangée reste défilable à droite.
+                if (p > 0.25 && rawMode == 2)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: top,
+                    child: Material(
+                      color: Colors.black.withOpacity(0.92),
+                      elevation: 8,
+                      child: FeedStoriesHeader(
+                        groups: others,
+                        mine: mine,
+                        mode: 2,
+                        onOpen: _openStoryGroup,
+                        onOpenMine: () {
+                          final i = _storyGroups.indexWhere((g) => g.isMe);
+                          if (i >= 0) _openStoryViewer(i);
+                        },
+                        onAdd: _addStory,
+                        onExpand: expand,
+                        onCollapse: () => _storyMode[tab].value = 0,
+                        onLive: (live) => openLive(context, live),
+                      ),
                     ),
                   ),
               ],
@@ -2725,6 +2745,7 @@ class _FeedScreenState extends State<FeedScreen> {
       onPageChanged: (index) {
         _mobileVideoIndices[tab] = index;
         if (tab == _mobileFeedTabIndex) _visibleVideoIndex.value = index;
+        if (_storyMode[tab].value == 2) _storyMode[tab].value = 0;
         if (tab == 2 && index < videos.length && index >= videos.length - 3)
           _loadMoreVideos();
       },

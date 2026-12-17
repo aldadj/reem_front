@@ -26,7 +26,18 @@ To use Google Sign-In in this app:
    in `lib/services/google_sign_in_service.dart`.
 3. For iOS, add the reversed client ID to
    `ios/Runner/Info.plist` under `CFBundleURLSchemes`.
-4. For Android, register the package name `com.example.reem_front`
-   in the Google Cloud Console and add the SHA-1 fingerprint if you use
-   a release build.
+4. For Android, create an **Android OAuth client** in the same Google Cloud
+   project. Use the application ID `com.example.reem_front` and register the
+   SHA-1 fingerprint for every signing certificate you distribute with:
+   - Local debug builds: run `cd android; .\gradlew.bat signingReport` and copy
+     the SHA1 listed under `Variant: debug`.
+   - Builds installed from Google Play: copy the **App signing key
+     certificate SHA-1** from Play Console > Release > Setup > App integrity.
+   - Direct release APKs: use the SHA-1 of the release keystore that signs the
+     APK. This project's current `release` build type uses the debug signing
+     key unless that configuration is changed.
+
+   Keep the Web OAuth client ID in `serverClientId` in
+   `lib/services/google_sign_in_service.dart`; Android OAuth client IDs are
+   registered by package and SHA-1 and are not used as `serverClientId`.
 5. Add `GOOGLE_CLIENT_ID=...` to the Laravel backend `.env` file.

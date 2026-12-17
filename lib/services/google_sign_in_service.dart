@@ -46,6 +46,16 @@ class GoogleSignInService {
     try {
       account = await _googleSignIn.signIn();
     } on PlatformException catch (e) {
+      final details = (e.message ?? '').toLowerCase();
+      if (!kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          e.code == 'sign_in_failed' &&
+          (details.contains('10') || details.contains('developer_error'))) {
+        throw 'Google refuse cette application Android (DEVELOPER_ERROR). '
+            'Vérifie dans Google Cloud Console le client OAuth Android avec '
+            'le package com.example.reem_front et le SHA-1 de la signature '
+            'utilisée pour cette version.';
+      }
       throw 'Google [${e.code}] ${e.message ?? ''}'.trim();
     }
     if (account == null) {
