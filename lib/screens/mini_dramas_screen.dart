@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -140,13 +140,16 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
                 ),
               ],
             )
-          : GridView.builder(
-              padding: const EdgeInsets.all(12),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 210,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 0.62,
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 900;
+                return GridView.builder(
+              padding: EdgeInsets.symmetric(horizontal: wide ? 28 : 12, vertical: wide ? 18 : 12),
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: constraints.maxWidth >= 1400 ? 280 : (wide ? 250 : 210),
+                mainAxisSpacing: wide ? 20 : 12,
+                crossAxisSpacing: wide ? 20 : 12,
+                childAspectRatio: wide ? 0.70 : 0.62,
               ),
               itemCount: list.length,
               itemBuilder: (context, i) {
@@ -282,17 +285,20 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
                   ),
                 );
               },
+                );
+              },
             ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 900;
     return DefaultTabController(
       length: _signedIn ? 2 : 1,
       child: Scaffold(
         backgroundColor: ReemColors.background,
-        floatingActionButton: Container(
+        floatingActionButton: wide ? null : Container(
           decoration: BoxDecoration(
             gradient: ReemColors.gradient,
             borderRadius: BorderRadius.circular(30),
@@ -324,12 +330,6 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
         body: Column(
           children: [
             Container(
-              padding: EdgeInsets.fromLTRB(
-                6,
-                MediaQuery.paddingOf(context).top + 4,
-                14,
-                14,
-              ),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
@@ -337,8 +337,18 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
                   colors: [Color(0xFF2A1166), Color(0xFF0B0714)],
                 ),
               ),
-              child: Column(
-                children: [
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1320),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      wide ? 30 : 6,
+                      MediaQuery.paddingOf(context).top + 4,
+                      wide ? 30 : 14,
+                      14,
+                    ),
+                    child: Column(
+                      children: [
                   Row(
                     children: [
                       IconButton(
@@ -366,6 +376,20 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
                           ),
                         ),
                       ),
+                      if (wide) ...[
+                        const SizedBox(width: 20),
+                        FilledButton.icon(
+                          onPressed: _create,
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Créer une série'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: ReemColors.primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                            textStyle: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                   const Padding(
@@ -404,7 +428,10 @@ class _MiniDramasScreenState extends State<MiniDramasScreen> {
                       ],
                     ),
                   ),
-                ],
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
             Expanded(
