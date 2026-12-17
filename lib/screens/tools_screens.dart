@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -172,6 +172,7 @@ class _StudioScreenState extends State<StudioScreen> {
     String label,
     String sub,
     List<Color> colors,
+    double width,
     VoidCallback onTap,
   ) => Material(
     color: context.reem.surface,
@@ -180,9 +181,9 @@ class _StudioScreenState extends State<StudioScreen> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(18),
       child: Container(
-        width: 156,
-        height: 104,
-        padding: const EdgeInsets.all(14),
+        width: width,
+        constraints: const BoxConstraints(minHeight: 92),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
           border: Border.all(color: context.reem.border),
@@ -206,8 +207,7 @@ class _StudioScreenState extends State<StudioScreen> {
                 children: [
                   Text(
                     label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: 2,
                     style: TextStyle(
                       color: context.reem.text,
                       fontWeight: FontWeight.w800,
@@ -303,15 +303,20 @@ class _StudioScreenState extends State<StudioScreen> {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final columns = constraints.maxWidth >= 560 ? 2 : 1;
+                        final cardWidth = (constraints.maxWidth - (columns - 1) * 10) / columns;
+                        return Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
                         _action(
                           Icons.video_call_rounded,
                           'Publier',
                           'Une nouvelle vidéo',
                           const [Color(0xFF8F55FF), Color(0xFF5B2BD9)],
+                          cardWidth,
                           () => Navigator.push(
                             context,
                             MaterialPageRoute(
@@ -324,6 +329,7 @@ class _StudioScreenState extends State<StudioScreen> {
                           'Passer en direct',
                           'Parle à ta communauté',
                           const [Color(0xFFFF3B5C), Color(0xFFFF8A2B)],
+                          cardWidth,
                           () => goLiveFlow(context),
                         ),
                         _action(
@@ -331,6 +337,7 @@ class _StudioScreenState extends State<StudioScreen> {
                           'Mini-dramas',
                           'Tes séries',
                           const [Color(0xFFFF8A2B), Color(0xFFFFC83D)],
+                          cardWidth,
                           () => Navigator.push(
                             context,
                             MaterialPageRoute(
@@ -343,6 +350,7 @@ class _StudioScreenState extends State<StudioScreen> {
                           'Promouvoir',
                           'Plus de vues',
                           const [Color(0xFF16A394), Color(0xFF8F55FF)],
+                          cardWidth,
                           () => Navigator.push(
                             context,
                             MaterialPageRoute(
@@ -350,7 +358,9 @@ class _StudioScreenState extends State<StudioScreen> {
                             ),
                           ),
                         ),
-                      ],
+                          ],
+                        );
+                      },
                     ),
                     const SizedBox(height: 22),
                     const Text(

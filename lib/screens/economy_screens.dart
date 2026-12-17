@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
@@ -107,6 +107,40 @@ class _CoinsScreenState extends State<CoinsScreen> {
     if (!mounted) return;
     if (sent == true) _snack(context, 'Demande envoyée ! Tes pièces arrivent dès que le paiement est vérifié.');
     _load();
+  }
+
+  Future<void> _removeTransaction(Map<String, dynamic> transaction) async {
+    final id = transaction['id'];
+    if (id == null) return;
+    final result = await Api.delete('/wallet/transactions/$id');
+    if (!mounted) return;
+    if (!result.ok) {
+      _snack(context, result.message);
+      return;
+    }
+    setState(() => _tx.removeWhere((item) => '${item['id']}' == '$id'));
+  }
+
+  Future<void> _clearHistory() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Effacer l’historique ?'),
+        content: const Text('Les mouvements disparaîtront de ton historique. Ton solde et tes transactions resteront inchangés.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Tout effacer')),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    final result = await Api.delete('/wallet/transactions');
+    if (!mounted) return;
+    if (!result.ok) {
+      _snack(context, result.message);
+      return;
+    }
+    setState(() => _tx.clear());
   }
 
   @override
@@ -227,7 +261,11 @@ class _CoinsScreenState extends State<CoinsScreen> {
                         for (final o in _orders.where((o) => '${o['status']}' != 'completed').take(6)) _orderTile(o),
                       ],
                       const SizedBox(height: 18),
-                      const Text('Historique', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                      Row(children: [
+                        const Expanded(child: Text('Historique', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+                        if (_tx.isNotEmpty)
+                          TextButton.icon(onPressed: _clearHistory, icon: const Icon(Icons.delete_sweep_outlined, size: 18), label: const Text('Tout effacer')),
+                      ]),
                       if (_tx.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Aucun mouvement.', style: TextStyle(color: ReemColors.textMuted))),
                       for (final t in _tx) _txTile(t),
                     ],
@@ -266,6 +304,11 @@ class _CoinsScreenState extends State<CoinsScreen> {
     final amount = int.tryParse('${t['amount']}') ?? 0;
     final coins = '${t['currency']}' == 'coins';
     final plus = amount >= 0;
+    final date = DateTime.tryParse('${t['created_at'] ?? ''}')?.toLocal();
+    final dateLabel = date == null ? '' : '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year} · ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+    final other = t['counterparty'] is Map ? Map<String, dynamic>.from(t['counterparty'] as Map) : null;
+    final gift = '${t['type'] ?? ''}'.startsWith('gift_');
+    final person = other == null ? (gift ? '${t['description'] ?? ''}' : '') : '${t['type'] == 'gift_sent' ? 'Envoyé à' : 'Reçu de'} ${other['name'] ?? other['username'] ?? 'un membre'}';
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: CircleAvatar(
@@ -273,10 +316,18 @@ class _CoinsScreenState extends State<CoinsScreen> {
         child: Icon(plus ? Icons.south_west_rounded : Icons.north_east_rounded, color: plus ? Colors.green : ReemColors.like, size: 20),
       ),
       title: Text('${t['description'] ?? ''}', maxLines: 2, overflow: TextOverflow.ellipsis),
-      trailing: Text(
-        '${plus ? '+' : '−'}${coins ? '${amount.abs()} pièces' : fcfa(amount.abs())}',
-        style: TextStyle(color: plus ? Colors.green : ReemColors.like, fontWeight: FontWeight.w800),
-      ),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (dateLabel.isNotEmpty) Text(dateLabel, style: const TextStyle(color: ReemColors.textMuted, fontSize: 11)),
+        if (person.isNotEmpty) Text(person, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: gift ? ReemColors.primary : ReemColors.textMuted, fontSize: 12, fontWeight: gift ? FontWeight.w700 : FontWeight.w400)),
+      ]),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text('${plus ? '+' : '−'}${coins ? '${amount.abs()} pièces' : fcfa(amount.abs())}', style: TextStyle(color: plus ? Colors.green : ReemColors.like, fontWeight: FontWeight.w800)),
+        PopupMenuButton<String>(
+          tooltip: 'Options',
+          onSelected: (value) { if (value == 'delete') _removeTransaction(t); },
+          itemBuilder: (_) => const [PopupMenuItem(value: 'delete', child: Text('Supprimer de l’historique'))],
+        ),
+      ]),
     );
   }
 }

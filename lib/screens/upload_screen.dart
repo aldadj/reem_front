@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -31,6 +31,7 @@ import '../theme/reem_theme.dart';
 import 'story_preview_screen.dart';
 import 'live_screens.dart';
 import 'tools_screens.dart';
+import 'market_screens.dart';
 import 'text_card_screen.dart';
 import '../widgets/filter_thumb.dart';
 
@@ -2205,12 +2206,12 @@ class _UploadScreenState extends State<UploadScreen>
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 10),
           child: Text(
             label,
             style: TextStyle(
               color: selected ? Colors.white : Colors.white54,
-              fontSize: 16,
+              fontSize: 13,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.4,
             ),
@@ -2255,6 +2256,19 @@ class _UploadScreenState extends State<UploadScreen>
                     (_isRecording || _paused)
                         ? null
                         : () => _openGallery(multi: true),
+                  ),
+                if (!widget.storyMode)
+                  tab(
+                    'VENDRE',
+                    false,
+                    (_isRecording || _paused)
+                        ? null
+                        : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const SellProductScreen(),
+                              ),
+                            ),
                   ),
               ],
             ),
