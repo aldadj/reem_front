@@ -134,6 +134,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _isSending = false;
   final AudioRecorder _rec = AudioRecorder();
   bool _recording = false;
+  String _recExt = 'wav';
   int _recSeconds = 0;
   Timer? _recTimer;
   int? _conversationId;
@@ -286,17 +287,35 @@ class _ChatScreenState extends State<ChatScreen> {
         _toast('Autorise le micro pour envoyer un vocal.');
         return;
       }
+      // Navigateurs / téléphones / PC : on choisit le premier format réellement pris en charge
+      final candidates = kIsWeb
+          ? [AudioEncoder.opus, AudioEncoder.aacLc, AudioEncoder.wav]
+          : [AudioEncoder.wav, AudioEncoder.aacLc];
+      AudioEncoder? encoder;
+      for (final e in candidates) {
+        try {
+          if (await _rec.isEncoderSupported(e)) {
+            encoder = e;
+            break;
+          }
+        } catch (_) {}
+      }
+      if (encoder == null) {
+        _toast('Ton appareil ne permet pas d’enregistrer un vocal.');
+        return;
+      }
+      _recExt = switch (encoder) {
+        AudioEncoder.opus => 'webm',
+        AudioEncoder.aacLc => 'm4a',
+        _ => 'wav',
+      };
       var path = '';
       if (!kIsWeb) {
         final dir = await getTemporaryDirectory();
-        path = '${dir.path}/vocal_${DateTime.now().millisecondsSinceEpoch}.wav';
+        path = '${dir.path}/vocal_${DateTime.now().millisecondsSinceEpoch}.$_recExt';
       }
       await _rec.start(
-        RecordConfig(
-          encoder: kIsWeb ? AudioEncoder.opus : AudioEncoder.wav,
-          sampleRate: 16000,
-          numChannels: 1,
-        ),
+        RecordConfig(encoder: encoder, sampleRate: 16000, numChannels: 1),
         path: path,
       );
       HapticFeedback.mediumImpact();
@@ -310,8 +329,12 @@ class _ChatScreenState extends State<ChatScreen> {
         setState(() => _recSeconds++);
         if (_recSeconds >= 120) _stopRecording(send: true);
       });
-    } catch (_) {
-      _toast('Micro indisponible.');
+    } catch (e) {
+      final msg = '$e'.toLowerCase();
+      final firstLine = '$e'.split('\n').first;
+      _toast(msg.contains('permission') || msg.contains('notallowed') || msg.contains('denied')
+          ? 'Micro refusé : autorise-le dans les réglages du navigateur ou du téléphone.'
+          : 'Micro indisponible ($firstLine)');
     }
   }
 
@@ -347,7 +370,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ..files.add(http.MultipartFile.fromBytes(
           'audio',
           bytes,
-          filename: kIsWeb ? 'vocal.webm' : 'vocal.wav',
+          filename: 'vocal.$_recExt',
         ));
       final streamed = await request.send().timeout(const Duration(seconds: 60));
       final res = await http.Response.fromStream(streamed);

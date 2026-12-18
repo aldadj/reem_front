@@ -41,11 +41,11 @@ Future<void> showVideoActionsSheet(
         Colors.black54, // fond légèrement assombri derrière la feuille
     builder: (_) => DraggableScrollableSheet(
       // S'ouvre sur la moitié de l'écran ; on tire vers le haut pour voir la suite
-      initialChildSize: 0.68,
-      minChildSize: 0.48,
-      maxChildSize: 0.92,
+      initialChildSize: 0.56,
+      minChildSize: 0.38,
+      maxChildSize: 0.9,
       snap: true,
-      snapSizes: const [0.68, 0.92],
+      snapSizes: const [0.56, 0.9],
       expand: false,
       builder: (context, scrollController) => _VideoActionsSheet(
         scrollController: scrollController,
@@ -200,6 +200,14 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
     final url = Uri.parse(
       'https://www.facebook.com/sharer/sharer.php?u=${Uri.encodeComponent(_link)}',
     );
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+    await _nativeShare();
+  }
+
+  Future<void> _whatsapp() async {
+    final url = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(_shareText)}');
     try {
       if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
     } catch (_) {}
@@ -618,49 +626,65 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
   }
 
   Widget _shareSection() {
-    return Wrap(
-      spacing: 4,
-      runSpacing: 12,
-      children: [
-        _roundAction(
-          icon: Icon(
-            _copied ? Icons.check_rounded : Icons.link_rounded,
-            color: context.reem.text,
-            size: 26,
+    Widget app(IconData icon, String label, VoidCallback onTap, {Color? color, Gradient? gradient}) {
+      return GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: 66,
+          child: Column(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: gradient == null ? (color ?? context.reem.surfaceHigh) : null,
+                  gradient: gradient,
+                  boxShadow: [
+                    BoxShadow(
+                      color: (color ?? ReemColors.primary).withValues(alpha: .28),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Icon(icon, color: Colors.white, size: 26),
+              ),
+              const SizedBox(height: 7),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: context.reem.textSecondary, fontSize: 11, fontWeight: FontWeight.w700),
+              ),
+            ],
           ),
-          label: _copied ? 'Copié !' : 'Copier le lien',
-          onTap: _copyLink,
         ),
-        _roundAction(
-          icon: const Icon(
-            Icons.facebook_rounded,
-            color: Colors.white,
-            size: 28,
-          ),
-          label: 'Facebook',
-          color: const Color(0xFF1877F2),
-          onTap: _facebook,
-        ),
-        _roundAction(
-          icon: const Icon(
+      );
+    }
+
+    return SizedBox(
+      height: 84,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          app(_copied ? Icons.check_rounded : Icons.link_rounded, _copied ? 'Copié !' : 'Copier', _copyLink,
+              gradient: ReemColors.gradient),
+          app(Icons.chat_rounded, 'WhatsApp', _whatsapp, color: const Color(0xFF25D366)),
+          app(Icons.facebook_rounded, 'Facebook', _facebook, color: const Color(0xFF1877F2)),
+          app(
             Icons.photo_camera_outlined,
-            color: Colors.white,
-            size: 26,
+            'Instagram',
+            _instagram,
+            gradient: const LinearGradient(
+              colors: [Color(0xFF8A3AB9), Color(0xFFE95950), Color(0xFFFCAF45)],
+              begin: Alignment.bottomLeft,
+              end: Alignment.topRight,
+            ),
           ),
-          label: 'Instagram',
-          gradient: const LinearGradient(
-            colors: [Color(0xFF8A3AB9), Color(0xFFE95950), Color(0xFFFCAF45)],
-            begin: Alignment.bottomLeft,
-            end: Alignment.topRight,
-          ),
-          onTap: _instagram,
-        ),
-        _roundAction(
-          icon: Icon(Icons.add_rounded, color: context.reem.text, size: 28),
-          label: 'Plus',
-          onTap: _nativeShare,
-        ),
-      ],
+          app(Icons.ios_share_rounded, 'Plus', _nativeShare, color: const Color(0xFF3A3050)),
+        ],
+      ),
     );
   }
 
@@ -717,6 +741,36 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
     );
   }
 
+  Widget _quick(IconData icon, String label, VoidCallback onTap, {Color? color, bool active = false}) {
+    final c = color ?? context.reem.text;
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: active ? c.withValues(alpha: .16) : context.reem.surfaceHigh,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: active ? c.withValues(alpha: .55) : Colors.white.withValues(alpha: .06)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: c, size: 24),
+              const SizedBox(height: 5),
+              Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: c, fontSize: 11.5, fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool _showPlayback = false;
+
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
@@ -725,280 +779,193 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
 
     return Container(
       decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color.alphaBlend(ReemColors.primary.withValues(alpha: .16), palette.surface), palette.surface],
+          stops: const [0, .45],
+        ),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
         border: Border.all(color: Colors.white.withValues(alpha: .08)),
       ),
       child: Column(
         children: [
           Center(
             child: Container(
-              width: 38,
-              height: 4,
+              width: 42,
+              height: 5,
               margin: const EdgeInsets.only(top: 10),
               decoration: BoxDecoration(
-                color: palette.textMuted.withValues(alpha: .45),
+                color: Colors.white.withValues(alpha: .28),
                 borderRadius: BorderRadius.circular(4),
               ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Partager la vidéo',
-                        style: TextStyle(
-                          color: palette.text,
-                          fontSize: 21,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -.3,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Choisis comment la partager ou gérer sa lecture.',
-                        style: TextStyle(color: palette.textMuted, fontSize: 12.5),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton.filledTonal(
-                  tooltip: 'Fermer',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                ),
-              ],
             ),
           ),
           Expanded(
             child: ListView(
               controller: widget.scrollController,
-              padding: EdgeInsets.fromLTRB(18, 0, 18, 18 + bottomInset),
+              padding: EdgeInsets.fromLTRB(18, 14, 18, 18 + bottomInset),
               children: [
-                Container(
-                  padding: const EdgeInsets.all(13),
-                  decoration: BoxDecoration(
-                    color: palette.surfaceHigh,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: ReemColors.gradient,
+                // Carte de la vidéo
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(2.5),
+                      decoration: const BoxDecoration(shape: BoxShape.circle, gradient: ReemColors.gradient),
+                      child: CircleAvatar(
+                        radius: 20,
+                        backgroundColor: palette.surfaceHigh,
+                        child: Text(
+                          widget.video.username.isEmpty ? 'R' : widget.video.username[0].toUpperCase(),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900),
                         ),
-                        child: Center(
-                          child: Text(
-                            widget.video.username.isEmpty
-                                ? 'R'
-                                : widget.video.username[0].toUpperCase(),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 17,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '@${widget.video.username}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.text,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              widget.video.title.isEmpty
-                                  ? 'Vidéo REEM'
-                                  : widget.video.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: palette.textMuted, fontSize: 12),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(Icons.movie_outlined, color: palette.textMuted),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 20, bottom: 9),
-                  child: Row(
-                    children: [
-                      Expanded(child: _sectionHeading('Envoyer à un ami')),
-                      if (_signedIn && _friends.length > _maxVisibleFriends)
-                        TextButton(
-                          onPressed: _openAllFriends,
-                          child: const Text('Voir tous'),
-                        ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: palette.surfaceHigh,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: _friendsSection(),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 20, bottom: 9),
-                  child: _sectionHeading('Partager via'),
-                ),
-                Container(
-                  padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
-                  decoration: BoxDecoration(
-                    color: palette.surfaceHigh,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: _shareSection(),
-                ),
-                if (_hint != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(
-                      _hint!,
-                      style: const TextStyle(
-                        color: ReemColors.primary,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 22, bottom: 9),
-                  child: _sectionHeading('Lecture'),
-                ),
-                Container(
-                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
-                  decoration: BoxDecoration(
-                    color: palette.surfaceHigh,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(Icons.speed_rounded, color: ReemColors.primary),
-                          const SizedBox(width: 10),
-                          Expanded(child: Text('Vitesse', style: TextStyle(color: palette.text, fontWeight: FontWeight.w700))),
-                          DropdownButtonHideUnderline(
-                            child: DropdownButton<double>(
-                              value: _rates.contains(_rate) ? _rate : 1.0,
-                              dropdownColor: palette.surfaceHigh,
-                              style: TextStyle(color: palette.text, fontWeight: FontWeight.w700),
-                              items: [for (final rate in _rates) DropdownMenuItem(value: rate, child: Text('${rate.toString().replaceAll('.', ',')}x'))],
-                              onChanged: (value) {
-                                if (value == null) return;
-                                setState(() => _rate = value);
-                                widget.onRate(value);
-                              },
-                            ),
+                          Text('Partager',
+                              style: TextStyle(color: palette.text, fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: -.3)),
+                          Text(
+                            '@${widget.video.username}${widget.video.title.isEmpty ? '' : ' · ${widget.video.title}'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: palette.textMuted, fontSize: 12.5),
                           ),
                         ],
                       ),
-                      Divider(height: 1, color: palette.border),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: Text('Défilement automatique', style: TextStyle(color: palette.text, fontWeight: FontWeight.w700)),
-                        subtitle: Text('Passer à la vidéo suivante', style: TextStyle(color: palette.textMuted, fontSize: 12)),
-                        value: _autoNext,
-                        onChanged: (value) {
-                          setState(() => _autoNext = value);
-                          widget.onAutoNext(value);
-                        },
-                      ),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: Text('Sous-titres', style: TextStyle(color: palette.text, fontWeight: FontWeight.w700)),
-                        value: ReemAudio.subtitles.value,
-                        onChanged: (value) {
-                          ReemAudio.subtitles.value = value;
-                          setState(() {});
-                        },
-                      ),
-                      if (!isMobile) ...[
-                        SwitchListTile.adaptive(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          title: Text('Couper le son', style: TextStyle(color: palette.text, fontWeight: FontWeight.w700)),
-                          value: ReemAudio.muted.value,
-                          onChanged: (value) {
-                            ReemAudio.muted.value = value;
-                            setState(() {});
-                          },
-                        ),
-                        Row(
-                          children: [
-                            Icon(Icons.volume_up_rounded, color: palette.textMuted),
-                            Expanded(
-                              child: Slider(
-                                min: 0,
-                                max: 100,
-                                value: _volume.clamp(0, 100),
+                    ),
+                    IconButton(
+                      tooltip: 'Fermer',
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(Icons.close_rounded, color: palette.textMuted),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(child: _sectionHeading('Envoyer à un ami')),
+                    if (_signedIn && _friends.length > _maxVisibleFriends)
+                      TextButton(onPressed: _openAllFriends, child: const Text('Voir tous')),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                _friendsSection(),
+                const SizedBox(height: 18),
+                _sectionHeading('Partager via'),
+                const SizedBox(height: 10),
+                _shareSection(),
+                if (_hint != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(_hint!, style: const TextStyle(color: ReemColors.primary, fontWeight: FontWeight.w600)),
+                  ),
+                const SizedBox(height: 16),
+                // Actions rapides
+                Row(
+                  children: [
+                    _quick(
+                      _favorited ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                      _favorited ? 'Enregistrée' : 'Favoris',
+                      _toggleFavorite,
+                      color: _favorited ? ReemColors.gold : null,
+                      active: _favorited,
+                    ),
+                    const SizedBox(width: 8),
+                    if (widget.onDownload != null) ...[
+                      _quick(Icons.download_rounded, 'Télécharger', () {
+                        Navigator.pop(context);
+                        widget.onDownload!();
+                      }),
+                      const SizedBox(width: 8),
+                    ],
+                    _quick(
+                      Icons.tune_rounded,
+                      'Lecture',
+                      () => setState(() => _showPlayback = !_showPlayback),
+                      color: ReemColors.primary,
+                      active: _showPlayback,
+                    ),
+                    if (!_isOwnVideo) ...[
+                      const SizedBox(width: 8),
+                      _quick(Icons.flag_outlined, 'Signaler', _report, color: ReemColors.like),
+                    ],
+                  ],
+                ),
+                // Réglages de lecture : repliés par défaut pour garder la feuille courte
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: !_showPlayback
+                      ? const SizedBox(width: double.infinity)
+                      : Container(
+                          margin: const EdgeInsets.only(top: 12),
+                          padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+                          decoration: BoxDecoration(color: palette.surfaceHigh, borderRadius: BorderRadius.circular(18)),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Vitesse', style: TextStyle(color: palette.text, fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 8),
+                              _speedSection(),
+                              const SizedBox(height: 4),
+                              SwitchListTile.adaptive(
+                                contentPadding: EdgeInsets.zero,
+                                dense: true,
+                                title: Text('Défilement automatique',
+                                    style: TextStyle(color: palette.text, fontWeight: FontWeight.w700)),
+                                value: _autoNext,
                                 onChanged: (value) {
-                                  setState(() => _volume = value);
-                                  widget.onVolume(value);
+                                  setState(() => _autoNext = value);
+                                  widget.onAutoNext(value);
                                 },
                               ),
-                            ),
-                            Text('${_volume.round()}%', style: TextStyle(color: palette.textMuted, fontSize: 12)),
-                          ],
+                              SwitchListTile.adaptive(
+                                contentPadding: EdgeInsets.zero,
+                                dense: true,
+                                title: Text('Sous-titres', style: TextStyle(color: palette.text, fontWeight: FontWeight.w700)),
+                                value: ReemAudio.subtitles.value,
+                                onChanged: (value) {
+                                  ReemAudio.subtitles.value = value;
+                                  setState(() {});
+                                },
+                              ),
+                              if (!isMobile) ...[
+                                SwitchListTile.adaptive(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  title: Text('Couper le son', style: TextStyle(color: palette.text, fontWeight: FontWeight.w700)),
+                                  value: ReemAudio.muted.value,
+                                  onChanged: (value) {
+                                    ReemAudio.muted.value = value;
+                                    setState(() {});
+                                  },
+                                ),
+                                Row(
+                                  children: [
+                                    Icon(Icons.volume_up_rounded, color: palette.textMuted),
+                                    Expanded(
+                                      child: Slider(
+                                        min: 0,
+                                        max: 100,
+                                        value: _volume.clamp(0, 100),
+                                        onChanged: (value) {
+                                          setState(() => _volume = value);
+                                          widget.onVolume(value);
+                                        },
+                                      ),
+                                    ),
+                                    Text('${_volume.round()}%', style: TextStyle(color: palette.textMuted, fontSize: 12)),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
-                      ],
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 22, bottom: 9),
-                  child: _sectionHeading('Autres actions'),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                    color: palette.surfaceHigh,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Column(
-                    children: [
-                      if (widget.onDownload != null)
-                        _actionTile(
-                          icon: Icons.download_rounded,
-                          title: 'Télécharger la vidéo',
-                          onTap: () {
-                            Navigator.pop(context);
-                            widget.onDownload!();
-                          },
-                        ),
-                      if (!_isOwnVideo)
-                        _actionTile(
-                          icon: Icons.flag_outlined,
-                          title: 'Signaler la vidéo',
-                          color: ReemColors.like,
-                          onTap: _report,
-                        ),
-                    ],
-                  ),
                 ),
               ],
             ),

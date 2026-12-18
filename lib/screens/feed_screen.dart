@@ -1952,7 +1952,7 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
         ),
         Positioned(
-          top: MediaQuery.paddingOf(context).top + 6,
+          top: MediaQuery.paddingOf(context).top - 3,
           left: 0,
           right: 0,
           child: SizedBox(
@@ -2628,7 +2628,7 @@ class _FeedScreenState extends State<FeedScreen> {
     if ((tab != 1 && tab != 3) || !_sessionManager.isAuthenticated) return body;
 
     final emptyTab = (tab == 1 ? _friendsVideos : _followingVideos).isEmpty;
-    final top = MediaQuery.paddingOf(context).top + 52;
+    final top = MediaQuery.paddingOf(context).top + 43;
     final others = [
       for (final g in _storyGroups)
         if (!g.isMe && (tab == 1 ? g.isFriend : !g.isFriend)) g,
@@ -3581,7 +3581,7 @@ class _FeedScreenState extends State<FeedScreen> {
     return Column(
       children: [
         SizedBox(
-          height: overlayTop ? MediaQuery.paddingOf(context).top + 56 : 0,
+          height: overlayTop ? MediaQuery.paddingOf(context).top + 47 : 0,
         ),
         Expanded(
           child: LayoutBuilder(

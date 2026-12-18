@@ -1963,6 +1963,38 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // Republier : petit bouton devant le @nom
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _toggleRepost,
+                        child: Container(
+                          margin: const EdgeInsets.only(right: 7),
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: _isReposted
+                                ? ReemColors.accent
+                                : Colors.black.withValues(alpha: 0.38),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: _isReposted ? ReemColors.accent : Colors.white.withValues(alpha: 0.55),
+                              width: 1,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.repeat_rounded, color: Colors.white, size: 13),
+                              if (_repostsCount > 0) ...[
+                                const SizedBox(width: 3),
+                                Text(
+                                  _formatCount(_repostsCount),
+                                  style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
                       Flexible(
                         child: Text(
                           '@${widget.video.username}',
@@ -2060,12 +2092,6 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
                 'Favoris',
                 _isFavorited ? ReemColors.gold : Colors.white,
                 onTap: _toggleFavorite,
-              ),
-              _buildActionButton(
-                Icons.repeat_rounded,
-                _formatCount(_repostsCount),
-                _isReposted ? ReemColors.accent : Colors.white,
-                onTap: _toggleRepost,
               ),
               if (widget.video.authorId != 0 &&
                   '${widget.video.authorId}' !=

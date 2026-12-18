@@ -50,6 +50,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
 
   final TextEditingController _search = TextEditingController();
   String _query = '';
+  Timer? _searchDebounce;
   bool _onlyUnread = false;
   bool _showArchived = false;
   bool _showArchivedConversations = false;
@@ -82,6 +83,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   @override
   void dispose() {
     widget.refreshSignal?.removeListener(_refreshFromNavigation);
+    _searchDebounce?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -122,6 +124,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
     });
     _publishUnread();
   }
+
+  int get _unreadMessages => _conversations.fold<int>(
+    0,
+    (sum, c) => sum + (_asInt(c['unread_count']) ?? 0),
+  );
 
   int get _unreadCount =>
       _notifications.where((n) => n['read_at'] == null).length;
@@ -733,18 +740,30 @@ class _MessagesScreenState extends State<MessagesScreen> {
             child: Row(
               children: [
                 Expanded(
-                  child: ShaderMask(
-                    shaderCallback: (rect) =>
-                        ReemColors.gradient.createShader(rect),
-                    child: const Text(
-                      'Messages',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 28,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.5,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ShaderMask(
+                        shaderCallback: (rect) =>
+                            ReemColors.gradient.createShader(rect),
+                        child: const Text(
+                          'Messages',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 30,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.8,
+                          ),
+                        ),
                       ),
-                    ),
+                      Text(
+                        _conversations.isEmpty
+                            ? 'Reste proche de ta communauté'
+                            : '${_conversations.length} discussion${_conversations.length > 1 ? 's' : ''}${_unreadMessages > 0 ? ' · $_unreadMessages non lu${_unreadMessages > 1 ? 's' : ''}' : ''}',
+                        style: TextStyle(color: context.reem.textMuted, fontSize: 12.5),
+                      ),
+                    ],
                   ),
                 ),
                 _roundAction(
@@ -1038,18 +1057,19 @@ class _MessagesScreenState extends State<MessagesScreen> {
   // ---- Discussions ----
 
   Widget _conversationFolders() => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-    child: Wrap(
-      spacing: 8,
-      runSpacing: 8,
+    padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+    child: Row(
       children: [
         _filterChip(
           'Discussions',
           !_showArchivedConversations,
           () => setState(() => _showArchivedConversations = false),
         ),
+        const SizedBox(width: 8),
         _filterChip(
-          'Archivées · ${_archivedConversations.length}',
+          _archivedConversations.isEmpty
+              ? 'Archivées'
+              : 'Archivées · ${_archivedConversations.length}',
           _showArchivedConversations,
           () => setState(() => _showArchivedConversations = true),
         ),
@@ -1110,7 +1130,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
                     child: TextField(
                       controller: _search,
-                      onChanged: (v) => setState(() => _query = v),
+                      onChanged: (v) {
+                        _searchDebounce?.cancel();
+                        _searchDebounce = Timer(
+                          const Duration(milliseconds: 220),
+                          () {
+                            if (mounted) setState(() => _query = v);
+                          },
+                        );
+                      },
                       style: TextStyle(
                         color: context.reem.text,
                         fontSize: 14.5,
@@ -1118,6 +1146,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       decoration: InputDecoration(
                         hintText: 'Rechercher une discussion',
                         isDense: true,
+                        filled: true,
+                        fillColor: context.reem.surface,
                         prefixIcon: Icon(
                           Icons.search_rounded,
                           color: context.reem.textMuted,
@@ -1140,15 +1170,15 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           vertical: 12,
                         ),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(26),
                           borderSide: BorderSide.none,
                         ),
                         enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(26),
                           borderSide: BorderSide.none,
                         ),
                         focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(26),
                           borderSide: const BorderSide(
                             color: ReemColors.primary,
                             width: 1.2,
@@ -1197,22 +1227,22 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     ),
                     child: Material(
                       color: unread > 0
-                          ? ReemColors.primary.withValues(alpha: 0.10)
-                          : context.reem.surface,
-                      borderRadius: BorderRadius.circular(20),
+                          ? ReemColors.primary.withValues(alpha: 0.12)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(22),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(22),
                         onTap: () => _openConversation(conversation),
                         onLongPress: () =>
                             _showConversationMenu(conversation, name),
                         child: Container(
                           padding: const EdgeInsets.fromLTRB(12, 11, 14, 11),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: BorderRadius.circular(22),
                             border: Border.all(
                               color: unread > 0
                                   ? ReemColors.primary.withValues(alpha: 0.35)
-                                  : context.reem.border,
+                                  : Colors.transparent,
                             ),
                           ),
                           child: Row(
@@ -1220,7 +1250,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                               _RingAvatar(
                                 url: other?['profile_photo_path']?.toString(),
                                 name: name,
-                                radius: 25,
+                                radius: 28,
                                 ring: unread > 0,
                               ),
                               const SizedBox(width: 12),
