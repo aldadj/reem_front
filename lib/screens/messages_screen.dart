@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -1788,7 +1789,7 @@ class _NewMessageSheetState extends State<_NewMessageSheet> {
       widget.inbox.fetchFriends(),
     ]);
     final merged = <int, Map<String, dynamic>>{};
-    for (final row in [...results[0], ...?results[1]]) {
+    for (final row in [...?results[0], ...?results[1]]) {
       if (row is! Map) continue;
       final user = Map<String, dynamic>.from(row);
       final id = int.tryParse('${user['id']}');
