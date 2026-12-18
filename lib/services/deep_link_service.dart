@@ -11,6 +11,7 @@ class DeepLinkService {
 
   /// Dernière vidéo demandée par un lien (null = aucune)
   static final ValueNotifier<int?> videoId = ValueNotifier<int?>(null);
+  static final ValueNotifier<int?> seriesId = ValueNotifier<int?>(null);
   static bool _started = false;
 
   static int? _idFrom(Uri? uri) {
@@ -23,20 +24,28 @@ class DeepLinkService {
     return null;
   }
 
+  static int? _seriesIdFrom(Uri? uri) => uri == null ? null : int.tryParse(uri.queryParameters['series'] ?? '');
+
   static Future<void> start() async {
     if (_started) return;
     _started = true;
     final fromPage = _idFrom(Uri.base);
     if (fromPage != null) videoId.value = fromPage;
+    final pageSeries = _seriesIdFrom(Uri.base);
+    if (pageSeries != null) seriesId.value = pageSeries;
     if (kIsWeb) return;
     try {
       final links = AppLinks();
       final first = await links.getInitialLink();
       final firstId = _idFrom(first);
       if (firstId != null) videoId.value = firstId;
+      final firstSeries = _seriesIdFrom(first);
+      if (firstSeries != null) seriesId.value = firstSeries;
       links.uriLinkStream.listen((uri) {
         final id = _idFrom(uri);
         if (id != null) videoId.value = id;
+        final series = _seriesIdFrom(uri);
+        if (series != null) seriesId.value = series;
       });
     } catch (_) {}
   }

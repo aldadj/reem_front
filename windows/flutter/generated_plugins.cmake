@@ -8,11 +8,13 @@ list(APPEND FLUTTER_PLUGIN_LIST
   connectivity_plus
   ffmpeg_kit_flutter_new_min
   firebase_core
+  flutter_secure_storage_windows
   flutter_webrtc
   livekit_client
   media_kit_libs_windows_video
   media_kit_video
   permission_handler_windows
+  record_windows
   share_plus
   url_launcher_windows
 )

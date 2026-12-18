@@ -357,6 +357,11 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
                 Divider(height: 1, color: context.reem.border),
                 tile(Icons.reply_rounded, 'Répondre', 'reply'),
+                tile(
+                  message['is_pinned'] == true ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                  message['is_pinned'] == true ? 'Désépingler' : 'Épingler dans la discussion',
+                  'pin',
+                ),
                 if (!isVideo) tile(Icons.copy_rounded, 'Copier', 'copy'),
                 if (fromMe)
                   tile(
@@ -381,10 +386,55 @@ class _ChatScreenState extends State<ChatScreen> {
       _toast('Message copié.');
     } else if (action == 'delete') {
       await _deleteMessage(message);
+    } else if (action == 'pin') {
+      await _togglePin(message);
     } else if (action.startsWith('react:')) {
       await _react(message, action.substring(6));
     }
   }
+
+  Future<void> _togglePin(Map<String, dynamic> message) async {
+    final id = int.tryParse('${message['id']}');
+    if (id == null) return;
+    final pinned = await _inbox.toggleMessagePin(id);
+    if (!mounted) return;
+    if (pinned == null) {
+      _toast('Impossible de modifier le message épinglé.');
+      return;
+    }
+    setState(() {
+      for (final item in _messages) {
+        if (item is Map && item['is_pinned'] == true) item['is_pinned'] = false;
+      }
+      final index = _messages.indexWhere((item) => item is Map && '${item['id']}' == '$id');
+      if (index >= 0) _messages[index]['is_pinned'] = pinned;
+    });
+  }
+
+  Map<String, dynamic>? get _pinnedMessage {
+    for (final item in _messages) {
+      if (item is Map && item['is_pinned'] == true && item['deleted_at'] == null) {
+        return Map<String, dynamic>.from(item);
+      }
+    }
+    return null;
+  }
+
+  Widget _pinnedBanner(Map<String, dynamic> message) => InkWell(
+    onTap: () => _jumpToMessage(message['id']),
+    child: Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      color: context.reem.surfaceHigh,
+      child: Row(children: [
+        const Icon(Icons.push_pin_rounded, color: ReemColors.primary, size: 18),
+        const SizedBox(width: 9),
+        Expanded(child: Text(_previewOf(message), maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: context.reem.text, fontSize: 13, fontWeight: FontWeight.w600))),
+        Icon(Icons.chevron_right_rounded, color: context.reem.textMuted, size: 19),
+      ]),
+    ),
+  );
 
   Future<void> _deleteMessage(Map<String, dynamic> message) async {
     final ok = await showDialog<bool>(
@@ -1023,6 +1073,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         child: Column(
           children: [
+            if (_pinnedMessage case final pinned?) _pinnedBanner(pinned),
             Expanded(
               child: Stack(
                 children: [

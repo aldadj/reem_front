@@ -73,6 +73,8 @@ class _FeedScreenState extends State<FeedScreen> {
   int _currentBottomIndex = 0;
   bool _hasOpenedMessages = false;
   bool _hasOpenedProfile = false;
+  final ValueNotifier<int> _messagesRefreshSignal = ValueNotifier<int>(0);
+  int _profileReloadVersion = 0;
   int _desktopSection = 0;
   int _mobileFeedTabIndex = 2;
   bool _isDesktopMenuOpen = false;
@@ -140,8 +142,10 @@ class _FeedScreenState extends State<FeedScreen> {
       );
     });
     DeepLinkService.videoId.addListener(_onDeepLink);
+    DeepLinkService.seriesId.addListener(_onSeriesDeepLink);
     DeepLinkService.start();
     _onDeepLink();
+    _onSeriesDeepLink();
   }
 
   void _loadSecondaryHomeData() {
@@ -176,6 +180,36 @@ class _FeedScreenState extends State<FeedScreen> {
     if (id == null) return;
     DeepLinkService.videoId.value = null; // pris en compte une seule fois
     _loadSharedVideo(id);
+  }
+
+  void _onSeriesDeepLink() {
+    final id = DeepLinkService.seriesId.value;
+    if (id == null) return;
+    DeepLinkService.seriesId.value = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openSharedSeries(id));
+  }
+
+  Future<void> _openSharedSeries(int id) async {
+    try {
+      final response = await http.get(
+        Uri.parse('${AuthService.baseUrl}/series/$id'),
+        headers: _forYouHeaders,
+      ).timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200 || !mounted) return;
+      final data = jsonDecode(response.body) as Map;
+      final rawEpisodes = data['episodes'];
+      final episodes = [for (final item in (rawEpisodes is List ? rawEpisodes : const []))
+        if (item is Map) Map<String, dynamic>.from(item)];
+      if (episodes.isEmpty || !mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => EpisodePlayerScreen(
+        title: '${data['title'] ?? 'Mini-drama'}',
+        episodes: episodes,
+        seriesId: id,
+        price: int.tryParse('${data['price_coins'] ?? 0}') ?? 0,
+        authorPhoto: data['user'] is Map ? (data['user'] as Map)['profile_photo_path']?.toString() : null,
+        authorName: data['user'] is Map ? (data['user'] as Map)['name']?.toString() : null,
+      )));
+    } catch (_) {}
   }
 
   Future<void> _loadSharedVideo(int id) async {
@@ -1624,9 +1658,10 @@ class _FeedScreenState extends State<FeedScreen> {
               child: const Text('Annuler'),
             ),
             TextButton(
-              onPressed: () {
+              onPressed: () async {
                 PushService.unregister();
-                _sessionManager.clearSession();
+                await _sessionManager.logout();
+                if (!mounted) return;
                 Navigator.of(context).pop();
                 Navigator.of(context).pushReplacement(
                   MaterialPageRoute(builder: (_) => const AuthScreen()),
@@ -1792,6 +1827,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                       child: SafeArea(
                                         bottom: false,
                                         child: MessagesScreen(
+                                          refreshSignal: _messagesRefreshSignal,
                                           onUnreadCountChanged:
                                               _updateUnreadNotificationsCount,
                                           bottomInset: 0,
@@ -1845,10 +1881,9 @@ class _FeedScreenState extends State<FeedScreen> {
       }
     } else {
       if (index == 0 || index == 1) {
-        final reselecting = _currentBottomIndex == index;
-        // Recliquer sur Accueil actualise le sous-fil déjà ouvert. En revenant
-        // d'un autre onglet, on reprend le fil « Pour toi ».
-        final tab = index == 1 ? 1 : (reselecting ? _mobileFeedTabIndex : 2);
+        // Accueil revient toujours au fil récent « Pour toi » ; Amis recharge
+        // directement les dernières vidéos des amis.
+        final tab = index == 1 ? 1 : 2;
         // On change d'abord l'écran actif : les onglets visibles en dépendent
         setState(() => _currentBottomIndex = index);
         _isFeedVisible.value = true;
@@ -1865,6 +1900,13 @@ class _FeedScreenState extends State<FeedScreen> {
         for (final visibility in _mobileTabVisibility) {
           visibility.value = false;
         }
+      }
+
+      if (index == 3 && _currentBottomIndex == 3) {
+        _messagesRefreshSignal.value++;
+      }
+      if (index == 4 && _currentBottomIndex == 4) {
+        setState(() => _profileReloadVersion++);
       }
 
       setState(() {
@@ -3188,7 +3230,7 @@ class _FeedScreenState extends State<FeedScreen> {
     final int? myId = rawId is int ? rawId : int.tryParse('$rawId');
     if (myId != null) {
       return ProfileScreen(
-        key: ValueKey('profil_$myId'),
+        key: ValueKey('profil_${myId}_$_profileReloadVersion'),
         userId: myId,
         embedded: true,
         onLogout: _logout,
@@ -3380,6 +3422,8 @@ class _FeedScreenState extends State<FeedScreen> {
   @override
   void dispose() {
     DeepLinkService.videoId.removeListener(_onDeepLink);
+    DeepLinkService.seriesId.removeListener(_onSeriesDeepLink);
+    _messagesRefreshSignal.dispose();
     _isFeedVisible.dispose();
     LiveRegistry.byUser.removeListener(_onLivesChanged);
     _visibleVideoIndex.dispose();

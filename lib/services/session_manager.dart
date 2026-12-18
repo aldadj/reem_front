@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -13,6 +15,9 @@ class SessionManager {
 
   static const String _tokenKey = 'session_token';
   static const String _userKey = 'session_user';
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
 
   String? _authToken;
   Map<String, dynamic>? _currentUser;
@@ -29,7 +34,33 @@ class SessionManager {
   Future<void> restore() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString(_tokenKey);
+      String? token;
+      if (kIsWeb) {
+        try {
+          token = await _secureStorage.read(key: _tokenKey);
+        } catch (_) {}
+        if (token == null || token.isEmpty) {
+          // Migre les anciennes sessions navigateur vers le stockage securise
+          // quand Web Crypto est disponible (HTTPS ou localhost).
+          token = prefs.getString(_tokenKey);
+          if (token != null && token.isNotEmpty) {
+            try {
+              await _secureStorage.write(key: _tokenKey, value: token);
+              await prefs.remove(_tokenKey);
+            } catch (_) {}
+          }
+        }
+      } else {
+        token = await _secureStorage.read(key: _tokenKey);
+      }
+      if (!kIsWeb && (token == null || token.isEmpty)) {
+        // Migre les anciennes sessions stockées en clair vers le Keystore.
+        token = prefs.getString(_tokenKey);
+        if (token != null && token.isNotEmpty) {
+          await _secureStorage.write(key: _tokenKey, value: token);
+          await prefs.remove(_tokenKey);
+        }
+      }
       if (token == null || token.isEmpty) return;
 
       _authToken = token;
@@ -81,14 +112,49 @@ class SessionManager {
     _save();
   }
 
+  /// Révoque le jeton actif sur le serveur avant d'effacer la copie locale.
+  Future<void> logout() async {
+    final token = _authToken;
+    if (token != null && token.isNotEmpty) {
+      try {
+        await http
+            .post(
+              Uri.parse('${AuthService.baseUrl}/logout'),
+              headers: {
+                'Authorization': 'Bearer $token',
+                'Accept': 'application/json',
+              },
+            )
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {
+        // La déconnexion locale reste disponible même hors ligne.
+      }
+    }
+    clearSession();
+  }
+
   Future<void> _save() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (_authToken == null) {
+        try {
+          await _secureStorage.delete(key: _tokenKey);
+        } catch (_) {}
         await prefs.remove(_tokenKey);
         await prefs.remove(_userKey);
       } else {
-        await prefs.setString(_tokenKey, _authToken!);
+        if (kIsWeb) {
+          try {
+            await _secureStorage.write(key: _tokenKey, value: _authToken!);
+            await prefs.remove(_tokenKey);
+          } catch (_) {
+            // Repli pour les navigateurs sans Web Crypto / contexte sÃ©curisÃ©.
+            await prefs.setString(_tokenKey, _authToken!);
+          }
+        } else {
+          await _secureStorage.write(key: _tokenKey, value: _authToken!);
+          await prefs.remove(_tokenKey);
+        }
         if (_currentUser != null) await prefs.setString(_userKey, jsonEncode(_currentUser));
       }
     } catch (_) {}

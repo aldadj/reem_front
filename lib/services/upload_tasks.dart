@@ -9,6 +9,8 @@ import 'package:http_parser/http_parser.dart';
 import '../widgets/publish_form.dart';
 import 'auth_service.dart';
 import 'session_manager.dart';
+import 'native_background_upload_stub.dart'
+    if (dart.library.io) 'native_background_upload_io.dart';
 
 /// Fichier prêt à envoyer (chemin sur mobile, octets sur le web).
 class PreparedMedia {
@@ -67,6 +69,82 @@ class UploadTasks {
 
   static bool get busy => current.value?.phase == UploadPhase.uploading;
 
+  /// Initialise le transfert natif sans dépendance au navigateur.
+  static Future<void> init() async {
+    if (kIsWeb) return;
+    await NativeBackgroundUpload.init(_handleNativeUpdate);
+  }
+
+  static String _uploadKind(String metadata) => metadata.startsWith('story') ? 'story' : 'video';
+
+  static void _handleNativeUpdate(NativeUploadEvent event) {
+    final kind = event.kind;
+    if (event.progress != null) {
+      current.value = UploadJob(
+        label: kind == 'story' ? 'Publication de la story…' : 'Publication de la vidéo…',
+        progress: event.progress!,
+      );
+      return;
+    }
+    final result = event.result;
+    if (result == null) return;
+    if (result.success) {
+      if (kind == 'video') _capturePublishedVideoId(result.body);
+      current.value = UploadJob(
+        label: kind == 'story' ? 'Publication de la story…' : 'Publication de la vidéo…',
+        progress: 1,
+        phase: UploadPhase.success,
+        message: kind == 'story' ? 'Story publiée ✓' : 'Publication réussie ✓',
+      );
+      publishedTick.value++;
+      _hideTimer?.cancel();
+      _hideTimer = Timer(const Duration(seconds: 5), () {
+        if (current.value?.phase == UploadPhase.success) current.value = null;
+      });
+    } else {
+      current.value = UploadJob(
+        label: kind == 'story' ? 'Publication de la story…' : 'Publication de la vidéo…',
+        phase: UploadPhase.error,
+        message: parsePublishError(result.error ?? ''),
+      );
+    }
+  }
+
+  static void _capturePublishedVideoId(String? body) {
+    if (body == null || body.isEmpty) return;
+    try {
+      final payload = jsonDecode(body);
+      final rawId = payload is Map && payload['video'] is Map
+          ? (payload['video'] as Map)['id']
+          : null;
+      publishedVideoId.value = int.tryParse('$rawId');
+    } catch (_) {}
+  }
+
+  static Future<NativeUploadResult> _nativeUpload({
+    required String sourcePath,
+    Uint8List? bytes,
+    required String fileName,
+    required String endpoint,
+    required String fileField,
+    required String kind,
+    required String token,
+    required Map<String, String> fields,
+    required void Function(double) onProgress,
+  }) async {
+    return NativeBackgroundUpload.upload(
+      sourcePath: sourcePath,
+      bytes: bytes,
+      fileName: fileName,
+      endpoint: '${AuthService.baseUrl}$endpoint',
+      fileField: fileField,
+      kind: kind,
+      token: token,
+      fields: fields,
+      onProgress: onProgress,
+    );
+  }
+
   static void dismiss() {
     _hideTimer?.cancel();
     _retry = null;
@@ -112,6 +190,32 @@ class UploadTasks {
             mPath = made.path;
             mBytes = made.bytes;
             mName = made.fileName ?? mName;
+          }
+
+          if (_supportsNativeBackground) {
+            final text = description.trim();
+            final fields = <String, String>{'visibility': visibility, ...extraFields};
+            if (text.isNotEmpty) {
+              fields['title'] = titleFromCaption(text);
+              fields['description'] = text;
+            }
+            final fileName = mName ?? _nameOf(mPath ?? 'video.mp4');
+            final update = await _nativeUpload(
+              sourcePath: mPath ?? '',
+              bytes: mBytes,
+              fileName: fileName,
+              endpoint: '/videos',
+              fileField: 'video',
+              kind: 'video',
+              token: token,
+              fields: fields,
+              onProgress: onProgress,
+            );
+            if (update.success) {
+              _capturePublishedVideoId(update.body);
+              return null;
+            }
+            return parsePublishError(update.error ?? '');
           }
 
           final request =
@@ -202,6 +306,28 @@ class UploadTasks {
             mPath = made.path;
             mBytes = made.bytes;
             mName = made.fileName ?? mName;
+          }
+
+          if (_supportsNativeBackground) {
+            final fields = <String, String>{};
+            if (caption != null && caption.trim().isNotEmpty) {
+              fields['caption'] = caption.trim();
+            }
+            final update = await _nativeUpload(
+              sourcePath: mPath ?? '',
+              bytes: mBytes,
+              fileName: mName ?? _nameOf(mPath ?? 'story.mp4'),
+              endpoint: '/stories',
+              fileField: 'media',
+              kind: 'story',
+              token: token,
+              fields: fields,
+              onProgress: onProgress,
+            );
+            if (update.success) {
+              return null;
+            }
+            return parsePublishError(update.error ?? '');
           }
 
           final request =
@@ -313,6 +439,11 @@ class UploadTasks {
     final parts = path.split(RegExp(r'[\\/]+'));
     return parts.isNotEmpty ? parts.last : path;
   }
+
+  static bool get _supportsNativeBackground =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   static String _mime(String name) {
     final ext = name.toLowerCase().split('.').last;

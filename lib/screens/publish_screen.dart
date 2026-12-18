@@ -313,12 +313,35 @@ class _PublishScreenState extends State<PublishScreen> {
     setState(() => _isSaving = true);
     try {
       await _player.pause();
+      final filterName = _filters[_selectedFilterIndex]['name'] as String;
+      final wholeClip = _startValue <= 250 &&
+          (_endValue - _videoDuration.inMilliseconds).abs() <= 250;
+      final canReuseOriginal = wholeClip &&
+          !_isMuted &&
+          filterName == 'Aucun' &&
+          _musicPath == null &&
+          !_cropFill &&
+          (_cropZoom - 1).abs() < 0.001 &&
+          _cropPanX.abs() < 0.001 &&
+          _cropPanY.abs() < 0.001;
+      if (canReuseOriginal) {
+        // Éviter un réencodage complet quand l'utilisateur ne modifie rien.
+        // C'est le cas courant et le fichier source est déjà prêt à téléverser.
+        if (!mounted) return;
+        setState(() {
+          _preparedVideoPath = _currentVideoPath;
+          _isFinalPreview = true;
+          _videoPosition = Duration.zero;
+          _isSaving = false;
+        });
+        return;
+      }
       final outputPath = await _videoEditService.renderVideo(
         inputPath: _currentVideoPath,
         startMilliseconds: _startValue,
         endMilliseconds: _endValue,
         muteOriginal: _isMuted,
-        filterName: _filters[_selectedFilterIndex]['name'] as String,
+        filterName: filterName,
         musicPath: _musicPath,
         cropFill: _cropFill,
         zoom: _cropZoom,

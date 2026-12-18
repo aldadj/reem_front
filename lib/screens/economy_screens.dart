@@ -710,7 +710,7 @@ class GiftSent {
 /// Feuille de cadeaux. [onSent] est appelé après un envoi réussi (le live l'utilise pour l'animer chez tous).
 Future<void> showGiftSheet(
   BuildContext context, {
-  required String targetType, // 'live' | 'video'
+  required String targetType, // 'live' | 'video' | 'series'
   required int targetId,
   required void Function(GiftSent sent) onSent,
 }) async {

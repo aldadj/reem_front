@@ -27,6 +27,7 @@ class MessagesScreen extends StatefulWidget {
 
   /// Espace réservé en bas pour la barre de navigation flottante.
   final double bottomInset;
+  final ValueListenable<int>? refreshSignal;
 
   const MessagesScreen({
     super.key,
@@ -35,6 +36,7 @@ class MessagesScreen extends StatefulWidget {
     this.mode = MessagesMode.both,
     this.onClose,
     this.onExpand,
+    this.refreshSignal,
   });
 
   @override
@@ -61,11 +63,24 @@ class _MessagesScreenState extends State<MessagesScreen> {
   @override
   void initState() {
     super.initState();
+    widget.refreshSignal?.addListener(_refreshFromNavigation);
     _loadData(showSpinner: true);
   }
 
   @override
+  void didUpdateWidget(covariant MessagesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshSignal != widget.refreshSignal) {
+      oldWidget.refreshSignal?.removeListener(_refreshFromNavigation);
+      widget.refreshSignal?.addListener(_refreshFromNavigation);
+    }
+  }
+
+  void _refreshFromNavigation() => _loadData();
+
+  @override
   void dispose() {
+    widget.refreshSignal?.removeListener(_refreshFromNavigation);
     _search.dispose();
     super.dispose();
   }
@@ -167,7 +182,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
     } else if ((type == 'like' || type == 'favorite') && videoId != null) {
       // Like / favori : uniquement la vidéo
       page = VideoViewerScreen(videoId: videoId);
-    } else if (type == 'follow' && actor is Map) {
+    } else if ((type == 'follow' || type == 'profile_view') && actor is Map) {
       final actorId = _asInt(actor['id']);
       if (actorId != null) page = ProfileScreen(userId: actorId);
     } else if (videoId != null) {
@@ -1756,8 +1771,37 @@ class _NewMessageSheetState extends State<_NewMessageSheet> {
   final TextEditingController _controller = TextEditingController();
   Timer? _debounce;
   List<dynamic> _results = [];
+  List<dynamic> _contacts = [];
+  bool _loadingContacts = true;
   bool _searching = false;
   String _lastTerm = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadContacts();
+  }
+
+  Future<void> _loadContacts() async {
+    final results = await Future.wait([
+      widget.inbox.fetchFollowingUsers(),
+      widget.inbox.fetchFriends(),
+    ]);
+    final merged = <int, Map<String, dynamic>>{};
+    for (final row in [...results[0], ...?results[1]]) {
+      if (row is! Map) continue;
+      final user = Map<String, dynamic>.from(row);
+      final id = int.tryParse('${user['id']}');
+      if (id != null) merged[id] = user;
+    }
+    if (!mounted) return;
+    setState(() {
+      _contacts = merged.values.toList()
+        ..sort((a, b) => '${a['name']}'.toLowerCase().compareTo('${b['name']}'.toLowerCase()));
+      if (_controller.text.trim().length < 2) _results = _contacts;
+      _loadingContacts = false;
+    });
+  }
 
   @override
   void dispose() {
@@ -1771,7 +1815,7 @@ class _NewMessageSheetState extends State<_NewMessageSheet> {
     final term = value.trim();
     if (term.length < 2) {
       setState(() {
-        _results = [];
+        _results = _contacts;
         _searching = false;
         _lastTerm = term;
       });
@@ -1853,7 +1897,7 @@ class _NewMessageSheetState extends State<_NewMessageSheet> {
               ),
             ),
             Expanded(
-              child: _searching
+              child: (_searching || (_loadingContacts && _controller.text.trim().length < 2))
                   ? const Center(child: CircularProgressIndicator())
                   : _results.isEmpty
                   ? Center(
@@ -1869,7 +1913,7 @@ class _NewMessageSheetState extends State<_NewMessageSheet> {
                           Text(
                             _lastTerm.length >= 2
                                 ? 'Personne trouvé(e)'
-                                : 'Tape au moins 2 lettres',
+                                : 'Aucun abonnement pour le moment',
                             style: TextStyle(color: context.reem.textMuted),
                           ),
                         ],

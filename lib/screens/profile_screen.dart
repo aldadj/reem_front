@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import '../utils/platform_helper.dart';
 import '../theme/reem_theme.dart';
 import 'chat_screen.dart';
@@ -74,11 +75,25 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
       _isLoading = false;
     }
     _loadProfile(silent: _profile != null);
+    _trackProfileVisit();
     StoryRegistry.refresh(force: false);
     // Sur son propre profil : rafraîchit en silence (nouveaux abonnés, likes...)
     _refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted && _isOwnProfile && !_isLoading) _loadProfile(silent: true);
     });
+  }
+
+  Future<void> _trackProfileVisit() async {
+    if (!_sessionManager.isAuthenticated || _isOwnProfile) return;
+    try {
+      await http.post(
+        Uri.parse('${AuthService.baseUrl}/users/${widget.userId}/profile-view'),
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer ${_sessionManager.authToken}',
+        },
+      ).timeout(const Duration(seconds: 8));
+    } catch (_) {}
   }
 
   @override

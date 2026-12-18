@@ -1159,6 +1159,7 @@ class EpisodePlayerScreen extends StatefulWidget {
     this.seriesId,
     this.price = 0,
     this.authorPhoto,
+    this.authorName,
   });
   final String title;
   final List<Map<String, dynamic>> episodes;
@@ -1166,6 +1167,7 @@ class EpisodePlayerScreen extends StatefulWidget {
   final int? seriesId;
   final int price;
   final String? authorPhoto;
+  final String? authorName;
 
   @override
   State<EpisodePlayerScreen> createState() => _EpisodePlayerScreenState();
@@ -1653,6 +1655,9 @@ class _EpisodePlayerScreenState extends State<EpisodePlayerScreen> {
                                   shadows: reemTextShadow,
                                 ),
                               ),
+                              if ((widget.authorName ?? '').trim().isNotEmpty)
+                                Text(widget.authorName!, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white60, fontSize: 11)),
                             ],
                           ),
                         ),

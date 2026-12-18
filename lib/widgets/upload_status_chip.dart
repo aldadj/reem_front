@@ -19,15 +19,32 @@ class UploadStatusHost extends StatefulWidget {
 }
 
 class _UploadStatusHostState extends State<UploadStatusHost> {
+  String? _lastError;
+
   @override
   void initState() {
     super.initState();
     UploadTasks.publishedTick.addListener(_published);
+    UploadTasks.current.addListener(_statusChanged);
+  }
+
+  void _statusChanged() {
+    final job = UploadTasks.current.value;
+    if (!mounted || job?.phase != UploadPhase.error || job?.message == _lastError) return;
+    _lastError = job?.message;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(job?.message ?? 'La publication a échoué.'),
+        action: SnackBarAction(label: 'Réessayer', onPressed: UploadTasks.retry),
+      ));
+    });
   }
 
   @override
   void dispose() {
     UploadTasks.publishedTick.removeListener(_published);
+    UploadTasks.current.removeListener(_statusChanged);
     super.dispose();
   }
 
@@ -39,27 +56,31 @@ class _UploadStatusHostState extends State<UploadStatusHost> {
       children: [
         Positioned.fill(child: widget.child),
         Positioned(
-          top: MediaQuery.paddingOf(context).top + 8,
+          top: MediaQuery.paddingOf(context).top,
           left: 0,
           right: 0,
-          child: ValueListenableBuilder<UploadJob?>(
+          child: IgnorePointer(
+            child: ValueListenableBuilder<UploadJob?>(
             valueListenable: UploadTasks.current,
             builder: (context, job, _) {
-              return AnimatedSwitcher(
-                duration: const Duration(milliseconds: 280),
-                switchInCurve: Curves.easeOutBack,
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(begin: const Offset(0, -1), end: Offset.zero).animate(animation),
-                    child: child,
-                  ),
+              if (job == null) return const SizedBox.shrink();
+              final color = switch (job.phase) {
+                UploadPhase.uploading => ReemColors.accent,
+                UploadPhase.success => const Color(0xFF3DDC84),
+                UploadPhase.error => const Color(0xFFFF5470),
+              };
+              return SizedBox(
+                height: 2,
+                child: LinearProgressIndicator(
+                  value: job.phase == UploadPhase.uploading
+                      ? (job.progress <= 0.01 ? null : job.progress)
+                      : 1,
+                  color: color,
+                  backgroundColor: Colors.transparent,
                 ),
-                child: job == null
-                    ? const SizedBox.shrink(key: ValueKey('none'))
-                    : Center(key: ValueKey(job.phase), child: _Pill(job: job)),
               );
             },
+            ),
           ),
         ),
       ],

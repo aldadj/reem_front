@@ -1633,8 +1633,10 @@ class _UploadScreenState extends State<UploadScreen>
       );
       // Couleurs, flou, zoom, vignette et grain : l'aperçu se met à jour seul quand on règle un curseur
       final basePreview = preview;
-      return RepaintBoundary(
-        child: ValueListenableBuilder<ReemLook>(
+      // Le flux caméra est une texture native. L'enfermer dans un calque raster
+      // mis en cache peut figer/noircir la texture après plusieurs changements
+      // de ColorFilter sur certains appareils Android.
+      return ValueListenableBuilder<ReemLook>(
           valueListenable: _lookN,
           builder: (_, look, __) => ReemLookView(
             look: look,
@@ -1642,7 +1644,6 @@ class _UploadScreenState extends State<UploadScreen>
             applySpatial: !kIsWeb,
             child: basePreview,
           ),
-        ),
       );
     }
 

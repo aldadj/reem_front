@@ -155,6 +155,19 @@ class InboxService {
     return null;
   }
 
+  Future<bool?> toggleMessagePin(int id) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$_base/messages/$id/pin'),
+        headers: _headers(),
+      );
+      if (response.statusCode == 200) {
+        return (jsonDecode(response.body) as Map)['is_pinned'] == true;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<List<dynamic>> searchUsers(String term) async {
     try {
       final response = await http.get(
@@ -206,6 +219,17 @@ class InboxService {
         return jsonDecode(response.body) as List<dynamic>;
     } catch (_) {}
     return null;
+  }
+
+  Future<List<dynamic>> fetchFollowingUsers() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$_base/users/following'),
+        headers: _headers(),
+      );
+      if (response.statusCode == 200) return jsonDecode(response.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
   }
 
   /// Envoie une vidéo à un ami dans la messagerie REEM

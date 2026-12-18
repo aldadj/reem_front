@@ -4,11 +4,13 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   ffmpeg_kit_flutter_new_min
+  flutter_secure_storage_linux
   flutter_webrtc
   gtk
   livekit_client
   media_kit_libs_linux
   media_kit_video
+  record_linux
   url_launcher_linux
 )
 
