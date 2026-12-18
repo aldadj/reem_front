@@ -9,10 +9,13 @@ import '../theme/reem_theme.dart';
 const double kReemNavHeight = 66;
 const double kReemNavBottomGap = 0;
 
+/// Espace ajouté sous les boutons : la barre monte un peu, plus facile à atteindre du pouce.
+const double kReemNavLift = 9;
+
 /// Hauteur totale de la barre posée en bas. L'écran qui la contient la place sous son contenu
 /// (Column), donc le contenu s'arrête où la barre commence : plus rien de visible derrière.
 double reemNavInset(BuildContext context) {
-  return kReemNavHeight + kReemNavBottomGap + MediaQuery.paddingOf(context).bottom;
+  return kReemNavHeight + kReemNavBottomGap + kReemNavLift + MediaQuery.paddingOf(context).bottom;
 }
 
 /// Permet de cacher la barre (par exemple quand les commentaires d'une vidéo sont ouverts).
@@ -126,7 +129,7 @@ class ReemNavBar extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Center(child: inner),
-          SizedBox(height: bottomSafe),
+          SizedBox(height: bottomSafe + kReemNavLift),
         ],
       ),
     );

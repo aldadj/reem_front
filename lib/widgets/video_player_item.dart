@@ -1751,7 +1751,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
           final keyboard = view.viewInsets.bottom;
           // Espace sous cette zone (barre du bas) : le clavier ne gêne qu'à partir de là
           final belowGap = widget.isFeedItem
-              ? kReemNavHeight + 2.5 + view.viewPadding.bottom
+              ? kReemNavHeight + kReemNavLift + 2.5 + view.viewPadding.bottom
               : 0.0;
           final lift = math.max(0.0, keyboard - belowGap);
           final baseHeight = math.min(
@@ -1963,12 +1963,28 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Republier : petit bouton devant le @nom
+                      Flexible(
+                        child: Text(
+                          '@${widget.video.username}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                            shadows: reemTextShadow,
+                          ),
+                        ),
+                      ),
+                      UserBadges(
+                        verified: widget.video.isAuthorVerified,
+                        creator: widget.video.isAuthorCreator,
+                      ),
+                      // Republier : petit bouton après le @nom
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: _toggleRepost,
                         child: Container(
-                          margin: const EdgeInsets.only(right: 7),
+                          margin: const EdgeInsets.only(left: 7),
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                           decoration: BoxDecoration(
                             color: _isReposted
@@ -1994,22 +2010,6 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
                             ],
                           ),
                         ),
-                      ),
-                      Flexible(
-                        child: Text(
-                          '@${widget.video.username}',
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16,
-                            shadows: reemTextShadow,
-                          ),
-                        ),
-                      ),
-                      UserBadges(
-                        verified: widget.video.isAuthorVerified,
-                        creator: widget.video.isAuthorCreator,
                       ),
                     ],
                   ),
