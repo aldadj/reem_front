@@ -145,6 +145,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   String _previewOf(Map last) {
     if (last['deleted_at'] != null) return 'Message supprimé';
     final body = '${last['body'] ?? ''}';
+    if (body.startsWith('REEM_AUDIO:')) return '🎤 Message vocal';
     return body.startsWith('REEM_VIDEO:') ? '🎬 Vidéo' : body;
   }
 

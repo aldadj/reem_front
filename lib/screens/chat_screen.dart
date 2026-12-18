@@ -1,7 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
+import '../services/voice_file.dart';
+import '../widgets/voice_bubble.dart';
 import '../widgets/story_ring.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -127,6 +132,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   bool _isLoading = true;
   bool _isSending = false;
+  final AudioRecorder _rec = AudioRecorder();
+  bool _recording = false;
+  int _recSeconds = 0;
+  Timer? _recTimer;
   int? _conversationId;
   List<dynamic> _messages = [];
   String? _otherUserName;
@@ -155,6 +164,8 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _recTimer?.cancel();
+    _rec.dispose();
     _messageController.dispose();
     _highlightTimer?.cancel();
     _showDown.dispose();
@@ -264,6 +275,126 @@ class _ChatScreenState extends State<ChatScreen> {
     if (mounted) setState(() => _isSending = false);
   }
 
+  // ---------------------------------------------------------------------------
+  // MESSAGES VOCAUX
+  // ---------------------------------------------------------------------------
+
+  Future<void> _startRecording() async {
+    if (_conversationId == null || _isSending || _recording) return;
+    try {
+      if (!await _rec.hasPermission()) {
+        _toast('Autorise le micro pour envoyer un vocal.');
+        return;
+      }
+      var path = '';
+      if (!kIsWeb) {
+        final dir = await getTemporaryDirectory();
+        path = '${dir.path}/vocal_${DateTime.now().millisecondsSinceEpoch}.wav';
+      }
+      await _rec.start(
+        RecordConfig(
+          encoder: kIsWeb ? AudioEncoder.opus : AudioEncoder.wav,
+          sampleRate: 16000,
+          numChannels: 1,
+        ),
+        path: path,
+      );
+      HapticFeedback.mediumImpact();
+      if (!mounted) return;
+      setState(() {
+        _recording = true;
+        _recSeconds = 0;
+      });
+      _recTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        setState(() => _recSeconds++);
+        if (_recSeconds >= 120) _stopRecording(send: true);
+      });
+    } catch (_) {
+      _toast('Micro indisponible.');
+    }
+  }
+
+  Future<void> _stopRecording({required bool send}) async {
+    if (!_recording) return;
+    _recTimer?.cancel();
+    final secs = _recSeconds;
+    if (mounted) setState(() => _recording = false);
+    String? path;
+    try {
+      path = await _rec.stop();
+    } catch (_) {}
+    if (!send || path == null || path.isEmpty) return;
+    if (secs < 1) {
+      _toast('Vocal trop court.');
+      return;
+    }
+    await _sendVoice(path, secs);
+  }
+
+  Future<void> _sendVoice(String path, int secs) async {
+    if (_conversationId == null) return;
+    setState(() => _isSending = true);
+    try {
+      final bytes = await readRecordedBytes(path);
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('${AuthService.baseUrl}/conversations/$_conversationId/voice'),
+      )
+        ..headers['Authorization'] = 'Bearer ${_sessionManager.authToken}'
+        ..headers['Accept'] = 'application/json'
+        ..fields['duration_seconds'] = '${secs.clamp(1, 120)}'
+        ..files.add(http.MultipartFile.fromBytes(
+          'audio',
+          bytes,
+          filename: kIsWeb ? 'vocal.webm' : 'vocal.wav',
+        ));
+      final streamed = await request.send().timeout(const Duration(seconds: 60));
+      final res = await http.Response.fromStream(streamed);
+      if (res.statusCode == 201 && mounted) {
+        setState(() => _messages.add(jsonDecode(res.body)));
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+      } else {
+        _toast('Vocal non envoyé. Réessaie.');
+      }
+    } catch (_) {
+      _toast('Vocal non envoyé. Vérifie ta connexion.');
+    }
+    if (mounted) setState(() => _isSending = false);
+  }
+
+  Widget _recordingBar() {
+    final m = _recSeconds ~/ 60;
+    final s = (_recSeconds % 60).toString().padLeft(2, '0');
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.only(left: 4, right: 16),
+      decoration: BoxDecoration(
+        color: context.reem.surface,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: ReemColors.like.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: () => _stopRecording(send: false),
+            icon: const Icon(Icons.delete_outline_rounded, color: ReemColors.like),
+            tooltip: 'Annuler',
+          ),
+          Container(width: 9, height: 9, decoration: const BoxDecoration(color: ReemColors.like, shape: BoxShape.circle)),
+          const SizedBox(width: 8),
+          Text('$m:$s', style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w800, fontSize: 15)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('Enregistrement… touche ➤ pour envoyer',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: context.reem.textMuted, fontSize: 12.5)),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _toast(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(
@@ -291,6 +422,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (message['deleted_at'] != null) return 'Message supprimé';
     final body = '${message['body'] ?? ''}';
     if (body.startsWith('REEM_VIDEO:')) return '🎬 Vidéo partagée';
+    if (body.startsWith('REEM_AUDIO:')) return '🎤 Message vocal';
     return body;
   }
 
@@ -713,6 +845,19 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _buildMessageContent(String body, bool fromMe) {
     final textColor = fromMe ? Colors.white : context.reem.text;
     const marker = 'REEM_VIDEO:';
+
+    if (body.startsWith('REEM_AUDIO:')) {
+      try {
+        final d = jsonDecode(body.substring(11)) as Map<String, dynamic>;
+        return VoiceBubble(
+          url: '${d['audio_url']}',
+          seconds: int.tryParse('${d['duration_seconds']}') ?? 0,
+          fromMe: fromMe,
+        );
+      } catch (_) {
+        return Text('🎤 Message vocal', style: TextStyle(color: textColor, fontSize: 15));
+      }
+    }
 
     if (!body.startsWith(marker)) {
       return Text(
@@ -1175,7 +1320,7 @@ class _ChatScreenState extends State<ChatScreen> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Expanded(
-              child: Container(
+              child: _recording ? _recordingBar() : Container(
                 decoration: BoxDecoration(
                   color: context.reem.surface,
                   borderRadius: BorderRadius.circular(26),
@@ -1203,18 +1348,15 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             const SizedBox(width: 8),
             GestureDetector(
-              onTap: canSend ? _sendMessage : null,
+              onTap: _isSending ? null : (_recording ? () => _stopRecording(send: true) : (canSend ? _sendMessage : _startRecording)),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  gradient: canSend || _isSending ? ReemColors.gradient : null,
-                  color: canSend || _isSending
-                      ? null
-                      : context.reem.surfaceHigh,
+                  gradient: ReemColors.gradient,
                   shape: BoxShape.circle,
-                  boxShadow: canSend
+                  boxShadow: (canSend || _recording)
                       ? [
                           BoxShadow(
                             color: ReemColors.primary.withValues(alpha: 0.45),
@@ -1233,8 +1375,8 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                       )
                     : Icon(
-                        Icons.send_rounded,
-                        color: canSend ? Colors.white : context.reem.textMuted,
+                        (canSend || _recording) ? Icons.send_rounded : Icons.mic_rounded,
+                        color: Colors.white,
                         size: 22,
                       ),
               ),
