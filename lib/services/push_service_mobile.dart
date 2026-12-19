@@ -41,7 +41,7 @@ class PushService {
         );
 
         await _local.initialize(
-          const InitializationSettings(
+          settings: const InitializationSettings(
             android: AndroidInitializationSettings('@mipmap/ic_launcher'),
             iOS: DarwinInitializationSettings(),
           ),
@@ -74,10 +74,10 @@ class PushService {
           if (defaultTargetPlatform == TargetPlatform.iOS) return;
 
           _local.show(
-            message.hashCode,
-            notification.title ?? 'REEM',
-            notification.body ?? '',
-            const NotificationDetails(
+            id: message.hashCode,
+            title: notification.title ?? 'REEM',
+            body: notification.body ?? '',
+            notificationDetails: const NotificationDetails(
               android: AndroidNotificationDetails(
                 'reem_default',
                 'Notifications REEM',
