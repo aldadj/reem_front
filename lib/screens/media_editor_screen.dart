@@ -27,6 +27,7 @@ import '../services/web_media.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
 import '../widgets/clip_timeline.dart';
+import '../widgets/trim_strip.dart';
 import '../widgets/music_lane.dart';
 import 'publish_details_screen.dart';
 import '../services/pending_sound.dart';
@@ -48,6 +49,7 @@ class _Clip {
     this.aspect,
     this.bytes,
     this.url,
+    this.speed = 1.0,
     List<ImageProvider>? frames,
   }) : frames = frames ?? const [];
 
@@ -63,7 +65,51 @@ class _Clip {
   final String? url; // navigateur : adresse blob: pour la lecture
   List<ImageProvider> frames; // images de la bande de la ligne de montage
 
+  double speed; // 0,3 à 3 (vidéos seulement)
+
   double get lengthMs => endMs - startMs;
+
+  /// Durée dans la vidéo montée (la vitesse change la durée)
+  double get outMs => isImage ? lengthMs : lengthMs / speed;
+}
+
+/// Photo de l'état du montage, pour annuler / rétablir
+class _ClipState {
+  _ClipState(this.clip)
+      : start = clip.startMs,
+        end = clip.endMs,
+        speed = clip.speed;
+  final _Clip clip;
+  final double start;
+  final double end;
+  final double speed;
+}
+
+class _Snap {
+  _Snap({
+    required this.clips,
+    required this.sel,
+    required this.look,
+    required this.cropFill,
+    required this.zoom,
+    required this.panX,
+    required this.panY,
+    required this.origVol,
+    required this.musicVol,
+  });
+  final List<_ClipState> clips;
+  final int sel;
+  final ReemLook look;
+  final bool cropFill;
+  final double zoom;
+  final double panX;
+  final double panY;
+  final double origVol;
+  final double musicVol;
+
+  String get signature =>
+      '${clips.map((c) => '${c.clip.id}:${c.start.round()}:${c.end.round()}:${c.speed}').join('|')}'
+      '#${jsonEncode(look.toJson())}#$cropFill:$zoom:$panX:$panY#$origVol:$musicVol';
 }
 
 /// Éditeur façon TikTok / CapCut : aperçu, ligne de clips (couper, déplacer, supprimer, ajouter),
@@ -134,7 +180,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   // Les services de montage lisent ce filtre : il porte tout le look (intensité, effets, ajustements)
   ReemFilter get _filter => _look.asFilter;
   _Clip? get _clip => _clips.isEmpty ? null : _clips[_sel.clamp(0, _clips.length - 1)];
-  double get _totalMs => _clips.fold(0.0, (sum, c) => sum + c.lengthMs);
+  double get _totalMs => _clips.fold(0.0, (sum, c) => sum + c.outMs);
 
   @override
   void initState() {
@@ -205,7 +251,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   double _offsetMs(int index) {
     var total = 0.0;
     for (var i = 0; i < index && i < _clips.length; i++) {
-      total += _clips[i].lengthMs;
+      total += _clips[i].outMs;
     }
     return total;
   }
@@ -225,7 +271,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   double _timelineNowMs() {
     final clip = _clip;
     if (clip == null) return 0;
-    final inClip = clip.isImage ? 0.0 : (_playhead.value - clip.startMs).clamp(0.0, clip.lengthMs).toDouble();
+    final inClip = clip.isImage ? 0.0 : (_playhead.value - clip.startMs).clamp(0.0, clip.lengthMs).toDouble() / clip.speed;
     return _offsetMs(_sel) + inClip;
   }
 
@@ -495,6 +541,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     await _player.open(Media(source), play: false);
     await _player.setPlaylistMode(PlaylistMode.single);
     await _player.setVolume(_origVol * 100);
+    await _player.setRate(clip.speed);
     await _player.seek(Duration(milliseconds: clip.startMs.round()));
     await _player.play();
   }
@@ -504,6 +551,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       _toast('Il faut garder au moins un clip.');
       return;
     }
+    _pushHistory();
     final selectedId = _clip?.id;
     setState(() => _clips.removeAt(index));
     final newIndex = _clips.indexWhere((c) => c.id == selectedId);
@@ -514,6 +562,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   void _moveSelected(int direction) {
     final target = _sel + direction;
     if (target < 0 || target >= _clips.length) return;
+    _pushHistory();
     setState(() {
       final moved = _clips.removeAt(_sel);
       _clips.insert(target, moved);
@@ -543,8 +592,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       aspect: clip.aspect,
       bytes: clip.bytes,
       url: clip.url,
+      speed: clip.speed,
       frames: clip.frames,
     );
+    _pushHistory();
     setState(() {
       clip.endMs = position;
       _clips.insert(_sel + 1, second);
@@ -566,8 +617,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       aspect: clip.aspect,
       bytes: clip.bytes,
       url: clip.url,
+      speed: clip.speed,
       frames: clip.frames,
     );
+    _pushHistory();
     setState(() => _clips.insert(_sel + 1, copy));
   }
 
@@ -608,7 +661,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     if (clip == null || clip.isImage) return;
     _playhead.value = ms;
     _player.seek(Duration(milliseconds: ms.round()));
-    _seekMusicTo(_offsetMs(_sel) + (ms - clip.startMs));
+    _seekMusicTo(_offsetMs(_sel) + (ms - clip.startMs) / clip.speed);
   }
 
   void _onPosition(Duration position) {
@@ -784,7 +837,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       return await _service.renderTimeline(
         clips: [
           for (final c in _clips)
-            ClipSpec(path: c.path, isImage: c.isImage, startMs: c.startMs, endMs: c.endMs),
+            ClipSpec(path: c.path, isImage: c.isImage, startMs: c.startMs, endMs: c.endMs, speed: c.speed),
         ],
         muteOriginal: _muted,
         filter: _filter,
@@ -883,7 +936,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       };
     } else {
       final specs = [
-        for (final c in _clips) ClipSpec(path: c.path, isImage: c.isImage, startMs: c.startMs, endMs: c.endMs),
+        for (final c in _clips) ClipSpec(path: c.path, isImage: c.isImage, startMs: c.startMs, endMs: c.endMs, speed: c.speed),
       ];
       prepare = () async {
         final out = await service.renderTimeline(
@@ -986,7 +1039,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       );
     } else {
       final specs = [
-        for (final c in _clips) ClipSpec(path: c.path, isImage: c.isImage, startMs: c.startMs, endMs: c.endMs),
+        for (final c in _clips) ClipSpec(path: c.path, isImage: c.isImage, startMs: c.startMs, endMs: c.endMs, speed: c.speed),
       ];
       UploadTasks.publishStory(
         prepare: () async {
@@ -1244,13 +1297,13 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  _sideTool(Icons.content_cut_rounded, 'Couper', _showTrimSheet),
-                  _sideTool(Icons.crop_rotate_rounded, 'Recadrer', _showCropSheet, active: _cropFill),
-                  _sideTool(Icons.auto_awesome_rounded, 'Filtres', () => _openLookSheet(0), active: _look.filterIndex != 0),
-                  _sideTool(Icons.blur_on_rounded, 'Effets', () => _openLookSheet(1), active: !_look.effects.isNone),
-                  _sideTool(Icons.tune_rounded, 'Réglages', () => _openLookSheet(2), active: !_look.adjust.isNone),
+                  _sideTool(Icons.content_cut_rounded, 'Couper', () => _tracked(_showTrimSheet)),
+                  _sideTool(Icons.crop_rotate_rounded, 'Recadrer', () => _tracked(_showCropSheet), active: _cropFill),
+                  _sideTool(Icons.auto_awesome_rounded, 'Filtres', () => _tracked(() => _openLookSheet(0)), active: _look.filterIndex != 0),
+                  _sideTool(Icons.blur_on_rounded, 'Effets', () => _tracked(() => _openLookSheet(1)), active: !_look.effects.isNone),
+                  _sideTool(Icons.tune_rounded, 'Réglages', () => _tracked(() => _openLookSheet(2)), active: !_look.adjust.isNone),
                   _sideTool(Icons.library_music_rounded, 'Sons', _openMusicLibrary, active: _hasMusic),
-                  _sideTool(Icons.volume_up_rounded, 'Volume', _showMixerSheet, active: _hasMusic || _muted),
+                  _sideTool(Icons.volume_up_rounded, 'Volume', () => _tracked(_showMixerSheet), active: _hasMusic || _muted),
                 ],
               ),
             ),
@@ -1402,9 +1455,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
               final clip = _clip;
               var elapsed = 0.0;
               for (var i = 0; i < _sel && i < _clips.length; i++) {
-                elapsed += _clips[i].lengthMs;
+                elapsed += _clips[i].outMs;
               }
-              if (clip != null) elapsed += (head - clip.startMs).clamp(0.0, clip.lengthMs).toDouble();
+              if (clip != null) elapsed += (head - clip.startMs).clamp(0.0, clip.lengthMs).toDouble() / clip.speed;
               return Padding(
                 padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
                 child: Row(
@@ -1428,6 +1481,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                       style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
                     ),
                     const Spacer(),
+                    _histButton(Icons.undo_rounded, _undoStack.isNotEmpty ? _undo : null),
+                    const SizedBox(width: 6),
+                    _histButton(Icons.redo_rounded, _redoStack.isNotEmpty ? _redo : null),
+                    const SizedBox(width: 10),
                     Text(
                       '${_clips.length} clip${_clips.length > 1 ? 's' : ''}',
                       style: const TextStyle(color: ReemColors.textMuted, fontSize: 12),
@@ -1437,6 +1494,12 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
               );
             },
           ),
+          // Barre de découpe : poignées larges, collées au doigt, mode précis en glissant le doigt hors de la bande
+          if (_clip != null && !_clip!.isImage)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+              child: _trimStrip(_clip!),
+            ),
           ValueListenableBuilder<double>(
             valueListenable: _playhead,
             builder: (context, head, _) => ClipTimeline(
@@ -1445,6 +1508,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
               playheadMs: head,
               adding: _adding,
               minClipMs: _minClipMs,
+              showHandles: false,
               onSelect: _selectClip,
               onTrim: _onTrimDrag,
               onTrimEnd: _onTrimEnd,
@@ -1473,6 +1537,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
               padding: const EdgeInsets.symmetric(horizontal: 10),
               children: [
                 _clipTool(Icons.vertical_split_rounded, 'Scinder', _splitAtPlayhead),
+                _clipTool(Icons.speed_rounded, 'Vitesse${(_clip != null && _clip!.speed != 1.0) ? ' ${_speedLabel(_clip!.speed)}' : ''}', (_clip == null || _clip!.isImage) ? null : () => _tracked(_showSpeedSheet)),
                 _clipTool(Icons.delete_outline_rounded, 'Supprimer', () => _removeClip(_sel)),
                 _clipTool(Icons.copy_rounded, 'Dupliquer', _duplicateSelected),
                 _clipTool(Icons.arrow_back_rounded, 'Avant', _sel > 0 ? () => _moveSelected(-1) : null),
@@ -1480,6 +1545,216 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // ANNULER / RÉTABLIR
+  // ---------------------------------------------------------------------------
+
+  final List<_Snap> _undoStack = [];
+  final List<_Snap> _redoStack = [];
+  _Snap? _stripBefore;
+
+  _Snap _takeSnap() => _Snap(
+        clips: [for (final c in _clips) _ClipState(c)],
+        sel: _sel,
+        look: _look,
+        cropFill: _cropFill,
+        zoom: _zoom,
+        panX: _panX,
+        panY: _panY,
+        origVol: _origVol,
+        musicVol: _musicVol,
+      );
+
+  /// À appeler juste avant une modification
+  void _pushHistory([_Snap? before]) {
+    _undoStack.add(before ?? _takeSnap());
+    if (_undoStack.length > 60) _undoStack.removeAt(0);
+    _redoStack.clear();
+  }
+
+  /// Ouvre un panneau de réglage ; si quelque chose a changé à sa fermeture, on le range dans l'historique
+  Future<void> _tracked(Future<void> Function() action) async {
+    final before = _takeSnap();
+    await action();
+    if (!mounted) return;
+    if (before.signature != _takeSnap().signature) {
+      setState(() => _pushHistory(before));
+    }
+  }
+
+  Future<void> _applySnap(_Snap snap) async {
+    final selId = snap.clips.isEmpty ? null : snap.clips[snap.sel.clamp(0, snap.clips.length - 1)].clip.id;
+    setState(() {
+      _clips
+        ..clear()
+        ..addAll(snap.clips.map((st) {
+          st.clip.startMs = st.start;
+          st.clip.endMs = st.end;
+          st.clip.speed = st.speed;
+          return st.clip;
+        }));
+      _cropFill = snap.cropFill;
+      _zoom = snap.zoom;
+      _panX = snap.panX;
+      _panY = snap.panY;
+      _origVol = snap.origVol;
+      _musicVol = snap.musicVol;
+    });
+    _lookN.value = snap.look;
+    _player.setVolume(_origVol * 100);
+    _musicPlayer?.setVolume(_musicVol * 100);
+    final idx = _clips.indexWhere((c) => c.id == selId);
+    await _selectClip(idx >= 0 ? idx : 0);
+  }
+
+  Future<void> _undo() async {
+    if (_undoStack.isEmpty) return;
+    final current = _takeSnap();
+    final snap = _undoStack.removeLast();
+    _redoStack.add(current);
+    await _applySnap(snap);
+    HapticFeedback.selectionClick();
+  }
+
+  Future<void> _redo() async {
+    if (_redoStack.isEmpty) return;
+    final current = _takeSnap();
+    final snap = _redoStack.removeLast();
+    _undoStack.add(current);
+    await _applySnap(snap);
+    HapticFeedback.selectionClick();
+  }
+
+  Widget _histButton(IconData icon, VoidCallback? onTap) {
+    final on = onTap != null;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: on ? Colors.white12 : Colors.white10,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, size: 18, color: on ? Colors.white : Colors.white24),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // DÉCOUPE (TrimStrip)
+  // ---------------------------------------------------------------------------
+
+  Widget _trimStrip(_Clip clip, {VoidCallback? onChanged}) {
+    return TrimStrip(
+      key: ValueKey('trim_${clip.id}'),
+      sourceMs: clip.sourceMs,
+      startMs: clip.startMs,
+      endMs: clip.endMs,
+      frames: clip.frames,
+      playhead: _playhead,
+      minMs: _minClipMs,
+      onScrubStart: () {
+        _stripBefore = _takeSnap();
+        if (_player.state.playing) _player.pause();
+        _musicPlayer?.pause();
+      },
+      onScrub: (ms, isStart) {
+        // Aucun montage pendant le glissement : on déplace seulement l'image affichée (au plus toutes les 90 ms)
+        _playhead.value = ms;
+        final now = DateTime.now().microsecondsSinceEpoch;
+        if (now - _lastTrimSeekUs >= 90000) {
+          _lastTrimSeekUs = now;
+          _player.seek(Duration(milliseconds: ms.round()));
+        }
+      },
+      onCommit: (start, end, movedStart) {
+        final before = _stripBefore;
+        _stripBefore = null;
+        final changed = (start - clip.startMs).abs() > 1 || (end - clip.endMs).abs() > 1;
+        if (changed && before != null) _pushHistory(before);
+        setState(() {
+          clip.startMs = start;
+          clip.endMs = end;
+        });
+        onChanged?.call();
+        final idx = _clips.indexOf(clip);
+        if (idx == _sel) {
+          _seekMusicTo(_offsetMs(idx));
+          _player.seek(Duration(milliseconds: start.round()));
+          _player.play();
+        }
+      },
+      onSeek: _seekTo,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // VITESSE
+  // ---------------------------------------------------------------------------
+
+  String _speedLabel(double v) {
+    final t = v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+    return '${t}x';
+  }
+
+  Future<void> _showSpeedSheet() {
+    final clip = _clip;
+    if (clip == null || clip.isImage) return Future.value();
+    const speeds = [0.3, 0.5, 1.0, 1.5, 2.0, 3.0];
+    return _showSheet(
+      title: 'Vitesse du clip',
+      builder: (setSheet) => Column(
+        children: [
+          Row(
+            children: [
+              for (final v in speeds)
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() => clip.speed = v);
+                      _player.setRate(v);
+                      _seekMusicTo(_timelineNowMs());
+                      setSheet(() {});
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        gradient: clip.speed == v ? ReemColors.gradient : null,
+                        color: clip.speed == v ? null : Colors.white10,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Center(
+                        child: Text(
+                          _speedLabel(v),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Durée dans ta vidéo : ${_fmt(clip.outMs)}',
+            style: const TextStyle(color: ReemColors.textMuted, fontSize: 12),
+          ),
+          if (kIsWeb)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Sur navigateur, la vitesse s\'applique à l\'aperçu ; l\'export la prend en compte sur l\'application mobile / PC.',
+                style: TextStyle(color: ReemColors.accent, fontSize: 11.5),
+              ),
+            ),
         ],
       ),
     );
@@ -1710,28 +1985,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                 Text(_fmt(clip.endMs), style: const TextStyle(color: Colors.white70)),
               ],
             ),
-            RangeSlider(
-              min: 0,
-              max: clip.sourceMs,
-              values: RangeValues(clip.startMs.clamp(0, clip.sourceMs), clip.endMs.clamp(0, clip.sourceMs)),
-              activeColor: ReemColors.primary,
-              onChanged: (values) {
-                var start = values.start;
-                var end = values.end;
-                if (end - start < _minClipMs) {
-                  if (start != clip.startMs) {
-                    start = (end - _minClipMs).clamp(0, clip.sourceMs);
-                  } else {
-                    end = (start + _minClipMs).clamp(0, clip.sourceMs);
-                  }
-                }
-                both(() {
-                  clip.startMs = start;
-                  clip.endMs = end;
-                });
-              },
-              onChangeEnd: (values) => _player.seek(Duration(milliseconds: clip.startMs.round())),
-            ),
+            _trimStrip(clip, onChanged: () => setSheet(() {})),
+            const SizedBox(height: 6),
             Text(
               'Durée d\'origine : ${_fmt(clip.sourceMs)}',
               style: const TextStyle(color: ReemColors.textMuted, fontSize: 12),

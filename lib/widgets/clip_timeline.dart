@@ -41,6 +41,7 @@ class ClipTimeline extends StatefulWidget {
     this.adding = false,
     this.minClipMs = 500,
     this.lane,
+    this.showHandles = true,
   });
 
   final List<TimelineClip> clips;
@@ -53,6 +54,9 @@ class ClipTimeline extends StatefulWidget {
   final VoidCallback onAdd;
   final bool adding;
   final double minClipMs;
+
+  /// false : les poignées des vidéos sont retirées (le découpage se fait dans la barre TrimStrip)
+  final bool showHandles;
 
   /// Piste placée sous les clips, à la même échelle (ex. la musique)
   final Widget? lane;
@@ -211,6 +215,7 @@ class _ClipTimelineState extends State<ClipTimeline> {
                 ),
               ),
               // Poignée de gauche : ignorer le début
+              if (widget.showHandles || clip.isImage)
               Positioned(
                 left: -12,
                 top: 0,
@@ -226,6 +231,7 @@ class _ClipTimelineState extends State<ClipTimeline> {
                 ),
               ),
               // Poignée de droite : ignorer la fin
+              if (widget.showHandles || clip.isImage)
               Positioned(
                 right: -12,
                 top: 0,

@@ -10,14 +10,19 @@ import 'reem_filters.dart';
 /// Un morceau de la ligne de montage : une vidéo (coupée entre [startMs] et [endMs])
 /// ou une photo affichée pendant [endMs] - [startMs].
 class ClipSpec {
-  const ClipSpec({required this.path, required this.isImage, required this.startMs, required this.endMs});
+  const ClipSpec({required this.path, required this.isImage, required this.startMs, required this.endMs, this.speed = 1.0});
 
   final String path;
   final bool isImage;
   final double startMs;
   final double endMs;
 
+  final double speed; // 0,3 à 3 (1 = normal) ; ignoré pour les photos
+
   double get durationMs => endMs - startMs;
+
+  /// Durée dans la vidéo finale (après changement de vitesse)
+  double get outMs => isImage ? durationMs : durationMs / speed.clamp(0.3, 3.0);
 }
 
 class VideoEditService {
@@ -450,6 +455,22 @@ class VideoEditService {
 
   /// Assemble les morceaux dans l'ordre : chacun est coupé, recadré et filtré,
   /// puis tout est collé bout à bout. La musique (facultative) remplace le son.
+  // atempo n'accepte que 0,5 à 2 : on enchaîne deux filtres pour 0,3x et 3x
+  String _atempoChain(double speed) {
+    final parts = <String>[];
+    var remaining = speed;
+    while (remaining > 2.0) {
+      parts.add('atempo=2.0');
+      remaining /= 2.0;
+    }
+    while (remaining < 0.5) {
+      parts.add('atempo=0.5');
+      remaining /= 0.5;
+    }
+    parts.add('atempo=${remaining.toStringAsFixed(4)}');
+    return parts.join(',');
+  }
+
   Future<String> renderTimeline({
     required List<ClipSpec> clips,
     required bool muteOriginal,
@@ -513,6 +534,8 @@ class VideoEditService {
       for (var i = 0; i < clips.length; i++) {
         final clip = clips[i];
         final seconds = (clip.durationMs / 1000).toStringAsFixed(3);
+        final speed = clip.isImage ? 1.0 : clip.speed.clamp(0.3, 3.0).toDouble();
+        final outSeconds = (clip.outMs / 1000).toStringAsFixed(3);
         final segment = '${directory.path}${separator}reem_clip_${stamp}_$i.mp4';
         temporary.add(segment);
 
@@ -520,19 +543,21 @@ class VideoEditService {
         late final String graph;
         if (clip.isImage) {
           args.addAll(['-loop', '1', '-t', seconds, '-i', clip.path]);
-          graph = '[0:v]$vf[v];$silence,atrim=duration=$seconds[a]';
+          graph = '[0:v]$vf[v];$silence,atrim=duration=$outSeconds[a]';
         } else {
           args.addAll(['-ss', (clip.startMs / 1000).toStringAsFixed(3), '-t', seconds, '-i', clip.path]);
           final useOriginal = !muteOriginal && await _hasAudio(clip.path);
+          final vSpeed = speed == 1.0 ? '' : 'setpts=PTS/${speed.toStringAsFixed(4)},';
+          final aSpeed = speed == 1.0 ? '' : ',${_atempoChain(speed)}';
           graph = useOriginal
-              ? '[0:v:0]$vf[v];[0:a:0]$audioFormat[a]'
-              : '[0:v:0]$vf[v];$silence,atrim=duration=$seconds[a]';
+              ? '[0:v:0]$vSpeed$vf[v];[0:a:0]$audioFormat$aSpeed[a]'
+              : '[0:v:0]$vSpeed$vf[v];$silence,atrim=duration=$outSeconds[a]';
         }
         args.addAll([
           '-filter_complex', graph,
           '-map', '[v]',
           '-map', '[a]',
-          '-t', seconds,
+          '-t', outSeconds,
           '-c:v', 'mpeg4',
           '-b:v', '1000k',
           '-maxrate', '1200k',
