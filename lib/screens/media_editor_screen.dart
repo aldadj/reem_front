@@ -73,6 +73,14 @@ class _Clip {
   double get outMs => isImage ? lengthMs : lengthMs / speed;
 }
 
+class _ToolDef {
+  const _ToolDef(this.icon, this.label, this.onTap, this.active);
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+}
+
 /// Photo de l'état du montage, pour annuler / rétablir
 class _ClipState {
   _ClipState(this.clip)
@@ -143,6 +151,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   bool _loading = true;
   bool _adding = false;
   bool _saving = false;
+  bool _editClips = false; // téléphone : panneau de montage (timeline) ouvert
   bool _playing = false;
   bool _restartingLoop = false;
   int _lastTrimSeekUs = 0;
@@ -868,7 +877,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       return await ComposeClient().compose(
         clips: [
           for (final c in _clips)
-            ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs),
+            ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs, speed: c.speed),
         ],
         mute: _muted,
         filter: _filter,
@@ -914,7 +923,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     Future<PreparedMedia?> Function() prepare;
     if (kIsWeb) {
       final clips = [
-        for (final c in _clips) ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs),
+        for (final c in _clips) ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs, speed: c.speed),
       ];
       final music = _musicWeb;
       prepare = () async {
@@ -1015,7 +1024,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
 
     if (kIsWeb) {
       final clips = [
-        for (final c in _clips) ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs),
+        for (final c in _clips) ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs, speed: c.speed),
       ];
       final music = _musicWeb;
       UploadTasks.publishStory(
@@ -1075,57 +1084,176 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       data: ReemTheme.dark(),
       child: Scaffold(
         backgroundColor: const Color(0xFF06030F),
-        body: _framed(context, _loading
+        body: _loading
             ? const SafeArea(child: Center(child: CircularProgressIndicator(color: ReemColors.primary)))
-            : Stack(
-                children: [
-                  // Vidéo plein écran, comme TikTok : elle occupe tout l'écran derrière les commandes
-                  Positioned.fill(
-                    child: LayoutBuilder(
-                      builder: (context, box) => Container(
-                        color: Colors.black,
-                        child: _frameContent(box.maxWidth, box.maxHeight),
-                      ),
-                    ),
+            : LayoutBuilder(
+                builder: (context, box) {
+                  // Ordinateur : comme TikTok Studio, l'écran entier est utilisé (aperçu + outils + timeline large)
+                  final desktop = box.maxWidth >= 900 && box.maxWidth / box.maxHeight > 1.1;
+                  return desktop ? _desktopLayout() : _mobileLayout();
+                },
+              ),
+      ),
+    );
+  }
+
+  // ---- Téléphone : vidéo plein écran, outils à droite, timeline seulement en mode « Modifier » ----
+  Widget _mobileLayout() {
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, box) => Container(color: Colors.black, child: _frameContent(box.maxWidth, box.maxHeight)),
+          ),
+        ),
+        const Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: 150,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xAA000000), Color(0x00000000)],
+                ),
+              ),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Column(
+            children: [
+              _topBar(),
+              Expanded(child: _previewArea()),
+              DecoratedBox(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x00000000), Color(0xCC06030F), Color(0xEE06030F)],
+                    stops: [0, 0.22, 1],
                   ),
-                  // Dégradé haut (lisibilité des boutons)
-                  const Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    height: 150,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0xAA000000), Color(0x00000000)],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  SafeArea(
-                    child: Column(
-                      children: [
-                        _topBar(),
-                        Expanded(child: _previewArea()),
-                        // Panneau du bas translucide : la vidéo reste visible derrière
-                        DecoratedBox(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [Color(0x00000000), Color(0xCC06030F), Color(0xEE06030F)],
-                              stops: [0, 0.22, 1],
+                ),
+                child: _editClips
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _timeline(),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+                            child: GestureDetector(
+                              onTap: () {
+                                setState(() => _editClips = false);
+                              },
+                              child: Container(
+                                height: 48,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(26)),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.check_rounded, color: Colors.white),
+                                    SizedBox(width: 8),
+                                    Text('Terminé', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15.5)),
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                        ],
+                      )
+                    : _bottomBar(),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ---- Ordinateur : aperçu au centre, panneau d'outils à droite, timeline sur toute la largeur ----
+  Widget _desktopLayout() {
+    return SafeArea(
+      child: Container(
+        color: const Color(0xFF0B0714),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  Expanded(child: _topBar()),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final h = box.maxHeight - 12;
+                        final w = math.min(box.maxWidth - 24, h * 9 / 16);
+                        return Center(
+                          child: SizedBox(
+                            width: w,
+                            height: h,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: ColoredBox(color: Colors.black, child: _frameContent(w, h)),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Container(
+                    width: 330,
+                    margin: const EdgeInsets.fromLTRB(0, 6, 16, 6),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: ReemColors.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: ReemColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Outils', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 4),
+                        Text('Durée totale ${_fmt(_totalMs)}',
+                            style: TextStyle(color: _totalMs > 60000 ? ReemColors.accent : ReemColors.textMuted, fontSize: 12.5)),
+                        const SizedBox(height: 10),
+                        Expanded(
+                          child: ListView(
                             children: [
-                              _timeline(),
-                              _bottomBar(),
+                              for (final t in _toolDefs(desktop: true))
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: t.onTap,
+                                  child: Container(
+                                    margin: const EdgeInsets.only(bottom: 6),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                                    decoration: BoxDecoration(
+                                      color: t.active ? ReemColors.primary.withValues(alpha: 0.22) : Colors.white.withValues(alpha: 0.05),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: t.active ? ReemColors.primary : Colors.white10),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(t.icon, color: Colors.white, size: 21),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Text(t.label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
+                                        ),
+                                        const Icon(Icons.chevron_right_rounded, color: Colors.white38),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -1133,47 +1261,26 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                     ),
                   ),
                 ],
-              )),
+              ),
+            ),
+            Container(
+              decoration: const BoxDecoration(
+                color: Color(0xFF100A1F),
+                border: Border(top: BorderSide(color: Colors.white10)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _timeline(),
+                  Center(
+                    child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: _bottomBar()),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
-    );
-  }
-
-  /// Téléphone : plein écran. Ordinateur / grand écran : cadre 9:16 centré, comme la caméra et TikTok.
-  Widget _framed(BuildContext context, Widget content) {
-    return LayoutBuilder(
-      builder: (context, box) {
-        final wide = box.maxWidth > 560 && box.maxWidth / box.maxHeight > 0.8;
-        if (!wide) return content;
-        final fh = math.max(360.0, box.maxHeight - 28);
-        final fw = math.min(fh * 9 / 16, box.maxWidth - 24);
-        final mq = MediaQuery.of(context);
-        return Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF120A26), Color(0xFF06030F)],
-            ),
-          ),
-          child: Center(
-            child: Container(
-              width: fw,
-              height: fh,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(26),
-                boxShadow: [BoxShadow(color: ReemColors.primary.withValues(alpha: 0.35), blurRadius: 40)],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(26),
-                child: MediaQuery(
-                  data: mq.copyWith(size: Size(fw, fh), padding: EdgeInsets.zero, viewPadding: EdgeInsets.zero),
-                  child: ColoredBox(color: Colors.black, child: content),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -1256,76 +1363,78 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     );
   }
 
-  Widget _sideTool(IconData icon, String label, VoidCallback onTap, {bool active = false}) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700, shadows: reemTextShadow),
-            ),
-            const SizedBox(width: 10),
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: active ? ReemColors.primary : Colors.black45,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white24),
-              ),
-              child: Icon(icon, color: Colors.white, size: 21),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  // Liste des outils (téléphone : colonne d'icônes à droite ; ordinateur : panneau à droite)
+  List<_ToolDef> _toolDefs({required bool desktop}) => [
+        if (!desktop) _ToolDef(Icons.content_cut_rounded, 'Modifier', () => setState(() => _editClips = true), false),
+        _ToolDef(Icons.crop_rotate_rounded, 'Recadrer', () => _tracked(_showCropSheet), _cropFill),
+        _ToolDef(Icons.auto_awesome_rounded, 'Filtres', () => _tracked(() => _openLookSheet(0)), _look.filterIndex != 0),
+        _ToolDef(Icons.blur_on_rounded, 'Effets', () => _tracked(() => _openLookSheet(1)), !_look.effects.isNone),
+        _ToolDef(Icons.tune_rounded, 'Réglages', () => _tracked(() => _openLookSheet(2)), !_look.adjust.isNone),
+        _ToolDef(Icons.speed_rounded, 'Vitesse', (_clip == null || _clip!.isImage) ? () => _toast('La vitesse concerne les vidéos.') : () => _tracked(_showSpeedSheet), (_clip?.speed ?? 1.0) != 1.0),
+        _ToolDef(Icons.library_music_rounded, 'Sons', _openMusicLibrary, _hasMusic),
+        _ToolDef(Icons.volume_up_rounded, 'Volume', () => _tracked(_showMixerSheet), _hasMusic || _muted),
+      ];
 
   Widget _previewArea() {
-    return LayoutBuilder(
-      builder: (context, box) {
-        return Stack(
-          children: [
-            Positioned(
-              right: 12,
-              top: 6,
+    return Stack(
+      children: [
+        if (!_editClips)
+          Positioned(
+            right: 6,
+            top: 4,
+            bottom: 0,
+            child: SingleChildScrollView(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  _sideTool(Icons.content_cut_rounded, 'Couper', () => _tracked(_showTrimSheet)),
-                  _sideTool(Icons.crop_rotate_rounded, 'Recadrer', () => _tracked(_showCropSheet), active: _cropFill),
-                  _sideTool(Icons.auto_awesome_rounded, 'Filtres', () => _tracked(() => _openLookSheet(0)), active: _look.filterIndex != 0),
-                  _sideTool(Icons.blur_on_rounded, 'Effets', () => _tracked(() => _openLookSheet(1)), active: !_look.effects.isNone),
-                  _sideTool(Icons.tune_rounded, 'Réglages', () => _tracked(() => _openLookSheet(2)), active: !_look.adjust.isNone),
-                  _sideTool(Icons.library_music_rounded, 'Sons', _openMusicLibrary, active: _hasMusic),
-                  _sideTool(Icons.volume_up_rounded, 'Volume', () => _tracked(_showMixerSheet), active: _hasMusic || _muted),
+                  for (final t in _toolDefs(desktop: false))
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: t.onTap,
+                      child: SizedBox(
+                        width: 58,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(t.icon, size: 27, color: t.active ? ReemColors.accent : Colors.white, shadows: reemTextShadow),
+                              const SizedBox(height: 3),
+                              Text(
+                                t.label,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: t.active ? ReemColors.accent : Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  shadows: reemTextShadow,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
-            Positioned(
-              left: 14,
-              top: 6,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
-                child: Text(
-                  'Total ${_fmt(_totalMs)}',
-                  style: TextStyle(
-                    color: _totalMs > 60000 ? ReemColors.accent : Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+          ),
+        Positioned(
+          left: 14,
+          top: 6,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
+            child: Text(
+              _fmt(_totalMs),
+              style: TextStyle(
+                color: _totalMs > 60000 ? ReemColors.accent : Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 
@@ -1747,14 +1856,6 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
             'Durée dans ta vidéo : ${_fmt(clip.outMs)}',
             style: const TextStyle(color: ReemColors.textMuted, fontSize: 12),
           ),
-          if (kIsWeb)
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text(
-                'Sur navigateur, la vitesse s\'applique à l\'aperçu ; l\'export la prend en compte sur l\'application mobile / PC.',
-                style: TextStyle(color: ReemColors.accent, fontSize: 11.5),
-              ),
-            ),
         ],
       ),
     );

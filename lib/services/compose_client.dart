@@ -15,11 +15,13 @@ class ComposeClip {
     required this.media,
     required this.startMs,
     required this.endMs,
+    this.speed = 1.0,
   });
 
   final WebMedia media;
   final double startMs;
   final double endMs;
+  final double speed; // 0,3 à 3
 }
 
 /// Montage côté serveur (Laravel + ffmpeg) : sert au web, où ffmpeg ne tourne pas dans le navigateur.
@@ -46,7 +48,7 @@ class ComposeClient {
     final spec = {
       'clips': [
         for (final c in clips)
-          {'start_ms': c.startMs.round(), 'end_ms': c.endMs.round()},
+          {'start_ms': c.startMs.round(), 'end_ms': c.endMs.round(), 'speed': c.speed},
       ],
       'mute': mute,
       'original_volume': originalVolume,
