@@ -261,21 +261,28 @@ class _FeedScreenState extends State<FeedScreen> {
     return out;
   }
 
+  Timer? _forYouRetry;
+  int _forYouFails = 0;
+
   Future<void> _fetchVideos() async {
     if (!mounted) return;
+    _forYouRetry?.cancel();
     if (_videos.isEmpty && !_isLoading) setState(() => _isLoading = true);
     _forYouSeed = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
     _forYouPage = 1;
     try {
-      final response = await http.get(
-        Uri.parse(
-          "${AuthService.baseUrl}/videos/for-you?page=1&per_page=$_forYouPageSize&seed=$_forYouSeed",
-        ),
-        headers: _forYouHeaders,
-      );
+      final response = await http
+          .get(
+            Uri.parse(
+              "${AuthService.baseUrl}/videos/for-you?page=1&per_page=$_forYouPageSize&seed=$_forYouSeed",
+            ),
+            headers: _forYouHeaders,
+          )
+          .timeout(const Duration(seconds: 60));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         if (!mounted) return;
+        _forYouFails = 0;
         setState(() {
           _videos = List<dynamic>.from(data['data'] ?? []);
           _forYouLastPage = (data['last_page'] as num?)?.toInt() ?? 1;
@@ -283,12 +290,28 @@ class _FeedScreenState extends State<FeedScreen> {
         });
         _resetFeedPosition(2);
       } else {
-        if (mounted) setState(() => _isLoading = false);
+        _scheduleForYouRetry();
       }
     } catch (e) {
       debugPrint("Erreur lors de la récupération des vidéos : $e");
-      if (mounted) setState(() => _isLoading = false);
+      _scheduleForYouRetry();
     }
+  }
+
+  // Pas de réseau ou serveur en train de se réveiller : on garde le chargement à l'écran
+  // (jamais « Aucune vidéo disponible » à tort) et on réessaie tout seul.
+  void _scheduleForYouRetry() {
+    if (!mounted) return;
+    if (_videos.isNotEmpty) {
+      // Actualisation ratée alors que des vidéos sont déjà affichées : on les garde.
+      if (_isLoading) setState(() => _isLoading = false);
+      return;
+    }
+    if (!_isLoading) setState(() => _isLoading = true);
+    _forYouFails++;
+    final seconds = (2 + _forYouFails * 2).clamp(3, 10);
+    _forYouRetry?.cancel();
+    _forYouRetry = Timer(Duration(seconds: seconds), _fetchVideos);
   }
 
   // Charge la page suivante quand on approche de la fin (défilement infini)
@@ -2306,7 +2329,7 @@ class _FeedScreenState extends State<FeedScreen> {
       isScrollControlled: true,
       backgroundColor: rc.sidebar,
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.58,
       ),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -2317,9 +2340,80 @@ class _FeedScreenState extends State<FeedScreen> {
           f();
         }
 
+        // Grande tuile (LIVE) : compacte, deux côte à côte
+        Widget big(IconData icon, String title, String sub, List<Color> colors, VoidCallback onTap, {String? badge}) {
+          return Expanded(
+            child: GestureDetector(
+              onTap: onTap,
+              child: Container(
+                height: 92,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [BoxShadow(color: colors.last.withOpacity(0.28), blurRadius: 12, offset: const Offset(0, 4))],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Icon(icon, color: Colors.white, size: 26),
+                        if (badge != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                            child: Text(badge, style: const TextStyle(color: ReemColors.like, fontWeight: FontWeight.w900, fontSize: 11)),
+                          ),
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14.5)),
+                        Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        // Petite icône de la grille (4 par ligne)
+        Widget mini(IconData icon, String label, VoidCallback onTap, Color tint) {
+          return GestureDetector(
+            onTap: onTap,
+            behavior: HitTestBehavior.opaque,
+            child: SizedBox(
+              width: 74,
+              child: Column(
+                children: [
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      color: tint.withOpacity(0.16),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: tint.withOpacity(0.28)),
+                    ),
+                    child: Icon(icon, color: tint, size: 27),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+                      style: TextStyle(color: rc.text, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                ],
+              ),
+            ),
+          );
+        }
+
         return SafeArea(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2328,173 +2422,63 @@ class _FeedScreenState extends State<FeedScreen> {
                   child: Container(
                     width: 40,
                     height: 4,
-                    decoration: BoxDecoration(
-                      color: rc.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+                    decoration: BoxDecoration(color: rc.border, borderRadius: BorderRadius.circular(2)),
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     ShaderMask(
-                      shaderCallback: (r) =>
-                          ReemColors.gradient.createShader(r),
-                      child: const Text(
-                        'REEM',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.5,
-                        ),
-                      ),
+                      shaderCallback: (r) => ReemColors.gradient.createShader(r),
+                      child: const Text('REEM',
+                          style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
                     ),
                     const Spacer(),
                     GestureDetector(
                       onTap: () => Navigator.pop(ctx),
                       child: Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: rc.surface,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.close_rounded,
-                          color: rc.text,
-                          size: 20,
-                        ),
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(color: rc.surface, shape: BoxShape.circle),
+                        child: Icon(Icons.close_rounded, color: rc.text, size: 19),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
-                hero(
-                  icon: Icons.sensors_rounded,
-                  title: 'Passer en LIVE',
-                  subtitle: 'Ouvre la caméra en direct',
-                  gradient: const LinearGradient(
-                    colors: [ReemColors.like, Color(0xFFFF8A2B)],
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                  ),
-                  onTap: () => go(_openLiveCamera),
-                ),
-                const SizedBox(height: 10),
-                hero(
-                  icon: Icons.live_tv_rounded,
-                  title: 'Lives en cours',
-                  subtitle: lives > 0
-                      ? 'Choisis un direct à regarder'
-                      : 'Personne n’est en direct pour l’instant',
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF5B2EC9), ReemColors.primary],
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                  ),
-                  badge: lives > 0 ? '$lives en direct' : null,
-                  onTap: () => go(() => _push(const LiveListScreen())),
-                ),
-                section('Découvrir'),
+                const SizedBox(height: 12),
                 Row(
                   children: [
-                    card(
-                      Icons.movie_filter_rounded,
-                      'Mini-dramas',
-                      () => go(() => _push(const MiniDramasScreen())),
-                      ReemColors.primary,
-                    ),
+                    big(Icons.sensors_rounded, 'Passer en LIVE', 'Caméra en direct',
+                        const [ReemColors.like, Color(0xFFFF8A2B)], () => go(_openLiveCamera)),
                     const SizedBox(width: 10),
-                    card(
-                      Icons.local_fire_department_rounded,
-                      'Tendances',
-                      () => go(_openTrending),
-                      ReemColors.accent,
-                    ),
+                    big(Icons.live_tv_rounded, 'Lives en cours',
+                        lives > 0 ? 'Choisis un direct' : 'Aucun pour l’instant',
+                        const [Color(0xFF5B2EC9), ReemColors.primary], () => go(() => _push(const LiveListScreen())),
+                        badge: lives > 0 ? '$lives' : null),
                   ],
                 ),
-                section('Créateur'),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: rc.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: rc.border),
-                  ),
-                  child: Column(
-                    children: [
-                      row(
-                        Icons.video_library_rounded,
-                        'Reem Studio',
-                        'Tes vidéos, vues et statistiques',
-                        () => go(() => _push(const StudioScreen())),
-                        ReemColors.primary,
-                      ),
-                      Divider(height: 1, color: rc.border),
-                      row(
-                        Icons.auto_awesome_rounded,
-                        'Effets REEM',
-                        'Filtres et effets pour la caméra',
-                        () => go(() => _push(const EffectsScreen())),
-                        const Color(0xFFE05CFF),
-                      ),
-                      Divider(height: 1, color: rc.border),
-                      row(
-                        Icons.trending_up_rounded,
-                        'Promouvoir',
-                        'Booste tes vidéos',
-                        () => go(() => _push(const PromoteScreen())),
-                        ReemColors.accent,
-                      ),
-                      Divider(height: 1, color: rc.border),
-                      row(
-                        Icons.library_music_rounded,
-                        'REEM MUSIC',
-                        'Choisis un son et filme direct',
-                        () => go(
-                          () => _push(const ReemMusicScreen(toCamera: true)),
-                        ),
-                        const Color(0xFFE05CFF),
-                      ),
-                      Divider(height: 1, color: rc.border),
-                      row(
-                        Icons.toll_rounded,
-                        'Mes pièces',
-                        'Acheter, gagner et retirer',
-                        () => go(() => _push(const CoinsScreen())),
-                        ReemColors.gold,
-                      ),
-                      Divider(height: 1, color: rc.border),
-                      row(
-                        Icons.storefront_rounded,
-                        'Vendre sur REEM',
-                        'Boutique, ventes et achats',
-                        () => go(() => _push(const MarketScreen())),
-                        ReemColors.primary,
-                      ),
-                    ],
-                  ),
+                const SizedBox(height: 16),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  runSpacing: 14,
+                  children: [
+                    mini(Icons.movie_filter_rounded, 'Mini-dramas', () => go(() => _push(const MiniDramasScreen())), ReemColors.primary),
+                    mini(Icons.local_fire_department_rounded, 'Tendances', () => go(_openTrending), ReemColors.accent),
+                    mini(Icons.video_library_rounded, 'Studio', () => go(() => _push(const StudioScreen())), ReemColors.primary),
+                    mini(Icons.auto_awesome_rounded, 'Effets', () => go(() => _push(const EffectsScreen())), const Color(0xFFE05CFF)),
+                    mini(Icons.trending_up_rounded, 'Promouvoir', () => go(() => _push(const PromoteScreen())), ReemColors.accent),
+                    mini(Icons.library_music_rounded, 'Musique', () => go(() => _push(const ReemMusicScreen(toCamera: true))), const Color(0xFFE05CFF)),
+                    mini(Icons.toll_rounded, 'Pièces', () => go(() => _push(const CoinsScreen())), ReemColors.gold),
+                    mini(Icons.storefront_rounded, 'Boutique', () => go(() => _push(const MarketScreen())), ReemColors.primary),
+                  ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Center(
                   child: TextButton.icon(
                     onPressed: () => go(() => _push(const HelpScreen())),
-                    icon: Icon(
-                      Icons.help_outline_rounded,
-                      color: rc.textMuted,
-                      size: 18,
-                    ),
-                    label: Text(
-                      'Aide et questions fréquentes',
-                      style: TextStyle(
-                        color: rc.textMuted,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    icon: Icon(Icons.help_outline_rounded, color: rc.textMuted, size: 17),
+                    label: Text('Aide et questions fréquentes',
+                        style: TextStyle(color: rc.textMuted, fontWeight: FontWeight.w600, fontSize: 12.5)),
                   ),
                 ),
               ],
@@ -3421,6 +3405,7 @@ class _FeedScreenState extends State<FeedScreen> {
 
   @override
   void dispose() {
+    _forYouRetry?.cancel();
     DeepLinkService.videoId.removeListener(_onDeepLink);
     DeepLinkService.seriesId.removeListener(_onSeriesDeepLink);
     _messagesRefreshSignal.dispose();

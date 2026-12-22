@@ -52,16 +52,46 @@
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="reem_front">
+  <meta name="apple-mobile-web-app-title" content="REEM">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>reem_front</title>
+  <title>REEM</title>
+
+  <style>
+    /* Écran de démarrage affiché tout de suite, pendant que l'application se télécharge */
+    html, body { margin: 0; background: #0B0714; }
+    #reem-splash {
+      position: fixed; inset: 0; z-index: 99999; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 22px; background: #0B0714;
+      transition: opacity .35s ease;
+    }
+    #reem-splash img { width: 96px; height: 96px; border-radius: 24px; }
+    #reem-splash .bar { width: 120px; height: 4px; border-radius: 4px; background: #221838; overflow: hidden; }
+    #reem-splash .bar i {
+      display: block; width: 45%; height: 100%; border-radius: 4px;
+      background: linear-gradient(90deg, #8F55FF, #FF8A2B); animation: reemslide 1.1s ease-in-out infinite;
+    }
+    @keyframes reemslide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+  </style>
+  <script>
+    // Réveille le serveur (hébergement gratuit) en parallèle du téléchargement de l'application
+    try {
+      fetch('https://reem-api-igdv.onrender.com/api/videos/for-you?page=1&per_page=1', { mode: 'no-cors', cache: 'no-store' }).catch(function () {});
+    } catch (e) {}
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('reem-splash');
+      if (!el) return;
+      el.style.opacity = '0';
+      setTimeout(function () { el.remove(); }, 400);
+    });
+  </script>
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <div id="reem-splash"><img src="icons/Icon-192.png" alt="REEM"><div class="bar"><i></i></div></div>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
@@ -5,12 +6,30 @@ import 'package:http/http.dart' as http;
 class AuthService {
   static const String baseUrl = 'https://reem-api-igdv.onrender.com/api';
 
+  /// POST qui tient compte du réveil du serveur (hébergement gratuit : il dort après quelques minutes).
+  /// Pendant le réveil, la requête échoue (« Failed to fetch » / 502 / 503) : on réessaie au lieu d'afficher une erreur.
+  static Future<http.Response> _retryPost(Uri url, {Map<String, String>? headers, Object? body}) async {
+    const waits = [Duration(seconds: 3), Duration(seconds: 6), Duration(seconds: 10)];
+    for (var attempt = 0;; attempt++) {
+      try {
+        final r = await http.post(url, headers: headers, body: body).timeout(const Duration(seconds: 70));
+        final waking = r.statusCode == 502 || r.statusCode == 503 || r.statusCode == 504;
+        if (!waking || attempt >= waits.length) return r;
+      } on http.ClientException {
+        if (attempt >= waits.length) rethrow;
+      } on TimeoutException {
+        if (attempt >= waits.length) rethrow;
+      }
+      await Future.delayed(waits[attempt]);
+    }
+  }
+
   Future<Map<String, dynamic>?> login(
     String email,
     String password,
   ) async {
     try {
-      final response = await http.post(
+      final response = await AuthService._retryPost(
         Uri.parse('$baseUrl/login'),
         headers: {
           'Content-Type': 'application/json',
@@ -207,7 +226,7 @@ class AuthService {
     String googleToken,
   ) async {
     try {
-      final response = await http.post(
+      final response = await AuthService._retryPost(
         Uri.parse('$baseUrl/google-login'),
         headers: {
           'Content-Type': 'application/json',
@@ -233,7 +252,7 @@ class AuthService {
   }
 
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body, String fallbackError) async {
-    final response = await http.post(
+    final response = await AuthService._retryPost(
       Uri.parse('$baseUrl$path'),
       headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
       body: jsonEncode(body),

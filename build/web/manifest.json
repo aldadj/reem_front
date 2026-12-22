@@ -1,11 +1,11 @@
 {
-    "name": "reem_front",
-    "short_name": "reem_front",
+    "name": "REEM",
+    "short_name": "REEM",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#21164F",
     "theme_color": "#6D35E8",
-    "description": "A new Flutter project.",
+    "description": "REEM, des vidéos courtes pour tous.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
