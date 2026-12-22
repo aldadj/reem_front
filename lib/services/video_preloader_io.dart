@@ -5,12 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../utils/video_url.dart';
+
 /// Télécharge en arrière-plan la prochaine vidéo pour réduire son temps de démarrage.
 class VideoPreloader {
   VideoPreloader._();
 
-  static const int _ahead = 1;
-  static const int _maxFiles = 4;
+  static const int _ahead = 3;
+  static const int _maxFiles = 6;
   static const int _maxBytes = 24 * 1024 * 1024;
 
   static final Map<String, String> _done = {};
@@ -33,7 +35,11 @@ class VideoPreloader {
 
   /// À appeler avec les vidéos qui viennent après celle qu'on regarde.
   static void preload(Iterable<String> urls) {
-    final list = urls.where((u) => u.startsWith('http')).take(_ahead).toList();
+    final list = urls
+        .where((u) => u.startsWith('http'))
+        .map(optimizedVideoUrl)
+        .take(_ahead)
+        .toList();
     _wanted
       ..clear()
       ..addAll(list);
@@ -60,7 +66,7 @@ class VideoPreloader {
     }
 
     // On laisse d'abord la vidéo en cours se charger
-    await Future<void>.delayed(const Duration(milliseconds: 900));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
     if (!_wanted.contains(url)) {
       _inFlight.remove(url);
       return;

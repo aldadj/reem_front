@@ -387,52 +387,112 @@ class _FeedScreenState extends State<FeedScreen> {
     }
   }
 
+  // Amis / Suivis : tant que la réponse n'est pas arrivée, on affiche le chargement (pas « Rien à voir »).
+  bool _friendsLoading = true;
+  bool _followingLoading = true;
+  Timer? _friendsRetry;
+  Timer? _followingRetry;
+  int _friendsFails = 0;
+  int _followingFails = 0;
+
   Future<void> _fetchFriendsVideos() async {
+    _friendsRetry?.cancel();
     if (!_sessionManager.isAuthenticated) {
-      setState(() => _friendsVideos = []);
+      setState(() {
+        _friendsVideos = [];
+        _friendsLoading = false;
+      });
       return;
     }
+    if (_friendsVideos.isEmpty && !_friendsLoading) setState(() => _friendsLoading = true);
 
     try {
-      final response = await http.get(
-        Uri.parse('${AuthService.baseUrl}/videos/friends'),
-        headers: {'Authorization': 'Bearer ${_sessionManager.authToken}'},
-      );
+      final response = await http
+          .get(
+            Uri.parse('${AuthService.baseUrl}/videos/friends'),
+            headers: {'Authorization': 'Bearer ${_sessionManager.authToken}'},
+          )
+          .timeout(const Duration(seconds: 60));
+      if (!mounted) return;
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         final videos = List<dynamic>.from(data['data'] ?? []);
+        _friendsFails = 0;
         setState(() {
           _friendsVideos = videos;
+          _friendsLoading = false;
         });
         _resetFeedPosition(1);
+      } else if (response.statusCode == 401 || response.statusCode == 403) {
+        setState(() => _friendsLoading = false);
+      } else {
+        _retryFriends();
       }
     } catch (e) {
-      print('Erreur amis vidéos : $e');
+      debugPrint('Erreur amis vidéos : $e');
+      _retryFriends();
     }
   }
 
-  Future<void> _fetchFollowingVideos() async {
-    if (!_sessionManager.isAuthenticated) {
-      setState(() => _followingVideos = []);
+  void _retryFriends() {
+    if (!mounted) return;
+    if (_friendsVideos.isNotEmpty) {
+      if (_friendsLoading) setState(() => _friendsLoading = false);
       return;
     }
+    _friendsFails++;
+    _friendsRetry?.cancel();
+    _friendsRetry = Timer(Duration(seconds: (2 + _friendsFails * 2).clamp(3, 10)), _fetchFriendsVideos);
+  }
+
+  Future<void> _fetchFollowingVideos() async {
+    _followingRetry?.cancel();
+    if (!_sessionManager.isAuthenticated) {
+      setState(() {
+        _followingVideos = [];
+        _followingLoading = false;
+      });
+      return;
+    }
+    if (_followingVideos.isEmpty && !_followingLoading) setState(() => _followingLoading = true);
 
     try {
-      final response = await http.get(
-        Uri.parse('${AuthService.baseUrl}/videos/following'),
-        headers: {'Authorization': 'Bearer ${_sessionManager.authToken}'},
-      );
+      final response = await http
+          .get(
+            Uri.parse('${AuthService.baseUrl}/videos/following'),
+            headers: {'Authorization': 'Bearer ${_sessionManager.authToken}'},
+          )
+          .timeout(const Duration(seconds: 60));
+      if (!mounted) return;
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         final videos = List<dynamic>.from(data['data'] ?? []);
+        _followingFails = 0;
         setState(() {
           _followingVideos = videos;
+          _followingLoading = false;
         });
         _resetFeedPosition(3);
+      } else if (response.statusCode == 401 || response.statusCode == 403) {
+        setState(() => _followingLoading = false);
+      } else {
+        _retryFollowing();
       }
     } catch (e) {
-      print('Erreur vidéos suivies : $e');
+      debugPrint('Erreur vidéos suivies : $e');
+      _retryFollowing();
     }
+  }
+
+  void _retryFollowing() {
+    if (!mounted) return;
+    if (_followingVideos.isNotEmpty) {
+      if (_followingLoading) setState(() => _followingLoading = false);
+      return;
+    }
+    _followingFails++;
+    _followingRetry?.cancel();
+    _followingRetry = Timer(Duration(seconds: (2 + _followingFails * 2).clamp(3, 10)), _fetchFollowingVideos);
   }
 
   void _onLivesChanged() {
@@ -2752,7 +2812,8 @@ class _FeedScreenState extends State<FeedScreen> {
         : baseVideos;
     final isLoading = switch (tab) {
       0 => _isLoadingExplore,
-      1 => false,
+      1 => _friendsLoading && _friendsVideos.isEmpty,
+      3 => _followingLoading && _followingVideos.isEmpty,
       _ => _isLoading,
     };
     if (isLoading) {
@@ -2938,8 +2999,21 @@ class _FeedScreenState extends State<FeedScreen> {
         ? (_desktopSection == 2 ? _followingVideos : _friendsVideos)
         : _videos;
 
+    if (!forceExplore && _currentBottomIndex == 1) {
+      final loadingHere = _desktopSection == 2 ? _followingLoading : _friendsLoading;
+      if (sourceVideos.isEmpty && loadingHere) {
+        return const Center(
+          child: CircularProgressIndicator(color: Color(0xFF8F55FF)),
+        );
+      }
+    }
+
     if (sourceVideos.isEmpty) {
-      return _buildEmptyState();
+      final inBottom1 = !forceExplore && _currentBottomIndex == 1;
+      return _buildEmptyState(
+        friends: inBottom1 && _desktopSection != 2,
+        following: inBottom1 && _desktopSection == 2,
+      );
     }
 
     final shuffledVideos = (!forceExplore && _currentBottomIndex == 0)
@@ -3406,6 +3480,8 @@ class _FeedScreenState extends State<FeedScreen> {
   @override
   void dispose() {
     _forYouRetry?.cancel();
+    _friendsRetry?.cancel();
+    _followingRetry?.cancel();
     DeepLinkService.videoId.removeListener(_onDeepLink);
     DeepLinkService.seriesId.removeListener(_onSeriesDeepLink);
     _messagesRefreshSignal.dispose();

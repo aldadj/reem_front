@@ -23,6 +23,7 @@ import '../services/video_interaction_store.dart';
 import '../services/user_service.dart';
 import '../services/video_playback_coordinator.dart';
 import '../services/video_preloader.dart';
+import '../utils/video_url.dart';
 import '../screens/auth_screen.dart';
 import '../screens/chat_screen.dart';
 import '../screens/profile_screen.dart';
@@ -340,9 +341,25 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
           AppSettings.instance.autoplay ||
           _manualPlayRequested);
 
+  // Adresse d'origine quand la version légère est utilisée (pour y revenir si elle ne se lit pas)
+  String? _optimizedOriginal;
+  StreamSubscription<String>? _errorSub;
+
+  void _onPlayerError(String _) {
+    final original = _optimizedOriginal;
+    if (original == null || !mounted) return;
+    _optimizedOriginal = null;
+    if (_isCurrentPage) {
+      player.open(Media(original), play: _shouldPlay && !_userPaused);
+    }
+  }
+
   Future<void> _openVideo(String url) async {
     if (_loadedUrl == url || _openingUrl == url) return;
     _openingUrl = url;
+    final playUrl = optimizedVideoUrl(url);
+    _optimizedOriginal = playUrl != url ? url : null;
+    _errorSub ??= player.stream.error.listen(_onPlayerError);
     try {
       await player.setPlaylistMode(PlaylistMode.single);
       await player.setVolume(_effectiveVolume);
@@ -351,7 +368,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
       await VideoPlaybackCoordinator.activate(_playerId, () async {
         if (!mounted || !_appActive || !_shouldPlay || _userPaused) return;
         await player.open(
-          Media(VideoPreloader.cachedPath(url) ?? url),
+          Media(VideoPreloader.cachedPath(playUrl) ?? playUrl),
           play: true,
         );
       });
@@ -363,6 +380,10 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
     if (!mounted || _openingUrl != url) return;
     _loadedUrl = url;
     _openingUrl = null;
+    // Dès que cette vidéo est lancée, on prépare les suivantes
+    if (_isCurrentPage && widget.preloadUrls.isNotEmpty) {
+      VideoPreloader.preload(widget.preloadUrls);
+    }
     // Certains lecteurs ne démarrent pas malgré play:true (notamment après
     // une reprise d'application ou un refus d'autoplay du navigateur).
     if (_shouldPlay && !_userPaused && !_isPlaying) {
@@ -435,7 +456,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
       } else if (_shouldPlay && !_userPaused) {
         _activatePlayback();
       }
-      // On regarde cette vidéo : les 4 suivantes se téléchargent en arrière-plan
+      // On regarde cette vidéo : les 3 suivantes se chargent d'avance
       if (widget.preloadUrls.isNotEmpty)
         VideoPreloader.preload(widget.preloadUrls);
       if (ReemAudio.subtitles.value) _loadSubtitles();
@@ -1689,6 +1710,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
     widget.visibleVideoIndex?.removeListener(_handleFeedVisibleChanged);
     _positionSubscription?.cancel();
     _durationSubscription?.cancel();
+    _errorSub?.cancel();
     ReemAudio.muted.removeListener(_applyMute);
     ReemAudio.subtitles.removeListener(_onSubtitlesToggled);
     _playWatchdog?.cancel();
