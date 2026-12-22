@@ -280,7 +280,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   double _timelineNowMs() {
     final clip = _clip;
     if (clip == null) return 0;
-    final inClip = clip.isImage ? 0.0 : (_playhead.value - clip.startMs).clamp(0.0, clip.lengthMs).toDouble() / clip.speed;
+    final inClip = (_playhead.value - clip.startMs).clamp(0.0, clip.lengthMs).toDouble() / (clip.isImage ? 1.0 : clip.speed);
     return _offsetMs(_sel) + inClip;
   }
 
@@ -543,6 +543,26 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     }
   }
 
+  void _startImagePlayback(int index, _Clip clip) {
+    _imageTimer?.cancel();
+    final started = DateTime.now();
+    _playhead.value = clip.startMs;
+    _imageTimer = Timer.periodic(const Duration(milliseconds: 60), (t) {
+      if (!mounted || _sel != index || _clips.indexOf(clip) != index) {
+        t.cancel();
+        return;
+      }
+      final elapsed = DateTime.now().difference(started).inMilliseconds.toDouble();
+      if (elapsed >= clip.lengthMs) {
+        t.cancel();
+        _playhead.value = clip.endMs;
+        if (_clips.length > 1) _advance();
+        return;
+      }
+      _playhead.value = clip.startMs + elapsed;
+    });
+  }
+
   Future<void> _selectClip(int index, {bool auto = false}) async {
     if (index < 0 || index >= _clips.length) return;
     _imageTimer?.cancel();
@@ -553,12 +573,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     if (clip.isImage) {
       await _player.pause();
       _musicPlayer?.play();
-      // Lecture enchaînée : la photo reste affichée sa durée, puis on passe au clip suivant
-      if (auto && _clips.length > 1) {
-        _imageTimer = Timer(Duration(milliseconds: clip.lengthMs.round()), () {
-          if (mounted && _sel == index) _advance();
-        });
-      }
+      // Lecture enchaînée : la photo reste affichée sa durée (le curseur avance), puis on passe au clip suivant
+      _startImagePlayback(index, clip);
       return;
     }
     final source = (kIsWeb && clip.url != null) ? clip.url! : Uri.file(clip.path).toString();
@@ -1189,35 +1205,71 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     );
   }
 
-  // ---- Ordinateur : aperçu au centre, panneau d'outils à droite, timeline sur toute la largeur ----
+  // ---- Ordinateur : grand aperçu à gauche, outils + boutons à droite, timeline en bas ----
   Widget _desktopLayout() {
+    const groups = <(String, List<String>)>[
+      ('Image', ['Recadrer', 'Filtres', 'Effets', 'Réglages']),
+      ('Son et rythme', ['Sons', 'Volume', 'Vitesse']),
+    ];
+    final tools = _toolDefs(desktop: true);
+
+    Widget tile(_ToolDef t, double width) => SizedBox(
+          width: width,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: t.onTap,
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                decoration: BoxDecoration(
+                  gradient: t.active
+                      ? LinearGradient(colors: [
+                          ReemColors.primary.withValues(alpha: 0.35),
+                          ReemColors.accent.withValues(alpha: 0.25),
+                        ])
+                      : null,
+                  color: t.active ? null : Colors.white.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: t.active ? ReemColors.primary : Colors.white10),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(t.icon, color: t.active ? ReemColors.accent : Colors.white, size: 24),
+                    const SizedBox(height: 6),
+                    Text(
+                      t.label,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12.5),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
     return SafeArea(
       child: Container(
         color: const Color(0xFF0B0714),
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  Expanded(child: _topBar()),
-                ],
-              ),
-            ),
+            _topBar(),
             Expanded(
               child: Row(
                 children: [
+                  // Aperçu : prend toute la hauteur disponible
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, box) {
-                        final h = box.maxHeight - 12;
-                        final w = math.min(box.maxWidth - 24, h * 9 / 16);
+                        final h = box.maxHeight - 8;
+                        final w = math.min(box.maxWidth - 16, h * 9 / 16);
                         return Center(
                           child: SizedBox(
                             width: w,
                             height: h,
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(12),
                               child: ColoredBox(color: Colors.black, child: _frameContent(w, h)),
                             ),
                           ),
@@ -1225,52 +1277,83 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                       },
                     ),
                   ),
+                  // Panneau de droite : outils, durée, boutons Story / Suivant
                   Container(
-                    width: 330,
-                    margin: const EdgeInsets.fromLTRB(0, 6, 16, 6),
-                    padding: const EdgeInsets.all(14),
+                    width: 360,
+                    margin: const EdgeInsets.fromLTRB(0, 4, 16, 8),
                     decoration: BoxDecoration(
                       color: ReemColors.surface,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: ReemColors.border),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.white10),
                     ),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Outils', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 4),
-                        Text('Durée totale ${_fmt(_totalMs)}',
-                            style: TextStyle(color: _totalMs > 60000 ? ReemColors.accent : ReemColors.textMuted, fontSize: 12.5)),
-                        const SizedBox(height: 10),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+                          child: Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Modifier la vidéo',
+                                  style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: Colors.white10,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  _fmt(_totalMs),
+                                  style: TextStyle(
+                                    color: _totalMs > 60000 ? ReemColors.accent : Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                         Expanded(
                           child: ListView(
+                            padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
                             children: [
-                              for (final t in _toolDefs(desktop: true))
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(12),
-                                  onTap: t.onTap,
-                                  child: Container(
-                                    margin: const EdgeInsets.only(bottom: 6),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                                    decoration: BoxDecoration(
-                                      color: t.active ? ReemColors.primary.withValues(alpha: 0.22) : Colors.white.withValues(alpha: 0.05),
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: t.active ? ReemColors.primary : Colors.white10),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(t.icon, color: Colors.white, size: 21),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(t.label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14)),
-                                        ),
-                                        const Icon(Icons.chevron_right_rounded, color: Colors.white38),
-                                      ],
+                              for (final g in groups) ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8, bottom: 8),
+                                  child: Text(
+                                    g.$1.toUpperCase(),
+                                    style: const TextStyle(
+                                      color: ReemColors.textMuted,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.1,
                                     ),
                                   ),
                                 ),
+                                LayoutBuilder(
+                                  builder: (context, box) {
+                                    final w = (box.maxWidth - 10) / 2;
+                                    return Wrap(
+                                      spacing: 10,
+                                      runSpacing: 10,
+                                      children: [
+                                        for (final t in tools)
+                                          if (g.$2.contains(t.label)) tile(t, w),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ],
                             ],
                           ),
+                        ),
+                        const Divider(height: 1, color: Colors.white10),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: _bottomBar(),
                         ),
                       ],
                     ),
@@ -1278,19 +1361,17 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                 ],
               ),
             ),
+            // Timeline : bandeau compact sur toute la largeur
             Container(
               decoration: const BoxDecoration(
                 color: Color(0xFF100A1F),
                 border: Border(top: BorderSide(color: Colors.white10)),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _timeline(),
-                  Center(
-                    child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: _bottomBar()),
-                  ),
-                ],
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1300),
+                  child: _timeline(),
+                ),
               ),
             ),
           ],
@@ -1605,6 +1686,27 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                       style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
                     ),
                     const Spacer(),
+                    if (_clips.length > 1) ...[
+                      GestureDetector(
+                        onTap: () {
+                          _seekMusicTo(0);
+                          _selectClip(0, auto: true);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                          decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(16)),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.play_arrow_rounded, color: Colors.white, size: 16),
+                              SizedBox(width: 3),
+                              Text('Tout lire', style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     _histButton(Icons.undo_rounded, _undoStack.isNotEmpty ? _undo : null),
                     const SizedBox(width: 6),
                     _histButton(Icons.redo_rounded, _redoStack.isNotEmpty ? _redo : null),
