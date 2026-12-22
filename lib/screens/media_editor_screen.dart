@@ -134,7 +134,7 @@ class MediaEditorScreen extends StatefulWidget {
 
 class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindingObserver {
   static const double _photoDefaultMs = 3000;
-  static const double _photoMaxMs = 10000;
+  static const double _photoMaxMs = 60000;
   static const double _minClipMs = 500;
 
   final VideoEditService _service = VideoEditService();
@@ -413,6 +413,13 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       if (clip != null) made.add(clip);
     }
     if (!mounted) return;
+    // Carte texte : la durée choisie à l'écriture
+    final textMs = PendingSound.takeImageMs();
+    if (textMs != null) {
+      for (final c in made) {
+        if (c.isImage) c.endMs = textMs.clamp(_minClipMs, c.sourceMs).toDouble();
+      }
+    }
     if (made.isEmpty) {
       _toast('Impossible de lire ce média.');
       Navigator.of(context).pop();
@@ -428,6 +435,14 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     // Caméra d'ordinateur : même cadrage que l'aperçu (remplir le cadre 9:16 ou image entière)
     final cameraCrop = PendingSound.takeCropFill();
     if (cameraCrop != null && mounted) setState(() => _cropFill = cameraCrop);
+    // Zoom numérique fait dans la caméra : même cadrage que l'aperçu
+    final cameraZoom = PendingSound.takeZoom();
+    if (cameraZoom != null && mounted) {
+      setState(() {
+        _cropFill = true;
+        _zoom = cameraZoom.clamp(1.0, 4.0).toDouble();
+      });
+    }
     final cameraFilter = PendingSound.takeFilter();
     final cameraLook = PendingSound.takeLook();
     if (cameraLook != null && mounted) {
@@ -1646,6 +1661,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
               padding: const EdgeInsets.symmetric(horizontal: 10),
               children: [
                 _clipTool(Icons.vertical_split_rounded, 'Scinder', _splitAtPlayhead),
+                _clipTool(Icons.timer_rounded, 'Durée', (_clip != null && _clip!.isImage) ? () => _tracked(_showDurationSheet) : null),
                 _clipTool(Icons.speed_rounded, 'Vitesse${(_clip != null && _clip!.speed != 1.0) ? ' ${_speedLabel(_clip!.speed)}' : ''}', (_clip == null || _clip!.isImage) ? null : () => _tracked(_showSpeedSheet)),
                 _clipTool(Icons.delete_outline_rounded, 'Supprimer', () => _removeClip(_sel)),
                 _clipTool(Icons.copy_rounded, 'Dupliquer', _duplicateSelected),
@@ -1801,6 +1817,52 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         }
       },
       onSeek: _seekTo,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // DURÉE D'UNE PHOTO / CARTE TEXTE
+  // ---------------------------------------------------------------------------
+
+  Future<void> _showDurationSheet() {
+    final clip = _clip;
+    if (clip == null || !clip.isImage) return Future.value();
+    const options = [3, 5, 10, 15, 30, 60];
+    return _showSheet(
+      title: 'Durée de la photo / du texte',
+      builder: (setSheet) => Column(
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              for (final sec in options)
+                GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      clip.startMs = 0;
+                      clip.endMs = sec * 1000.0;
+                    });
+                    _seekMusicTo(_offsetMs(_sel));
+                    setSheet(() {});
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                    decoration: BoxDecoration(
+                      gradient: (clip.lengthMs - sec * 1000).abs() < 1 ? ReemColors.gradient : null,
+                      color: (clip.lengthMs - sec * 1000).abs() < 1 ? null : Colors.white10,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text('$sec s', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text('Durée actuelle : ${_fmt(clip.lengthMs)}', style: const TextStyle(color: ReemColors.textMuted, fontSize: 12)),
+        ],
+      ),
     );
   }
 

@@ -23,6 +23,25 @@ class PendingSound {
   /// Cadrage choisi dans la caméra pour une image large (webcam) : true = remplir le cadre 9:16, false = image entière
   static bool? cropFill;
 
+  /// Zoom numérique appliqué dans la caméra quand l'appareil n'a pas de zoom matériel (navigateur, webcam) :
+  /// l'éditeur le reprend pour que la vidéo publiée soit cadrée comme l'aperçu.
+  static double? zoom;
+
+  static double? takeZoom() {
+    final v = zoom;
+    zoom = null;
+    return v;
+  }
+
+  /// Durée choisie pour une carte texte (millisecondes) ; reprise par l'éditeur.
+  static double? imageMs;
+
+  static double? takeImageMs() {
+    final v = imageMs;
+    imageMs = null;
+    return v;
+  }
+
   static bool? takeCropFill() {
     final v = cropFill;
     cropFill = null;
@@ -58,5 +77,7 @@ class PendingSound {
     filterIndex = null;
     look = null;
     cropFill = null;
+    zoom = null;
+    imageMs = null;
   }
 }

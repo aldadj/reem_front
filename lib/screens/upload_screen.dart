@@ -103,6 +103,8 @@ class _UploadScreenState extends State<UploadScreen>
   bool _torchOn = false; // flash : torche (arrière) ou lumière d'écran (avant)
   bool _frontFlashPulse = false;
   double _zoom = 1.0;
+  bool _digitalOnly = false; // pas de zoom matériel (navigateur, webcam) : zoom numérique
+  double? _textCardMs; // durée de la carte texte en cours d'envoi
   double _zoomBase = 1.0;
   double _minZoom = 1.0;
   double _maxZoom = 1.0;
@@ -297,6 +299,13 @@ class _UploadScreenState extends State<UploadScreen>
     PendingSound.look = _lookN.value.isNone ? null : _lookN.value.toJson();
     // Image large (webcam) : l'éditeur reprend le même cadrage que l'aperçu (remplir = recadrer au centre)
     PendingSound.cropFill = _sourceLandscape ? _fillFrame : null;
+    // Zoom numérique de la caméra : la vidéo publiée garde le même cadrage que l'aperçu
+    if (_digitalOnly && _zoom > 1.03) {
+      PendingSound.zoom = _zoom;
+      PendingSound.cropFill = true;
+    }
+    PendingSound.imageMs = _textCardMs;
+    _textCardMs = null;
     return true;
   }
 
@@ -355,6 +364,10 @@ class _UploadScreenState extends State<UploadScreen>
         fileName: sound.fileName,
         title: sound.title,
         sourceUrl: sound.sourceUrl,
+        // Le morceau REEM MUSIC doit rester lié à la vidéo publiée (titre, artiste, passage)
+        trackId: sound.trackId,
+        artistName: sound.artistName,
+        coverUrl: sound.coverUrl,
         startMs: sound.startMs,
         endMs: sound.endMs,
         musicVolume: sound.musicVolume,
@@ -441,12 +454,19 @@ class _UploadScreenState extends State<UploadScreen>
       }
 
       // Zoom : bornes réelles de la caméra (pincer l'écran pour zoomer)
+      _digitalOnly = false;
       try {
         _minZoom = await controller.getMinZoomLevel();
         _maxZoom = math.min(await controller.getMaxZoomLevel(), 8.0);
       } catch (_) {
         _minZoom = 1.0;
         _maxZoom = 1.0;
+      }
+      // Appareil sans zoom matériel : on zoome l'image à l'écran (et l'éditeur reprend ce cadrage)
+      if (_maxZoom <= _minZoom + 0.01) {
+        _digitalOnly = true;
+        _minZoom = 1.0;
+        _maxZoom = 4.0;
       }
       _zoom = _minZoom;
 
@@ -559,18 +579,26 @@ class _UploadScreenState extends State<UploadScreen>
   void _onScaleUpdate(ScaleUpdateDetails d) {
     if (d.pointerCount >= 2) {
       _zoomed = true;
-      final controller = _controller;
-      if (controller == null ||
-          !controller.value.isInitialized ||
-          _maxZoom <= _minZoom)
-        return;
-      final z = (_zoomBase * d.scale).clamp(_minZoom, _maxZoom).toDouble();
-      if ((z - _zoom).abs() < 0.03) return;
-      _zoom = z;
-      controller.setZoomLevel(z).catchError((_) {});
-      setState(() {});
+      _setZoomTo(_zoomBase * d.scale);
     } else {
       _swipeDx += d.focalPointDelta.dx;
+    }
+  }
+
+  void _setZoomTo(double target) {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized || _maxZoom <= _minZoom) return;
+    final z = target.clamp(_minZoom, _maxZoom).toDouble();
+    if ((z - _zoom).abs() < 0.02) return;
+    _zoom = z;
+    if (!_digitalOnly) controller.setZoomLevel(z).catchError((_) {});
+    setState(() {});
+  }
+
+  // Ordinateur : molette de la souris ou pincement du pavé tactile = zoom
+  void _onPointerSignal(PointerSignalEvent e) {
+    if (e is PointerScrollEvent) {
+      _setZoomTo(_zoom * (e.scrollDelta.dy < 0 ? 1.1 : 1 / 1.1));
     }
   }
 
@@ -858,6 +886,7 @@ class _UploadScreenState extends State<UploadScreen>
     if (result.sound != null && result.sound != _sound) {
       setState(() => _sound = result.sound);
     }
+    _textCardMs = result.durationMs.toDouble();
     final name = 'reem_texte_${DateTime.now().millisecondsSinceEpoch}.png';
     if (kIsWeb) {
       if (widget.storyMode) {
@@ -1325,7 +1354,7 @@ class _UploadScreenState extends State<UploadScreen>
                 _focusAt(d.localPosition, size);
               }
             },
-            child: _buildBackground(),
+            child: Listener(onPointerSignal: _onPointerSignal, child: _buildBackground()),
           ),
           const IgnorePointer(
             child: DecoratedBox(
@@ -1624,7 +1653,10 @@ class _UploadScreenState extends State<UploadScreen>
                 child: SizedBox(
                   width: w,
                   height: h,
-                  child: CameraPreview(controller),
+                  child: Transform.scale(
+                    scale: _digitalOnly ? _zoom : 1.0,
+                    child: CameraPreview(controller),
+                  ),
                 ),
               ),
             ),

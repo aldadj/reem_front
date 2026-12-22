@@ -9,9 +9,12 @@ import '../theme/reem_theme.dart';
 import '../widgets/music_library_sheet.dart';
 
 class TextCardResult {
-  TextCardResult(this.bytes, this.sound);
+  TextCardResult(this.bytes, this.sound, {this.durationMs = 10000});
   final Uint8List bytes;
   final PickedSound? sound;
+
+  /// Durée de la carte dans la vidéo (millisecondes)
+  final int durationMs;
 }
 
 /// Publier un texte : on écrit sur un fond de couleur, on peut ajouter un son, puis « Suivant ».
@@ -40,6 +43,8 @@ class _TextCardScreenState extends State<TextCardScreen> {
   int _bg = 0;
   bool _capturing = false;
   PickedSound? _sound;
+  int _durationMs = 10000;
+  static const _durations = <int>[5, 10, 15, 30, 60];
 
   @override
   void initState() {
@@ -84,7 +89,7 @@ class _TextCardScreenState extends State<TextCardScreen> {
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       if (!mounted) return;
       if (data == null) throw 'image vide';
-      Navigator.of(context).pop(TextCardResult(data.buffer.asUint8List(), _sound));
+      Navigator.of(context).pop(TextCardResult(data.buffer.asUint8List(), _sound, durationMs: _durationMs));
     } catch (e) {
       if (mounted) {
         setState(() => _capturing = false);
@@ -174,6 +179,31 @@ class _TextCardScreenState extends State<TextCardScreen> {
                     ),
                   ),
                 ),
+              ),
+            ),
+            // Durée de la carte dans la vidéo
+            SizedBox(
+              height: 42,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.timer_rounded, color: Colors.white70, size: 18),
+                  const SizedBox(width: 8),
+                  for (final sec in _durations)
+                    GestureDetector(
+                      onTap: () => setState(() => _durationMs = sec * 1000),
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          gradient: _durationMs == sec * 1000 ? ReemColors.gradient : null,
+                          color: _durationMs == sec * 1000 ? null : Colors.white12,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Text('$sec s', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                      ),
+                    ),
+                ],
               ),
             ),
             SizedBox(
