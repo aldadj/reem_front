@@ -11,8 +11,8 @@ import '../utils/video_url.dart';
 class VideoPreloader {
   VideoPreloader._();
 
-  static const int _ahead = 3;
-  static const int _maxFiles = 6;
+  static const int _ahead = 4;
+  static const int _maxFiles = 8;
   static const int _maxBytes = 24 * 1024 * 1024;
 
   static final Map<String, String> _done = {};

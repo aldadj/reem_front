@@ -11,6 +11,7 @@ import '../services/user_service.dart';
 import '../services/video_interaction_store.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
+import 'chat_screen.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
 import 'video_viewer_screen.dart';
@@ -391,7 +392,8 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
       children: [
         if (results.users.isNotEmpty) ...[
           _sectionTitle('Utilisateurs', onMore: () => _tabController.animateTo(1)),
-          for (final user in results.users.take(3)) _userRow(user),
+          for (final user in results.users.take(3).toList().asMap().entries)
+            user.key == 0 ? _userCard(user.value) : _userRow(user.value),
           const SizedBox(height: 10),
         ],
         if (results.hashtags.isNotEmpty) ...[
@@ -431,7 +433,85 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
       itemCount: users.length,
-      itemBuilder: (context, index) => _userRow(users[index]),
+      itemBuilder: (context, index) => index < 6 ? _userCard(users[index]) : _userRow(users[index]),
+    );
+  }
+
+  // Carte utilisateur façon TikTok : profil + relation + quelques vidéos
+  Widget _userCard(Map<String, dynamic> user) {
+    final r = context.reem;
+    final photo = absoluteMediaUrl(user['profile_photo_path']?.toString());
+    final name = '${user['name'] ?? ''}';
+    final username = (user['username'] ?? '').toString();
+    final bio = (user['bio'] ?? '').toString().trim();
+    final followers = int.tryParse('${user['followers_count']}') ?? 0;
+    final following = _isFollowing(user);
+    final friends = following && user['follows_me'] == true;
+    final id = int.tryParse('${user['id']}');
+    final relation = friends ? 'Amis' : (following ? 'Suivi(e)' : '$followers abonné${followers > 1 ? 's' : ''}');
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => _openProfile(user),
+            child: Row(
+              children: [
+                StoryRing(
+                  userId: id,
+                  child: CircleAvatar(
+                    radius: 30,
+                    backgroundColor: r.surfaceHigh,
+                    backgroundImage: photo != null ? NetworkImage(photo) : null,
+                    child: photo == null
+                        ? Text(name.isNotEmpty ? name[0].toUpperCase() : '?', style: TextStyle(color: r.text, fontWeight: FontWeight.w700))
+                        : null,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: r.text, fontWeight: FontWeight.w800, fontSize: 15.5)),
+                      Text(
+                        '${username.isNotEmpty ? '@$username · ' : ''}$relation',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: r.textMuted, fontSize: 12.5),
+                      ),
+                      if (bio.isNotEmpty)
+                        Text(bio, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: r.textSecondary, fontSize: 12.5)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (friends && id != null)
+                  OutlinedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => ChatScreen(otherUserId: id, otherUserName: name)),
+                    ),
+                    child: const Text('Message'),
+                  )
+                else
+                  ElevatedButton(
+                    onPressed: () => _toggleFollow(user),
+                    style: ElevatedButton.styleFrom(
+                      elevation: 0,
+                      backgroundColor: following ? r.surfaceHigh : ReemColors.primary,
+                      foregroundColor: following ? r.text : Colors.white,
+                    ),
+                    child: Text(following ? 'Suivi(e)' : 'Suivre'),
+                  ),
+              ],
+            ),
+          ),
+          if (id != null) _UserVideosStrip(userId: id, onOpen: _openVideo),
+        ],
+      ),
     );
   }
 
@@ -586,6 +666,91 @@ class _SearchScreenState extends State<SearchScreen> with SingleTickerProviderSt
         _submit('#${tag['tag']}');
         _tabController.animateTo(2);
       },
+    );
+  }
+}
+
+/// Bande horizontale des vidéos d'un utilisateur (miniature + nombre de J'aime).
+class _UserVideosStrip extends StatefulWidget {
+  const _UserVideosStrip({required this.userId, required this.onOpen});
+
+  final int userId;
+  final void Function(Map<String, dynamic> video) onOpen;
+
+  @override
+  State<_UserVideosStrip> createState() => _UserVideosStripState();
+}
+
+class _UserVideosStripState extends State<_UserVideosStrip> {
+  static final Map<int, List<Map<String, dynamic>>> _cache = {};
+  List<Map<String, dynamic>>? _videos;
+
+  @override
+  void initState() {
+    super.initState();
+    _videos = _cache[widget.userId];
+    if (_videos == null) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final raw = await UserService().fetchUserVideos(widget.userId, token: SessionManager().authToken);
+      final list = raw.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).take(8).toList();
+      _cache[widget.userId] = list;
+      if (mounted) setState(() => _videos = list);
+    } catch (_) {
+      if (mounted) setState(() => _videos = const []);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final videos = _videos;
+    if (videos == null || videos.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: SizedBox(
+        height: 150,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: videos.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 6),
+          itemBuilder: (context, i) {
+            final v = videos[i];
+            final likes = int.tryParse('${v['likes_count'] ?? 0}') ?? 0;
+            return GestureDetector(
+              onTap: () => widget.onOpen(v),
+              child: AspectRatio(
+                aspectRatio: 9 / 14,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(color: context.reem.surface),
+                      VideoThumbnail(
+                        thumbnailUrl: videoThumbnailUrl(v) ?? '',
+                        videoUrl: (v['video_path'] ?? '').toString(),
+                      ),
+                      Positioned(
+                        left: 6,
+                        bottom: 5,
+                        child: Row(
+                          children: [
+                            const Icon(Icons.favorite_border_rounded, color: Colors.white, size: 13),
+                            const SizedBox(width: 3),
+                            Text(compactViews(likes), style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 4)])),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

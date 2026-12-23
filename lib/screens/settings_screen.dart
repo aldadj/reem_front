@@ -7,6 +7,7 @@ import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
 import '../widgets/account_dialogs.dart';
 import 'edit_profile_screen.dart';
+import 'contact_screen.dart';
 import 'login_screen.dart';
 
 /// Paramètres de l'application. Tous les réglages sont enregistrés sur l'appareil
@@ -437,6 +438,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   icon: Icons.privacy_tip_outlined,
                   title: 'Confidentialité des données',
                   onTap: () => _openPage('confidentialite.html', 'Confidentialité des données', null),
+                ),
+                _tile(
+                  icon: Icons.support_agent_rounded,
+                  title: 'Contactez-nous',
+                  subtitle: 'Assistant d’aide automatique',
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ContactScreen())),
                 ),
                 _tile(
                   icon: Icons.info_outline_rounded,

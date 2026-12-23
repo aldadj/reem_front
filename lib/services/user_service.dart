@@ -97,6 +97,25 @@ class UserService {
     return [];
   }
 
+  /// Listes Suivis / Abonnés / Amis / Suggestions d'un profil.
+  /// Retourne { counts: {following, followers, friends}, users: [...] } ou null en cas d'échec.
+  Future<Map<String, dynamic>?> fetchConnections(int userId, String type, {String? token, String query = ''}) async {
+    try {
+      final uri = Uri.parse('${AuthService.baseUrl}/users/$userId/connections').replace(queryParameters: {
+        'type': type,
+        if (query.trim().isNotEmpty) 'q': query.trim(),
+      });
+      final response = await http.get(uri, headers: {
+        'Accept': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      }).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<Map<String, dynamic>?> toggleFollow(int userId, String token) async {
     final response = await http.post(
       Uri.parse('${AuthService.baseUrl}/users/$userId/follow'),

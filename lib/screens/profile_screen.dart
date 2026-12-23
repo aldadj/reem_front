@@ -10,6 +10,7 @@ import 'edit_profile_screen.dart';
 import 'photo_crop_screen.dart';
 import 'photo_viewer_screen.dart';
 import 'settings_screen.dart';
+import 'connections_screen.dart';
 import '../services/video_interaction_store.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/account_service.dart';
@@ -352,8 +353,27 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
     return '$value';
   }
 
-  Widget _buildStatColumn(String value, String label) {
-    return SizedBox(
+  void _openConnections(String tab) {
+    final username = (_profile?['username'] ?? '').toString();
+    final name = (_profile?['name'] ?? '').toString();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ConnectionsScreen(
+          userId: widget.userId,
+          username: username.isNotEmpty ? '@$username' : name,
+          isOwn: _isOwnProfile,
+          initialTab: tab,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatColumn(String value, String label, {VoidCallback? onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox(
       width: 96,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -366,7 +386,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
           Text(label, style: TextStyle(color: context.reem.textMuted, fontSize: 12.5)),
         ],
       ),
-    );
+    ));
   }
 
   Widget _statDivider() => Container(width: 1, height: 22, color: context.reem.border);
@@ -617,9 +637,9 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _buildStatColumn(_compact(_profile?['following_count']), 'Suivis'),
+            _buildStatColumn(_compact(_profile?['following_count']), 'Suivis', onTap: () => _openConnections('following')),
             _statDivider(),
-            _buildStatColumn(_compact(_profile?['followers_count']), 'Abonnés'),
+            _buildStatColumn(_compact(_profile?['followers_count']), 'Abonnés', onTap: () => _openConnections('followers')),
             _statDivider(),
             _buildStatColumn(_compact(_profile?['total_likes_count']), 'J’aime'),
           ],
