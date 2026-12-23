@@ -6,8 +6,8 @@ import '../utils/video_url.dart';
 class VideoPreloader {
   VideoPreloader._();
 
-  static const int _ahead = 4;
-  static const int _maxKept = 8;
+  static const int _ahead = 1;
+  static const int _maxKept = 3;
 
   static final Map<String, web.HTMLVideoElement> _elements = {};
 

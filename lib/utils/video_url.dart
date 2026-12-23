@@ -6,7 +6,11 @@
 /// pour que Cloudinary serve une version déjà prête.
 const String kReemVideoTransform = 'c_limit,f_mp4,q_auto:eco,vc_h264,w_720';
 
+/// Interrupteur : false = on lit toujours la vidéo d'origine (utile si Cloudinary refuse les transformations).
+const bool kUseOptimizedVideos = false;
+
 String optimizedVideoUrl(String url) {
+  if (!kUseOptimizedVideos) return url;
   const marker = '/video/upload/';
   final i = url.indexOf(marker);
   if (i < 0) return url;

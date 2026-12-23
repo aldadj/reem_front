@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/session_manager.dart';
+import 'feed_screen.dart';
 import '../theme/reem_theme.dart';
 
 /// Mot de passe oublié : (1) e-mail ou téléphone du compte, (2) code reçu par e-mail + nouveau mot de passe.
@@ -109,6 +111,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       final res = await _auth.resetPassword(_ticket!, _code.text.trim(), _pass.text, _pass2.text);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${res['message']}')));
+      final token = res['access_token'];
+      if (token is String && token.isNotEmpty) {
+        // Connexion automatique avec le compte dont on vient de changer le mot de passe
+        SessionManager().setSession(token, res['user'] is Map ? Map<String, dynamic>.from(res['user'] as Map) : {});
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const FeedScreen()),
+          (route) => false,
+        );
+        return;
+      }
       Navigator.of(context).pop(true);
       return;
     } catch (e) {
