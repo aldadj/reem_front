@@ -1,6 +1,7 @@
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 /// Palette Reem, tirée du logo : violet profond + orange vif, sur un fond nuit légèrement violacé.
 class ReemColors {
@@ -67,15 +68,16 @@ class ReemPalette extends ThemeExtension<ReemPalette> {
     border: Color(0x14FFFFFF),
   );
 
+  // Palette claire « épurée » : fond blanc, cartes gris-violet très pâle, texte quasi noir.
   static const ReemPalette light = ReemPalette(
-    background: Color(0xFFF1EEF6),
-    sidebar: Color(0xFFF8F6FB),
-    surface: Color(0xFFFAF8FC),
-    surfaceHigh: Color(0xFFE9E4F0),
-    text: Color(0xFF211A2E),
-    textSecondary: Color(0xFF51485E),
-    textMuted: Color(0xFF6D667A),
-    border: Color(0x1F150F26),
+    background: Color(0xFFFFFFFF),
+    sidebar: Color(0xFFFBFAFE),
+    surface: Color(0xFFF6F4FB),
+    surfaceHigh: Color(0xFFEDE9F7),
+    text: Color(0xFF14101F),
+    textSecondary: Color(0xFF4A4360),
+    textMuted: Color(0xFF857E99),
+    border: Color(0x1A1C1433),
   );
 
   @override
@@ -164,7 +166,7 @@ class ReemTheme {
     );
 
     final inputBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       borderSide: BorderSide.none,
     );
 
@@ -197,7 +199,9 @@ class ReemTheme {
         textColor: palette.text,
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: palette.surfaceHigh,
+        color: isDark ? palette.surfaceHigh : Colors.white,
+        elevation: isDark ? 3 : 8,
+        shadowColor: const Color(0x331C1433),
         textStyle: TextStyle(color: palette.text),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
@@ -207,6 +211,7 @@ class ReemTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: true,
+        systemOverlayStyle: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         iconTheme: IconThemeData(color: palette.text),
         titleTextStyle: TextStyle(
           color: palette.text,
@@ -222,7 +227,7 @@ class ReemTheme {
           disabledForegroundColor: palette.textMuted,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
         ),
       ),
@@ -231,7 +236,7 @@ class ReemTheme {
           foregroundColor: palette.text,
           side: BorderSide(color: palette.border, width: 1.2),
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
         ),
       ),
@@ -243,7 +248,7 @@ class ReemTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: isDark ? palette.surface : palette.surfaceHigh,
+        fillColor: palette.surface,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         hintStyle: TextStyle(color: palette.textMuted),
         prefixIconColor: palette.textMuted,
@@ -251,7 +256,7 @@ class ReemTheme {
         border: inputBorder,
         enabledBorder: inputBorder,
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide(color: scheme.primary, width: 1.4),
         ),
       ),
@@ -270,7 +275,7 @@ class ReemTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: palette.surface,
+        backgroundColor: isDark ? palette.surface : Colors.white,
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
         dragHandleColor: palette.border,
@@ -279,13 +284,44 @@ class ReemTheme {
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: palette.surface,
+        backgroundColor: isDark ? palette.surface : Colors.white,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: TextStyle(color: palette.text, fontSize: 19, fontWeight: FontWeight.w800),
         contentTextStyle: TextStyle(color: palette.textSecondary, fontSize: 14.5),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       ),
       dividerTheme: DividerThemeData(color: palette.border, space: 1),
+      cardTheme: CardThemeData(
+        color: isDark ? palette.surface : Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: palette.border),
+        ),
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: palette.text,
+        unselectedLabelColor: palette.textMuted,
+        indicatorColor: scheme.primary,
+        dividerColor: palette.border,
+        labelStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+        unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: palette.surface,
+        selectedColor: scheme.primary.withValues(alpha: 0.16),
+        side: BorderSide(color: palette.border),
+        labelStyle: TextStyle(color: palette.text, fontWeight: FontWeight.w600),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: scheme.primary,
+        foregroundColor: Colors.white,
+        elevation: 2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      ),
       progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
     );
   }

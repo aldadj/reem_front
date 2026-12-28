@@ -9,13 +9,10 @@ import '../theme/reem_theme.dart';
 const double kReemNavHeight = 66;
 const double kReemNavBottomGap = 0;
 
-/// Espace ajouté sous les boutons : la barre monte un peu, plus facile à atteindre du pouce.
-const double kReemNavLift = 9;
-
 /// Hauteur totale de la barre posée en bas. L'écran qui la contient la place sous son contenu
 /// (Column), donc le contenu s'arrête où la barre commence : plus rien de visible derrière.
 double reemNavInset(BuildContext context) {
-  return kReemNavHeight + kReemNavBottomGap + kReemNavLift + MediaQuery.paddingOf(context).bottom;
+  return kReemNavHeight + kReemNavBottomGap + MediaQuery.paddingOf(context).bottom;
 }
 
 /// Permet de cacher la barre (par exemple quand les commentaires d'une vidéo sont ouverts).
@@ -70,8 +67,8 @@ class ReemNavBar extends StatelessWidget {
     final slotWidth = (contentWidth - _sidePadding * 2) / _specs.length;
 
     final barColor = isDark ? const Color(0xFF0B0813) : Colors.white;
-    final activeColor = isDark ? Colors.white : const Color(0xFF0F1424);
-    final idleColor = isDark ? const Color(0xB3FFFFFF) : const Color(0xB30F1424);
+    final activeColor = isDark ? Colors.white : const Color(0xFF6A2FE0);
+    final idleColor = isDark ? const Color(0xB3FFFFFF) : const Color(0xFF8A849C);
 
     final showIndicator = currentIndex != 2;
     
@@ -123,13 +120,16 @@ class ReemNavBar extends StatelessWidget {
     final bar = DecoratedBox(
       decoration: BoxDecoration(
         color: barColor,
-        border: Border(top: BorderSide(color: isDark ? const Color(0x24FFFFFF) : const Color(0x1F000000), width: 0.6)),
+        border: Border(top: BorderSide(color: isDark ? const Color(0x24FFFFFF) : const Color(0x141C1433), width: 0.6)),
+        boxShadow: isDark
+            ? null
+            : const [BoxShadow(color: Color(0x141C1433), blurRadius: 18, offset: Offset(0, -4))],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Center(child: inner),
-          SizedBox(height: bottomSafe + kReemNavLift),
+          SizedBox(height: bottomSafe),
         ],
       ),
     );
@@ -392,15 +392,18 @@ class _PublishButtonState extends State<_PublishButton> with SingleTickerProvide
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        Positioned(left: 0, top: 0, bottom: 0, right: 8, child: DecoratedBox(decoration: BoxDecoration(color: ReemColors.accent, borderRadius: BorderRadius.circular(6)))),
-                        Positioned(left: 8, top: 0, bottom: 0, right: 0, child: DecoratedBox(decoration: BoxDecoration(color: ReemColors.primary, borderRadius: BorderRadius.circular(6)))),
+                        Positioned(left: 0, top: 0, bottom: 0, right: 8, child: DecoratedBox(decoration: BoxDecoration(color: ReemColors.accent, borderRadius: BorderRadius.circular(10)))),
+                        Positioned(left: 8, top: 0, bottom: 0, right: 0, child: DecoratedBox(decoration: BoxDecoration(color: ReemColors.primary, borderRadius: BorderRadius.circular(10)))),
                         Positioned(
                           left: 4,
                           right: 4,
                           top: 0,
                           bottom: 0,
                           child: DecoratedBox(
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6)),
+                            decoration: BoxDecoration(
+                              color: context.isDarkMode ? Colors.white : const Color(0xFF14101F),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                             child: Transform.rotate(angle: angle, child: child),
                           ),
                         ),
@@ -409,7 +412,7 @@ class _PublishButtonState extends State<_PublishButton> with SingleTickerProvide
                   ),
                 );
               },
-              child: const Icon(Icons.add_rounded, color: Color(0xFF0B0813), size: 28),
+              child: Icon(Icons.add_rounded, color: context.isDarkMode ? const Color(0xFF0B0813) : Colors.white, size: 28),
             ),
           ),
         ),
