@@ -8,6 +8,7 @@ import 'package:http_parser/http_parser.dart';
 
 import '../widgets/publish_form.dart';
 import 'auth_service.dart';
+import 'direct_upload.dart';
 import 'session_manager.dart';
 import 'native_background_upload_stub.dart'
     if (dart.library.io) 'native_background_upload_io.dart';
@@ -218,6 +219,21 @@ class UploadTasks {
             return parsePublishError(update.error ?? '');
           }
 
+          // Web : envoi direct vers le stockage (plus rapide, le petit serveur ne fait que valider).
+          if (kIsWeb && DirectUpload.supported && mBytes != null) {
+            final direct = await _publishVideoDirect(
+              token: token,
+              bytes: mBytes,
+              name: mName ?? 'video.mp4',
+              description: description,
+              visibility: visibility,
+              extraFields: extraFields,
+              onProgress: onProgress,
+            );
+            if (direct != _directUnavailable) return direct;
+            // sinon : on retombe sur l'envoi classique ci-dessous
+          }
+
           final request =
               _ProgressRequest(
                   'POST',
@@ -394,6 +410,8 @@ class UploadTasks {
   }) async {
     _hideTimer?.cancel();
     current.value = UploadJob(label: label);
+    // Web : on garde l'écran allumé pendant l'envoi (une veille interrompt la publication)
+    await DirectUpload.keepAwake();
 
     String? error;
     try {
@@ -414,6 +432,8 @@ class UploadTasks {
           : 'Échec de l\'envoi. Vérifie ta connexion.';
     }
 
+    await DirectUpload.releaseAwake();
+
     if (error == null) {
       _retry = null;
       current.value = UploadJob(
@@ -433,6 +453,95 @@ class UploadTasks {
         message: error,
       );
     }
+  }
+
+
+  static const String _directUnavailable = '__direct_unavailable__';
+
+  static String _extOf(String name) {
+    final e = name.toLowerCase().split('.').last;
+    const ok = {'mp4', 'mov', 'webm', 'mkv', 'avi', '3gp'};
+    return ok.contains(e) ? e : 'mp4';
+  }
+
+  /// Demande une adresse signée au serveur.
+  static Future<Map<String, dynamic>?> _presign(String token, String kind, String ext) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('${AuthService.baseUrl}/videos/upload-url'),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({'kind': kind, 'ext': ext}),
+          )
+          .timeout(const Duration(seconds: 60));
+      if (res.statusCode == 200) {
+        final body = jsonDecode(res.body);
+        if (body is Map<String, dynamic> && body['upload_url'] != null) return body;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Envoi direct : adresse signée -> PUT vers le stockage -> le serveur enregistre la publication.
+  /// Renvoie null si réussi, un message d'erreur, ou [_directUnavailable] pour revenir à l'envoi classique.
+  static Future<String?> _publishVideoDirect({
+    required String token,
+    required Uint8List bytes,
+    required String name,
+    required String description,
+    required String visibility,
+    required Map<String, String> extraFields,
+    required void Function(double) onProgress,
+  }) async {
+    final ext = _extOf(name);
+    final signed = await _presign(token, 'video', ext);
+    if (signed == null) return _directUnavailable;
+
+    final ok = await DirectUpload.put(
+      signed['upload_url'].toString(),
+      bytes,
+      signed['content_type']?.toString() ?? _mime(name),
+      (p) => onProgress(p * 0.95),
+    );
+    if (!ok) return 'Envoi interrompu. Garde l\'écran allumé et réessaie.';
+
+    // Miniature (facultative)
+    String? thumbKey;
+    try {
+      final jpeg = await DirectUpload.thumbnail(bytes, _mime(name));
+      if (jpeg != null) {
+        final t = await _presign(token, 'thumbnail', 'jpg');
+        if (t != null && await DirectUpload.put(t['upload_url'].toString(), jpeg, 'image/jpeg', (_) {})) {
+          thumbKey = t['key']?.toString();
+        }
+      }
+    } catch (_) {}
+
+    final fields = <String, String>{
+      'video_key': signed['key'].toString(),
+      'visibility': visibility,
+      ...extraFields,
+    };
+    if (thumbKey != null) fields['thumbnail_key'] = thumbKey;
+    final text = description.trim();
+    if (text.isNotEmpty) {
+      fields['title'] = titleFromCaption(text);
+      fields['description'] = text;
+    }
+    final request = http.MultipartRequest('POST', Uri.parse('${AuthService.baseUrl}/videos'))
+      ..headers['Authorization'] = 'Bearer $token'
+      ..headers['Accept'] = 'application/json'
+      ..fields.addAll(fields);
+    final response = await http.Response.fromStream(await request.send());
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      _capturePublishedVideoId(response.body);
+      return null;
+    }
+    return parsePublishError(response.body);
   }
 
   static String _nameOf(String path) {
