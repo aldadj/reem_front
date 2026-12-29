@@ -10,6 +10,8 @@ class DirectUpload {
 
   static Future<Uint8List?> thumbnail(Uint8List videoBytes, String mime) async => null;
 
+  static void muteVideos(List<String> sources, bool muted) {}
+
   static Future<void> keepAwake() async {}
 
   static Future<void> releaseAwake() async {}

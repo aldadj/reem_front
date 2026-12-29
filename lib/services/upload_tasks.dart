@@ -512,7 +512,8 @@ class UploadTasks {
       signed['content_type']?.toString() ?? _mime(name),
       (p) => onProgress(p * 0.95),
     );
-    if (!ok) return 'Envoi interrompu. Garde l\'écran allumé et réessaie.';
+    // Envoi direct refusé (souvent la règle CORS du stockage) : on passe par le serveur.
+    if (!ok) return _directUnavailable;
 
     // Miniature (facultative)
     String? thumbKey;

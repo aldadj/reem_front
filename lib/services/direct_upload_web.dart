@@ -99,6 +99,15 @@ class DirectUpload {
     });
   }
 
+  /// Safari sur iPhone ignore le volume : couper le son passe par « muted ».
+  static void muteVideos(List<String> sources, bool muted) {
+    final videos = web.document.querySelectorAll('video');
+    for (var i = 0; i < videos.length; i++) {
+      final video = videos.item(i) as web.HTMLVideoElement;
+      if (sources.contains(video.src)) video.muted = muted;
+    }
+  }
+
   static JSObject? _lock;
 
   /// Empêche la mise en veille de l'écran pendant l'envoi (si le navigateur le permet).

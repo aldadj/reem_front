@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../services/direct_upload.dart';
 import '../services/upload_tasks.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -183,6 +184,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   final ValueNotifier<double> _playhead = ValueNotifier<double>(0);
 
   bool get _muted => _origVol <= 0;
+
+  void _applyMute() => DirectUpload.muteVideos([for (final c in _clips) if (c.url != null) c.url!], _muted);
   bool get _hasMusic => _musicPath != null;
   final List<String> _blobUrls = [];
 
@@ -247,7 +250,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   void _syncMusic(bool videoPlaying) {
     final music = _musicPlayer;
     if (music == null) return;
-    if (videoPlaying) {
+    if (videoPlaying && _musicVol > 0) {
       music.play();
     } else {
       music.pause();
@@ -584,6 +587,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     await _player.setRate(clip.speed);
     await _player.seek(Duration(milliseconds: clip.startMs.round()));
     await _player.play();
+    _applyMute();
   }
 
   Future<void> _removeClip(int index) async {
@@ -815,10 +819,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       await music.setVolume(_musicVol * 100);
       _toast('Son ajouté. Règle les volumes avec « Volume ».');
     } else {
-      // Le son d'origine est coupé : seule la musique choisie est entendue (réglable avec « Volume »)
-      setState(() => _origVol = 0);
-      await _player.setVolume(0);
-      _toast('Son ajouté. Le son d\'origine est coupé : règle les deux avec « Volume ».');
+      // Les deux sons jouent : on coupe ou on baisse l'un ou l'autre avec « Volume »
+      setState(() => _origVol = 1.0);
+      await _player.setVolume(100);
+      _toast('Son ajouté. Règle les deux volumes avec « Volume ».');
     }
     await _selectClip(_sel);
   }
@@ -861,6 +865,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   void _toggleOriginal() {
     setState(() => _origVol = _origVol <= 0 ? 1.0 : 0.0);
     _player.setVolume(_origVol * 100);
+    _applyMute();
   }
 
   String _baseName(String path) => path.split('\\').last.split('/').last;
@@ -2214,8 +2219,15 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         Widget line(IconData icon, String label, double value, bool enabled, void Function(double) onChanged) {
           return Row(
             children: [
-              Icon(icon, color: enabled ? Colors.white70 : Colors.white24),
-              const SizedBox(width: 8),
+              // Toucher l'icône : couper / remettre ce son
+              IconButton(
+                tooltip: value > 0 ? 'Couper' : 'Activer',
+                onPressed: enabled ? () => onChanged(value > 0 ? 0 : 1) : null,
+                icon: Icon(
+                  value > 0 ? icon : Icons.volume_off_rounded,
+                  color: enabled ? Colors.white70 : Colors.white24,
+                ),
+              ),
               SizedBox(width: 92, child: Text(label, style: TextStyle(color: enabled ? Colors.white : Colors.white38, fontWeight: FontWeight.w600))),
               Expanded(
                 child: Slider(
@@ -2236,11 +2248,13 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
             line(Icons.videocam_rounded, 'Son d\'origine', _origVol, true, (v) {
               setState(() => _origVol = v);
               _player.setVolume(v * 100);
+              _applyMute();
               setSheet(() {});
             }),
             line(Icons.music_note_rounded, 'Musique', _musicVol, _hasMusic, (v) {
               setState(() => _musicVol = v);
               _musicPlayer?.setVolume(v * 100);
+              _syncMusic(_player.state.playing);
               setSheet(() {});
             }),
             if (!_hasMusic)
