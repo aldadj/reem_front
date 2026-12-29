@@ -247,6 +247,18 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     }
   }
 
+  /// La musique démarre dans le geste du doigt : iPhone refuse de la lancer autrement.
+  void _togglePlayback() {
+    if (_playing) {
+      _player.pause();
+      _musicPlayer?.pause();
+    } else {
+      if (_musicVol > 0) _musicPlayer?.play();
+      _player.play();
+      _applyMute();
+    }
+  }
+
   void _syncMusic(bool videoPlaying) {
     final music = _musicPlayer;
     if (music == null) return;
@@ -994,7 +1006,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
           zoom: zoom,
           panX: panX,
           panY: panY,
-          music: trackId == null ? music : null,
+          music: music, // le serveur a besoin du fichier, même pour un son Reem
           musicTrackId: trackId,
           musicStartMs: musicStartMs.toDouble(),
           originalVolume: origVol,
@@ -1096,7 +1108,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
             zoom: zoom,
             panX: panX,
             panY: panY,
-            music: trackId == null ? music : null,
+            music: music, // le serveur a besoin du fichier, même pour un son Reem
             musicTrackId: trackId,
             musicStartMs: musicStartMs.toDouble(),
             originalVolume: origVol,
@@ -1640,7 +1652,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       behavior: HitTestBehavior.opaque,
       onTap: () {
         if (clip.isImage) return;
-        _playing ? _player.pause() : _player.play();
+        _togglePlayback();
       },
       onScaleStart: (_) => _gestureZoom = _zoom,
       onScaleUpdate: (d) {
@@ -1718,7 +1730,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                       onTap: () {
                         final c = _clip;
                         if (c == null || c.isImage) return;
-                        _playing ? _player.pause() : _player.play();
+                        _togglePlayback();
                       },
                       child: Container(
                         width: 34,
