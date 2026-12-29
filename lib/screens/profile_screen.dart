@@ -541,7 +541,32 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
     }
   }
 
+  bool _uploadingCover = false;
+
+  Future<void> _changeCover({bool remove = false}) async {
+    if (!_isOwnProfile || _uploadingCover) return;
+    try {
+      Map<String, dynamic> user;
+      if (remove) {
+        setState(() => _uploadingCover = true);
+        user = await AccountService().deleteCover();
+      } else {
+        final result = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+        final file = result == null || result.files.isEmpty ? null : result.files.first;
+        if (file?.bytes == null || !mounted) return;
+        setState(() => _uploadingCover = true);
+        user = await AccountService().uploadCover(file!.bytes!, file.name);
+      }
+      if (mounted) setState(() => _profile = {...?_profile, ...user});
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _uploadingCover = false);
+    }
+  }
+
   Widget _buildProfileHeader() {
+    final String? cover = absoluteMediaUrl(_convertPhotoUrl(_profile?['cover_photo_path']));
     final String displayName = _profile?['name']?.toString() ?? 'Utilisateur';
     final String? photo = _convertPhotoUrl(_profile?['profile_photo_path']);
     final bool isFollowing = _profile?['is_following'] == true;
@@ -561,6 +586,10 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
             children: [
               Container(
                 height: 108,
+                width: double.infinity,
+                foregroundDecoration: cover == null
+                    ? null
+                    : BoxDecoration(image: DecorationImage(image: NetworkImage(cover), fit: BoxFit.cover)),
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.bottomCenter,
@@ -569,6 +598,30 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                   ),
                 ),
               ),
+              if (_isOwnProfile)
+                Positioned(
+                  right: 8,
+                  top: 68,
+                  child: Row(
+                    children: [
+                      if (cover != null && !_uploadingCover)
+                        IconButton.filled(
+                          tooltip: 'Supprimer la couverture',
+                          style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                          onPressed: () => _changeCover(remove: true),
+                          icon: const Icon(Icons.delete_outline, color: Colors.white, size: 18),
+                        ),
+                      IconButton.filled(
+                        tooltip: 'Changer la couverture',
+                        style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                        onPressed: _uploadingCover ? null : () => _changeCover(),
+                        icon: _uploadingCover
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 18),
+                      ),
+                    ],
+                  ),
+                ),
               if (_isOwnProfile)
                 Positioned(
                   right: 6,

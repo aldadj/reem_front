@@ -79,6 +79,26 @@ class AccountService {
     return _remember(_parse(response, 'Impossible d’envoyer la photo.'));
   }
 
+  Future<Map<String, dynamic>> uploadCover(Uint8List bytes, String filename) async {
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('${AuthService.baseUrl}/user/cover-photo'),
+    )
+      ..headers.addAll(_headers())
+      ..files.add(http.MultipartFile.fromBytes('cover_photo', bytes, filename: filename));
+
+    final response = await http.Response.fromStream(await request.send());
+    return _remember(_parse(response, 'Impossible d’envoyer la couverture.'));
+  }
+
+  Future<Map<String, dynamic>> deleteCover() async {
+    final response = await http.delete(
+      Uri.parse('${AuthService.baseUrl}/user/cover-photo'),
+      headers: _headers(),
+    );
+    return _remember(_parse(response, 'Impossible de supprimer la couverture.'));
+  }
+
   Future<Map<String, dynamic>> deletePhoto() async {
     final response = await http.delete(
       Uri.parse('${AuthService.baseUrl}/user/photo'),

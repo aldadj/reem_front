@@ -749,11 +749,8 @@ class _FeedScreenState extends State<FeedScreen> {
     if (animate &&
         _mobileTabsController.hasClients &&
         _mobileTabsController.page?.round() != pageIndex) {
-      _mobileTabsController.animateToPage(
-        pageIndex,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
+      // Saut direct : une animation activerait aussi les onglets traversés.
+      _mobileTabsController.jumpToPage(pageIndex);
     }
     setState(() {
       _mobileFeedTabIndex = index;
@@ -2057,7 +2054,8 @@ class _FeedScreenState extends State<FeedScreen> {
     return Stack(
       children: [
         // Fond de page de la grille (les vidéos, elles, passent sous l'en-tête).
-        if (onGrid) Positioned.fill(child: ColoredBox(color: rc.background)),
+        // Toujours présent : sinon Flutter recrée le PageView à chaque changement d'onglet.
+        Positioned.fill(child: ColoredBox(color: onGrid ? rc.background : Colors.black)),
         Positioned.fill(
           // La vidéo occupe tout l'écran ; la grille Communauté réserve déjà une partie de la marge.
           top: onGrid ? 46 : 0,
