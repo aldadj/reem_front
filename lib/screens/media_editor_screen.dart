@@ -952,7 +952,30 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     await _musicPlayer?.pause();
 
     Future<PreparedMedia?> Function() prepare;
-    if (kIsWeb) {
+    // Vidéo seule et non modifiée : on l'envoie telle quelle, sans montage sur le serveur
+    // (c'est ce montage qui est très long, voire échoue, depuis un navigateur).
+    final only = _clips.length == 1 ? _clips.first : null;
+    final untouched = kIsWeb &&
+        only != null &&
+        !only.isImage &&
+        only.bytes != null &&
+        only.startMs <= 0 &&
+        only.endMs >= only.sourceMs - 100 &&
+        only.speed == 1.0 &&
+        _look == ReemLook.none &&
+        !muted &&
+        origVol == 1.0 &&
+        trackId == null &&
+        _musicWeb == null &&
+        !cropFill &&
+        zoom == 1.0 &&
+        panX == 0 &&
+        panY == 0;
+    if (untouched) {
+      final bytes = only.bytes!;
+      final name = _baseName(only.path);
+      prepare = () async => PreparedMedia(bytes: bytes, fileName: name);
+    } else if (kIsWeb) {
       final clips = [
         for (final c in _clips) ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs, speed: c.speed),
       ];
