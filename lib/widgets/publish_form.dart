@@ -59,6 +59,7 @@ class PublishForm extends StatelessWidget {
   static const List<(String, IconData, String, String)> _options = [
     ('public', Icons.public_rounded, 'Tout le monde', 'Tout le monde peut voir cette vidéo.'),
     ('friends', Icons.group_rounded, 'Amis', 'Seulement les personnes que tu suis et qui te suivent.'),
+    ('draft', Icons.drafts_outlined, 'Brouillon', 'Gardée pour toi : publie-la ou supprime-la plus tard.'),
     ('private', Icons.lock_rounded, 'Moi uniquement', 'Toi seul(e) peux voir cette vidéo.'),
   ];
 

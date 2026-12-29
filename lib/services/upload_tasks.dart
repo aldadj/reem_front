@@ -172,6 +172,11 @@ class UploadTasks {
     Future<PreparedMedia?> Function()? prepare,
     Map<String, String> extraFields = const {},
   }) {
+    // Brouillon : envoyé en privé (même un ancien serveur ne le rendrait pas public).
+    if (visibility == 'draft') {
+      visibility = 'private';
+      extraFields = {...extraFields, 'is_draft': '1'};
+    }
     publishedVideoId.value = null;
     _enqueue(
       () => _run(

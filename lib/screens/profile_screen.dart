@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../utils/platform_helper.dart';
 import '../theme/reem_theme.dart';
 import 'chat_screen.dart';
+import 'drafts_screen.dart';
 import 'edit_profile_screen.dart';
 import 'photo_crop_screen.dart';
 import 'photo_viewer_screen.dart';
@@ -418,6 +419,9 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                 );
               }),
               item(Icons.edit_outlined, 'Modifier le profil', _openEditProfileSheet),
+              item(Icons.drafts_outlined, 'Mes brouillons', () {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DraftsScreen()));
+              }),
               item(Icons.camera_alt_outlined, 'Changer la photo de profil', _changePhotoQuick),
               item(Icons.lock_reset_rounded, 'Changer le mot de passe', () => showChangePasswordDialog(context)),
               item(Icons.refresh_rounded, 'Actualiser', () => _loadProfile(silent: true)),

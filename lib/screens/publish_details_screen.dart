@@ -47,7 +47,7 @@ class _PublishDetailsScreenState extends State<PublishDetailsScreen> {
     super.dispose();
   }
 
-  void _publish() {
+  void _publish([String? visibility]) {
     if (!SessionManager().isAuthenticated) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Tu dois être connecté pour publier une vidéo.')),
@@ -57,7 +57,7 @@ class _PublishDetailsScreenState extends State<PublishDetailsScreen> {
     FocusScope.of(context).unfocus();
     UploadTasks.publishVideo(
       description: _caption.text,
-      visibility: _visibility,
+      visibility: visibility ?? _visibility,
       prepare: widget.prepare,
       extraFields: widget.extraFields,
     );
@@ -151,14 +151,24 @@ class _PublishDetailsScreenState extends State<PublishDetailsScreen> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: ElevatedButton.icon(
-                      onPressed: _publish,
-                      icon: const Icon(Icons.send_rounded),
-                      label: const Text('Publier'),
-                    ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _publish('draft'),
+                          icon: const Icon(Icons.drafts_outlined),
+                          label: const Text('Brouillon'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: () => _publish(),
+                          icon: const Icon(Icons.send_rounded),
+                          label: const Text('Publier'),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
