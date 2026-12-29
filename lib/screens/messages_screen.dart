@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 import '../services/app_settings.dart';
 import '../services/inbox_service.dart';
 import '../services/session_manager.dart';
+import '../services/story_service.dart';
+import 'story_viewer_screen.dart';
+import 'upload_screen.dart';
 import '../theme/reem_theme.dart';
 import '../utils/date_labels.dart';
 import '../utils/media_url.dart';
@@ -60,6 +63,90 @@ class _MessagesScreenState extends State<MessagesScreen> {
   List<dynamic> _notifications = [];
   List<dynamic> _archivedNotifications = [];
   List<dynamic> _conversations = [];
+  List<StoryGroup> _stories = [];
+
+  Future<void> _loadStories() async {
+    try {
+      final groups = await StoryService().fetchStories();
+      if (mounted) setState(() => _stories = groups);
+    } catch (_) {} // les messages restent utilisables sans les stories
+  }
+
+  Future<void> _openStory(StoryGroup group) async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => StoryViewerScreen(groups: _stories, startGroup: _stories.indexOf(group)),
+    ));
+    await _loadStories();
+  }
+
+  Future<void> _newStory() async {
+    final posted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const UploadScreen(storyMode: true)),
+    );
+    if (posted == true) await _loadStories();
+  }
+
+  Widget _storyCircle(String label, String? photo, {required bool ring, required VoidCallback onTap, bool add = false}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: 76,
+        child: Column(
+          children: [
+            Stack(
+              children: [
+                _RingAvatar(url: photo, name: label, radius: 28, ring: ring),
+                if (add)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: GestureDetector(
+                      onTap: _newStory,
+                      child: const CircleAvatar(
+                        radius: 10,
+                        backgroundColor: ReemColors.primary,
+                        child: Icon(Icons.add, size: 15, color: Colors.white),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.reem.text, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Ligne de stories de la maquette : « Ma story », puis les autres.
+  Widget _storyRow() {
+    final mine = _stories.where((g) => g.isMe && g.stories.isNotEmpty).toList();
+    final me = _stories.where((g) => g.isMe).toList();
+    return SizedBox(
+      height: 92,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        children: [
+          _storyCircle(
+            'Ma story',
+            me.isEmpty ? null : me.first.photo,
+            ring: mine.isNotEmpty,
+            add: true,
+            onTap: mine.isEmpty ? _newStory : () => _openStory(mine.first),
+          ),
+          for (final g in _stories.where((g) => !g.isMe && g.stories.isNotEmpty))
+            _storyCircle(g.name, g.photo, ring: g.hasUnseen, onTap: () => _openStory(g)),
+        ],
+      ),
+    );
+  }
   List<dynamic> _archivedConversations = [];
 
   @override
@@ -99,6 +186,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
     }
     if (showSpinner && mounted) setState(() => _isLoading = true);
 
+    _loadStories();
     final results = await Future.wait([
       _inbox.fetchNotifications(),
       _inbox.fetchNotifications(archived: true),
@@ -748,12 +836,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         'Messages',
                         style: TextStyle(color: context.reem.text, fontSize: 26, fontWeight: FontWeight.w900),
                       ),
-                      Text(
-                        _conversations.isEmpty
-                            ? 'Reste proche de ta communauté'
-                            : '${_conversations.length} discussion${_conversations.length > 1 ? 's' : ''}${_unreadMessages > 0 ? ' · $_unreadMessages non lu${_unreadMessages > 1 ? 's' : ''}' : ''}',
-                        style: TextStyle(color: context.reem.textMuted, fontSize: 12.5),
-                      ),
                     ],
                   ),
                 ),
@@ -798,6 +880,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ],
             ),
           ),
+          _storyRow(),
           Container(
             height: 48,
             margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),

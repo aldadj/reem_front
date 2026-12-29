@@ -61,6 +61,7 @@ enum _Target { none, start, end, body }
 
 class _TrimStripState extends State<TrimStrip> {
   static const double _padX = 22; // marge de chaque côté (laisse la place aux poignées)
+  static const double _dragSpeed = 3; // la bande défile 3 fois plus vite que le doigt
   static const double _handleW = 18;
   static const double _grab = 30; // demi-largeur de la zone tactile d'une poignée
 
@@ -146,7 +147,7 @@ class _TrimStripState extends State<TrimStrip> {
     final y = d.localPosition.dy;
     if (_target == _Target.body) {
       if (_maxScroll > 0) {
-        setState(() => _scroll = (_scroll - (x - _lastX)).clamp(0.0, _maxScroll).toDouble());
+        setState(() => _scroll = (_scroll - (x - _lastX) * _dragSpeed).clamp(0.0, _maxScroll).toDouble());
       }
       _lastX = x;
       return;
@@ -176,9 +177,9 @@ class _TrimStripState extends State<TrimStrip> {
     if (_maxScroll > 0 && !_fine) {
       const zone = 46.0;
       if (x < zone) {
-        _edgeSpeed = -(zone - x) / zone * 1400;
+        _edgeSpeed = -(zone - x) / zone * 4200;
       } else if (x > _viewW - zone) {
-        _edgeSpeed = (x - (_viewW - zone)) / zone * 1400;
+        _edgeSpeed = (x - (_viewW - zone)) / zone * 4200;
       } else {
         _edgeSpeed = 0;
       }
