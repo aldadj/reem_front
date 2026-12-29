@@ -7,11 +7,12 @@ import 'package:flutter/rendering.dart';
 import '../theme/reem_theme.dart';
 
 /// Ouvre le recadrage et renvoie la photo recadrée (PNG carré), ou null si annulé.
-Future<Uint8List?> cropProfilePhoto(BuildContext context, Uint8List bytes) {
+/// [aspect] : largeur / hauteur (1 = photo de profil, 3 = couverture).
+Future<Uint8List?> cropProfilePhoto(BuildContext context, Uint8List bytes, {double aspect = 1}) {
   return Navigator.of(context).push<Uint8List>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => PhotoCropScreen(bytes: bytes),
+      builder: (_) => PhotoCropScreen(bytes: bytes, aspect: aspect),
     ),
   );
 }
@@ -19,9 +20,10 @@ Future<Uint8List?> cropProfilePhoto(BuildContext context, Uint8List bytes) {
 /// Recadrage de la photo de profil : on déplace et on zoome la photo
 /// sous un cercle de visée, puis on valide. Fonctionne sur mobile et ordinateur.
 class PhotoCropScreen extends StatefulWidget {
-  const PhotoCropScreen({super.key, required this.bytes});
+  const PhotoCropScreen({super.key, required this.bytes, this.aspect = 1});
 
   final Uint8List bytes;
+  final double aspect;
 
   @override
   State<PhotoCropScreen> createState() => _PhotoCropScreenState();
@@ -67,8 +69,8 @@ class _PhotoCropScreenState extends State<PhotoCropScreen> {
     setState(() => _saving = true);
     try {
       final boundary = _boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
-      // Sortie d'environ 800 x 800 pixels
-      final image = await boundary.toImage(pixelRatio: 800 / side);
+      // Sortie : 800 px de large (profil) ou 1200 px (couverture)
+      final image = await boundary.toImage(pixelRatio: (widget.aspect == 1 ? 800 : 1200) / side);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       if (!mounted) return;
       Navigator.pop(context, data!.buffer.asUint8List());
@@ -121,8 +123,11 @@ class _PhotoCropScreenState extends State<PhotoCropScreen> {
     final width = _imageWidth!;
     final height = _imageHeight!;
 
-    // La photo est agrandie pour que son petit côté remplisse le carré
-    final scale = side / (width < height ? width : height);
+    // La photo est agrandie pour remplir tout le cadre
+    final boxHeight = side / widget.aspect;
+    final scaleX = side / width;
+    final scaleY = boxHeight / height;
+    final scale = scaleX > scaleY ? scaleX : scaleY;
     final displayWidth = width * scale;
     final displayHeight = height * scale;
 
@@ -131,7 +136,7 @@ class _PhotoCropScreenState extends State<PhotoCropScreen> {
       _lastSide = side;
       _transform.value = Matrix4.translationValues(
         -(displayWidth - side) / 2,
-        -(displayHeight - side) / 2,
+        -(displayHeight - boxHeight) / 2,
         0,
       );
     }
@@ -143,7 +148,7 @@ class _PhotoCropScreenState extends State<PhotoCropScreen> {
           child: Center(
             child: SizedBox(
               width: side,
-              height: side,
+              height: boxHeight,
               child: Stack(
                 children: [
                   RepaintBoundary(
@@ -164,9 +169,10 @@ class _PhotoCropScreenState extends State<PhotoCropScreen> {
                     ),
                   ),
                   // Cercle de visée (ce qui est hors du cercle sera visible en rond de profil)
-                  IgnorePointer(
-                    child: CustomPaint(size: Size(side, side), painter: _CircleGuidePainter()),
-                  ),
+                  if (widget.aspect == 1)
+                    IgnorePointer(
+                      child: CustomPaint(size: Size(side, side), painter: _CircleGuidePainter()),
+                    ),
                 ],
               ),
             ),

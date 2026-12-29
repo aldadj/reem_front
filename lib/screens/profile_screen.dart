@@ -554,8 +554,11 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
         final result = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
         final file = result == null || result.files.isEmpty ? null : result.files.first;
         if (file?.bytes == null || !mounted) return;
+        // Ajustement (déplacer, zoomer) avant la publication
+        final cropped = await cropProfilePhoto(context, file!.bytes!, aspect: 3);
+        if (cropped == null || !mounted) return;
         setState(() => _uploadingCover = true);
-        user = await AccountService().uploadCover(file!.bytes!, file.name);
+        user = await AccountService().uploadCover(cropped, 'couverture.png');
       }
       if (mounted) setState(() => _profile = {...?_profile, ...user});
     } catch (e) {
@@ -579,13 +582,23 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          height: 160,
+        LayoutBuilder(builder: (context, box) {
+        final bannerHeight = box.maxWidth / 3; // même forme que le recadrage
+        return SizedBox(
+          height: bannerHeight + 52,
           width: double.infinity,
           child: Stack(
             children: [
-              Container(
-                height: 108,
+              GestureDetector(
+                onTap: cover == null
+                    ? null
+                    : () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => PhotoViewerScreen(imageUrl: cover, title: 'Photo de couverture'),
+                          ),
+                        ),
+                child: Container(
+                height: bannerHeight,
                 width: double.infinity,
                 foregroundDecoration: cover == null
                     ? null
@@ -597,11 +610,11 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                     colors: [ReemColors.accent, ReemColors.pink, ReemColors.violetDeep],
                   ),
                 ),
-              ),
+              )),
               if (_isOwnProfile)
                 Positioned(
                   right: 8,
-                  top: 68,
+                  top: bannerHeight - 44,
                   child: Row(
                     children: [
                       if (cover != null && !_uploadingCover)
@@ -683,7 +696,8 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
               ),
             ],
           ),
-        ),
+        );
+        }),
         const SizedBox(height: 10),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
