@@ -65,121 +65,103 @@ class _PublishDetailsScreenState extends State<PublishDetailsScreen> {
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
-  Widget _defaultCover() {
-    return Container(
-      width: 96,
-      height: 134,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [ReemColors.primary, Color(0xFF3A1F7A), ReemColors.accent],
+  /// Grand aperçu de la maquette, avec le bouton « Modifier » (retour au montage).
+  Widget _preview() {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: SizedBox(
+        height: 220,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            widget.cover != null
+                ? FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: widget.cover)
+                : const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [ReemColors.violetDeep, ReemColors.primary, ReemColors.pink],
+                      ),
+                    ),
+                    child: Icon(Icons.movie_creation_rounded, color: Colors.white, size: 56),
+                  ),
+            Positioned(
+              right: 10,
+              top: 10,
+              child: TextButton.icon(
+                onPressed: () => Navigator.of(context).pop(false),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Modifier'),
+                style: TextButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+              ),
+            ),
+          ],
         ),
-        borderRadius: BorderRadius.circular(12),
       ),
-      alignment: Alignment.center,
-      child: const Icon(Icons.movie_creation_rounded, color: Colors.white, size: 34),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Theme(
-      data: ReemTheme.dark(),
-      child: Scaffold(
-        backgroundColor: const Color(0xFF06030F),
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          centerTitle: true,
-          title: const Text('Nouvelle publication', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white),
-            onPressed: () => Navigator.of(context).pop(false),
-          ),
+    final muted = TextStyle(color: context.reem.textMuted, fontSize: 12.5, height: 1.35);
+    return Scaffold(
+      backgroundColor: context.reem.background,
+      appBar: AppBar(
+        centerTitle: true,
+        title: const Text('Créer une vidéo', style: TextStyle(fontWeight: FontWeight.bold)),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new),
+          onPressed: () => Navigator.of(context).pop(false),
         ),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          PublishForm(
-                            captionController: _caption,
-                            visibility: _visibility,
-                            cover: widget.cover ?? _defaultCover(),
-                            onVisibilityChanged: (value) => setState(() => _visibility = value),
-                          ),
-                          if (widget.summary.isNotEmpty) ...[
-                            const SizedBox(height: 14),
-                            Row(
-                              children: [
-                                const Icon(Icons.movie_creation_outlined, color: Colors.white54, size: 16),
-                                const SizedBox(width: 6),
-                                Text(widget.summary, style: const TextStyle(color: Colors.white54, fontSize: 12.5)),
-                              ],
-                            ),
-                          ],
-                          if (widget.musicLabel.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                const Icon(Icons.music_note_rounded, color: ReemColors.accent, size: 16),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(widget.musicLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12.5, fontWeight: FontWeight.w600)),
-                                ),
-                              ],
-                            ),
-                          ],
-                          const SizedBox(height: 12),
-                          const Text(
-                            'Le montage se fait en arrière-plan après « Publier » : tu peux continuer à utiliser l\'app.',
-                            style: TextStyle(color: Colors.white38, fontSize: 12.5, height: 1.35),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => Navigator.of(context).pop(false),
-                            icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                            label: const Text('Retour'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(gradient: ReemColors.gradient, borderRadius: BorderRadius.circular(14)),
-                            child: ElevatedButton.icon(
-                              onPressed: _publish,
-                              icon: const Icon(Icons.publish_rounded),
-                              label: const Text('Publier'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.transparent,
-                                shadowColor: Colors.transparent,
-                              ),
-                            ),
-                          ),
-                        ),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              children: [
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    children: [
+                      _preview(),
+                      if (widget.summary.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(widget.summary, style: muted),
                       ],
+                      if (widget.musicLabel.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text('♪ ${widget.musicLabel}', maxLines: 1, overflow: TextOverflow.ellipsis, style: muted),
+                      ],
+                      const SizedBox(height: 16),
+                      PublishForm(
+                        captionController: _caption,
+                        visibility: _visibility,
+                        onVisibilityChanged: (value) => setState(() => _visibility = value),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Le montage se fait en arrière-plan après « Publier » : tu peux continuer à utiliser l\'app.',
+                        style: muted,
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: ElevatedButton.icon(
+                      onPressed: _publish,
+                      icon: const Icon(Icons.send_rounded),
+                      label: const Text('Publier'),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

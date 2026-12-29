@@ -8,6 +8,8 @@ import '../theme/reem_theme.dart';
 /// Hauteur de la barre (sans la zone de sécurité du téléphone).
 const double kReemNavHeight = 66;
 const double kReemNavBottomGap = 0;
+/// Surélévation de la barre par rapport au bas de l’écran.
+const double kReemNavLift = 0;
 
 /// Hauteur totale de la barre posée en bas. L'écran qui la contient la place sous son contenu
 /// (Column), donc le contenu s'arrête où la barre commence : plus rien de visible derrière.
@@ -67,7 +69,7 @@ class ReemNavBar extends StatelessWidget {
     final slotWidth = (contentWidth - _sidePadding * 2) / _specs.length;
 
     final barColor = isDark ? const Color(0xFF0B0813) : Colors.white;
-    final activeColor = isDark ? Colors.white : const Color(0xFF6A2FE0);
+    final activeColor = isDark ? Colors.white : const Color(0xFF5B0FD4);
     final idleColor = isDark ? const Color(0xB3FFFFFF) : const Color(0xFF8A849C);
 
     final showIndicator = currentIndex != 2;
@@ -386,33 +388,15 @@ class _PublishButtonState extends State<_PublishButton> with SingleTickerProvide
                 final grow = 1 + 0.16 * math.sin(math.pi * t);
                 return Transform.scale(
                   scale: grow,
-                  child: SizedBox(
-                    width: 52,
-                    height: 36,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned(left: 0, top: 0, bottom: 0, right: 8, child: DecoratedBox(decoration: BoxDecoration(color: ReemColors.accent, borderRadius: BorderRadius.circular(10)))),
-                        Positioned(left: 8, top: 0, bottom: 0, right: 0, child: DecoratedBox(decoration: BoxDecoration(color: ReemColors.primary, borderRadius: BorderRadius.circular(10)))),
-                        Positioned(
-                          left: 4,
-                          right: 4,
-                          top: 0,
-                          bottom: 0,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: context.isDarkMode ? Colors.white : const Color(0xFF14101F),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Transform.rotate(angle: angle, child: child),
-                          ),
-                        ),
-                      ],
-                    ),
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: const BoxDecoration(color: ReemColors.primary, shape: BoxShape.circle),
+                    child: Transform.rotate(angle: angle, child: child),
                   ),
                 );
               },
-              child: Icon(Icons.add_rounded, color: context.isDarkMode ? const Color(0xFF0B0813) : Colors.white, size: 28),
+              child: const Icon(Icons.add_rounded, color: Colors.white, size: 30),
             ),
           ),
         ),

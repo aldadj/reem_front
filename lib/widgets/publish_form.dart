@@ -142,21 +142,21 @@ class PublishForm extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Padding(
-                padding: EdgeInsets.only(bottom: 6),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
                 child: Text(
                   'Qui peut voir cette vidéo ?',
-                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+                  style: TextStyle(color: context.reem.text, fontSize: 16, fontWeight: FontWeight.w800),
                 ),
               ),
               for (final option in _options)
                 ListTile(
-                  leading: Icon(option.$2, color: option.$1 == visibility ? ReemColors.primary : Colors.white70),
-                  title: Text(option.$3, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                  leading: Icon(option.$2, color: option.$1 == visibility ? ReemColors.primary : context.reem.textSecondary),
+                  title: Text(option.$3, style: TextStyle(color: context.reem.text, fontWeight: FontWeight.w700)),
                   subtitle: Text(option.$4, style: const TextStyle(color: ReemColors.textMuted, fontSize: 12.5)),
                   trailing: option.$1 == visibility
                       ? const Icon(Icons.check_circle_rounded, color: ReemColors.primary)
-                      : const Icon(Icons.circle_outlined, color: Colors.white24),
+                      : Icon(Icons.circle_outlined, color: context.reem.textMuted),
                   onTap: () => Navigator.pop(sheetContext, option.$1),
                 ),
             ],

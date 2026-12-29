@@ -552,19 +552,37 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
     final String bio = _profileBio();
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_isOwnProfile)
-          Align(
-            alignment: Alignment.centerRight,
-            child: IconButton(
-              tooltip: 'Menu',
-              icon: Icon(Icons.menu_rounded, color: context.reem.text, size: 28),
-              onPressed: _showProfileMenu,
-            ),
-          )
-        else
-          const SizedBox(height: 8),
-        GestureDetector(
+        SizedBox(
+          height: 160,
+          width: double.infinity,
+          child: Stack(
+            children: [
+              Container(
+                height: 108,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    colors: [ReemColors.accent, ReemColors.pink, ReemColors.violetDeep],
+                  ),
+                ),
+              ),
+              if (_isOwnProfile)
+                Positioned(
+                  right: 6,
+                  top: 6,
+                  child: IconButton(
+                    tooltip: 'Menu',
+                    icon: const Icon(Icons.settings_outlined, color: Colors.white, size: 28),
+                    onPressed: _showProfileMenu,
+                  ),
+                ),
+              Positioned(
+                left: 16,
+                bottom: 0,
+                child: GestureDetector(
           onTap: _onAvatarTap,
           child: Stack(
             children: [
@@ -609,9 +627,14 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        Row(
-          mainAxisSize: MainAxisSize.min,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
           children: [
             Flexible(
               child: Text(
@@ -627,11 +650,14 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
               size: 20,
             ),
           ],
-        ),
+        )),
         const SizedBox(height: 3),
-        Text(
-          _profileHandle(),
-          style: TextStyle(color: context.reem.textMuted, fontSize: 13.5),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text(
+            _profileHandle(),
+            style: TextStyle(color: context.reem.textMuted, fontSize: 13.5),
+          ),
         ),
         const SizedBox(height: 20),
         Row(
@@ -646,14 +672,13 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
         ),
         const SizedBox(height: 18),
         if (_isOwnProfile)
-          SizedBox(
-            width: 240,
-            child: ElevatedButton.icon(
-              onPressed: _openEditProfileSheet,
-              icon: const Icon(Icons.edit_outlined, size: 18),
-              label: const Text('Modifier le profil'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: context.reem.text.withValues(alpha: 0.1),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: _openEditProfileSheet,
+                child: const Text('Éditer le profil'),
               ),
             ),
           )
@@ -695,10 +720,9 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
           ),
         if (bio.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: Text(
               bio,
-              textAlign: TextAlign.center,
               style: TextStyle(color: context.reem.textSecondary, fontSize: 14, height: 1.4),
             ),
           ),
@@ -993,7 +1017,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                     headerSliverBuilder: (context, innerBoxIsScrolled) => [
                       SliverToBoxAdapter(
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                          padding: const EdgeInsets.only(bottom: 8),
                           child: _buildProfileHeader(),
                         ),
                       ),

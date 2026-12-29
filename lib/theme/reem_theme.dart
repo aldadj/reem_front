@@ -12,11 +12,15 @@ class ReemColors {
   static const Color surface = Color(0xFF161026);
   static const Color surfaceHigh = Color(0xFF221838);
 
-  static const Color primary = Color(0xFF8F55FF); // violet du logo
-  static const Color accent = Color(0xFFFF8A2B); // orange du logo
+  static const Color primary = Color(0xFF7B2CF0); // violet du logo
+  static const Color accent = Color(0xFFFF7A1A); // orange du logo
+  static const Color pink = Color(0xFFFF2E93);
   static const Color like = Color(0xFFFF3B5C);
   static const Color gold = Color(0xFFFFC83D);
-  static const Color violetDeep = Color(0xFF2A1166); // indigo profond du « R »
+  static const Color violetDeep = Color(0xFF2E0A78); // indigo profond du « R »
+
+  /// Boutons d'appel (maquette) : orange vers rose.
+  static const LinearGradient cta = LinearGradient(colors: [accent, pink]);
 
   static const Color textSecondary = Color(0xB3FFFFFF);
   // Opaque et lisible sur fond clair comme sur fond sombre. Les composants
@@ -158,7 +162,7 @@ class ReemTheme {
       seedColor: ReemColors.primary,
       brightness: brightness,
     ).copyWith(
-      primary: isDark ? ReemColors.primary : const Color(0xFF6A2FE0),
+      primary: isDark ? ReemColors.primary : const Color(0xFF5B0FD4),
       secondary: ReemColors.accent,
       surface: palette.surface,
       onSurface: palette.text,
@@ -166,7 +170,7 @@ class ReemTheme {
     );
 
     final inputBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(12),
       borderSide: BorderSide.none,
     );
 
@@ -227,7 +231,7 @@ class ReemTheme {
           disabledForegroundColor: palette.textMuted,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
         ),
       ),
@@ -236,7 +240,7 @@ class ReemTheme {
           foregroundColor: palette.text,
           side: BorderSide(color: palette.border, width: 1.2),
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
         ),
       ),
@@ -256,7 +260,7 @@ class ReemTheme {
         border: inputBorder,
         enabledBorder: inputBorder,
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: scheme.primary, width: 1.4),
         ),
       ),

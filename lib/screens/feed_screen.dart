@@ -2015,9 +2015,52 @@ class _FeedScreenState extends State<FeedScreen> {
     }
     final visibleTabs = _visibleMobileTabIds;
     final tabLabels = {0: 'Communauté', 1: 'Amis', 3: 'Suivis', 2: 'Pour toi'};
+    final safeTop = MediaQuery.paddingOf(context).top;
+    final onGrid = _currentBottomIndex == 0 && _mobileFeedTabIndex == 0;
+    final rc = context.reem;
+    // Sur une vidéo : texte blanc ombré, sans fond. Sur la grille : couleurs du thème.
+    final headColor = onGrid ? rc.text : Colors.white;
+    final headShadows = onGrid
+        ? const <Shadow>[]
+        : const [Shadow(color: Colors.black54, blurRadius: 6)];
+
+    Widget tabItem(String label, bool selected, VoidCallback onTap) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          height: 42,
+          margin: const EdgeInsets.symmetric(horizontal: 11),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                width: 3,
+                color: selected ? (onGrid ? ReemColors.primary : Colors.white) : Colors.transparent,
+              ),
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? headColor : headColor.withValues(alpha: 0.7),
+              shadows: headShadows,
+              fontSize: 15,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // En-tête de la maquette : logo, actions, puis onglets. Sans fond.
     return Stack(
       children: [
+        // Fond de page de la grille (les vidéos, elles, passent sous l'en-tête).
+        if (onGrid) Positioned.fill(child: ColoredBox(color: rc.background)),
         Positioned.fill(
+          // La vidéo occupe tout l'écran ; la grille Communauté réserve déjà une partie de la marge.
+          top: onGrid ? 46 : 0,
           child: PageView.builder(
             key: ValueKey(
               'tabs_${_currentBottomIndex == 1 ? 'amis' : 'accueil'}_${_sessionManager.isAuthenticated}',
@@ -2035,157 +2078,73 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
         ),
         Positioned(
-          top: MediaQuery.paddingOf(context).top - 3,
+          top: 0,
           left: 0,
           right: 0,
-          child: SizedBox(
-            height: 46,
-            child: Stack(
+          child: Container(
+            height: safeTop + 92,
+            padding: EdgeInsets.only(top: safeTop),
+            child: IconTheme(
+              data: IconThemeData(color: headColor, shadows: headShadows),
+              child: Column(
               children: [
-                Center(
+                SizedBox(
+                  height: 50,
                   child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: List.generate(visibleTabs.length, (index) {
-                      final tab = visibleTabs[index];
-                      final selected = _mobileFeedTabIndex == tab;
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _activateMobileFeedTab(tab, animate: true),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AnimatedDefaultTextStyle(
-                                duration: const Duration(milliseconds: 180),
-                                style: TextStyle(
-                                  color:
-                                      (_currentBottomIndex == 0 &&
-                                          _mobileFeedTabIndex == 0)
-                                      ? (selected
-                                            ? context.reem.text
-                                            : context.reem.textMuted)
-                                      : (selected
-                                            ? Colors.white
-                                            : Colors.white60),
-                                  fontSize: selected ? 17 : 16,
-                                  fontWeight: selected
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
-                                  shadows:
-                                      (_currentBottomIndex == 0 &&
-                                          _mobileFeedTabIndex == 0)
-                                      ? null
-                                      : reemTextShadow,
-                                ),
-                                child: Text(tabLabels[tab]!),
-                              ),
-                              const SizedBox(height: 4),
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 220),
-                                width: selected ? 24 : 0,
-                                height: 3,
-                                decoration: BoxDecoration(
-                                  gradient: ReemColors.gradient,
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
-                  ),
-                ),
-                Positioned(
-                  left: 6,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: GestureDetector(
-                      onTap: _showMobileMenu,
-                      behavior: HitTestBehavior.opaque,
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color:
-                                    (_currentBottomIndex == 0 &&
-                                        _mobileFeedTabIndex == 0)
-                                    ? context.reem.surface
-                                    : Colors.black.withOpacity(0.28),
-                                border: Border.all(
-                                  color:
-                                      (_currentBottomIndex == 0 &&
-                                          _mobileFeedTabIndex == 0)
-                                      ? context.reem.border
-                                      : Colors.white24,
-                                ),
-                              ),
-                              child: Icon(
-                                Icons.apps_rounded,
-                                color:
-                                    (_currentBottomIndex == 0 &&
-                                        _mobileFeedTabIndex == 0)
-                                    ? context.reem.text
-                                    : Colors.white,
-                                size: 22,
-                              ),
-                            ),
-                            if (LiveRegistry.byUser.value.isNotEmpty)
-                              Positioned(
-                                right: -1,
-                                top: -1,
-                                child: Container(
-                                  width: 11,
-                                  height: 11,
-                                  decoration: BoxDecoration(
-                                    color: ReemColors.like,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
+                    children: [
+                      const SizedBox(width: 14),
+                      Image.asset('assets/images/reem_logo.png', width: 30, height: 30),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Reem',
+                        style: TextStyle(color: headColor, shadows: headShadows, fontSize: 22, fontWeight: FontWeight.w900),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'Rechercher une vidéo',
+                        color: headColor,
+                        onPressed: _searchVideos,
+                        icon: const Icon(Icons.search_rounded),
+                      ),
+                      IconButton(
+                        tooltip: 'Notifications',
+                        color: headColor,
+                        onPressed: () => _handleBottomTap(3),
+                        icon: Badge(
+                          isLabelVisible: _unreadNotificationsCount > 0,
+                          label: Text('$_unreadNotificationsCount'),
+                          child: const Icon(Icons.notifications_none_rounded),
                         ),
                       ),
-                    ),
+                      IconButton(
+                        tooltip: 'Menu',
+                        color: headColor,
+                        onPressed: _showMobileMenu,
+                        icon: const Icon(Icons.menu_rounded),
+                      ),
+                    ],
                   ),
                 ),
-                Positioned(
-                  right: 6,
-                  top: 0,
-                  bottom: 0,
-                  child: IconButton(
-                    tooltip: 'Rechercher une vidéo',
-                    onPressed: _searchVideos,
-                    icon: Icon(
-                      Icons.search_rounded,
-                      color:
-                          (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0)
-                          ? context.reem.text
-                          : Colors.white,
-                      size: 28,
-                      shadows:
-                          (_currentBottomIndex == 0 && _mobileFeedTabIndex == 0)
-                          ? null
-                          : reemTextShadow,
+                SizedBox(
+                  height: 42,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      children: [
+                        for (final tab in visibleTabs)
+                          tabItem(
+                            tabLabels[tab]!,
+                            _mobileFeedTabIndex == tab,
+                            () => _activateMobileFeedTab(tab, animate: true),
+                          ),
+                        if (_currentBottomIndex == 0)
+                          tabItem('Découvrir', false, () => _push(const TrendingScreen())),
+                      ],
                     ),
                   ),
                 ),
               ],
+            ),
             ),
           ),
         ),
@@ -2672,7 +2631,7 @@ class _FeedScreenState extends State<FeedScreen> {
     if ((tab != 1 && tab != 3) || !_sessionManager.isAuthenticated) return body;
 
     final emptyTab = (tab == 1 ? _friendsVideos : _followingVideos).isEmpty;
-    final top = MediaQuery.paddingOf(context).top + 43;
+    final top = MediaQuery.paddingOf(context).top + 92; // sous l’en-tête
     final others = [
       for (final g in _storyGroups)
         if (!g.isMe && (tab == 1 ? g.isFriend : !g.isFriend)) g,
@@ -2982,7 +2941,40 @@ class _FeedScreenState extends State<FeedScreen> {
       case 7:
         return _buildProfileScreen();
       default:
-        return _buildFeedScreen();
+        // Grand écran : colonne « Découvrir » à droite de la vidéo.
+        if (MediaQuery.sizeOf(context).width < 1400) return _buildFeedScreen();
+        return Row(
+          children: [
+            Expanded(child: _buildFeedScreen()),
+            Container(
+              width: 300,
+              padding: const EdgeInsets.all(20),
+              color: context.reem.sidebar,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _searchVideos,
+                    icon: const Icon(Icons.search_rounded),
+                    label: const Text('Rechercher sur Reem'),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: () => _push(const TrendingScreen()),
+                    icon: const Icon(Icons.local_fire_department_rounded),
+                    label: const Text('Tendances'),
+                  ),
+                  const Spacer(),
+                  Text(
+                    'Reem… plus qu’une app, une communauté !',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: context.reem.textMuted, fontStyle: FontStyle.italic),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
     }
   }
 

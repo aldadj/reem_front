@@ -2,44 +2,34 @@ import 'package:flutter/material.dart';
 
 import 'reem_theme.dart';
 
-/// Logo Reem : pastille dégradée + nom en dégradé.
+/// Logo Reem de la maquette : le « R » officiel, le nom et le slogan.
 class ReemLogo extends StatelessWidget {
-  const ReemLogo({super.key, this.size = 64});
+  const ReemLogo({super.key, this.size = 64, this.color});
 
   final double size;
 
+  /// Couleur du texte (blanc sur fond violet) ; sinon celle du thème.
+  final Color? color;
+
   @override
   Widget build(BuildContext context) {
+    final text = color ?? context.reem.text;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            gradient: ReemColors.gradient,
-            borderRadius: BorderRadius.circular(size * 0.3),
-            boxShadow: [
-              BoxShadow(
-                color: ReemColors.accent.withValues(alpha: 0.4),
-                blurRadius: 24,
-              ),
-            ],
-          ),
-          child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: size * 0.64),
+        Image.asset(
+          'assets/images/reem_logo.png',
+          width: size * 1.3,
+          height: size * 1.3,
+          errorBuilder: (_, __, ___) => Icon(Icons.play_circle_fill, color: ReemColors.accent, size: size),
         ),
-        const SizedBox(height: 14),
-        ShaderMask(
-          shaderCallback: (rect) => ReemColors.gradient.createShader(rect),
-          child: Text(
-            'REEM',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: size * 0.58,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 5,
-            ),
-          ),
+        Text(
+          'Reem',
+          style: TextStyle(color: text, fontSize: size * 0.6, fontWeight: FontWeight.w900),
+        ),
+        Text(
+          'Connecte • Partage • Inspire',
+          style: TextStyle(color: text, fontSize: 13, fontStyle: FontStyle.italic),
         ),
       ],
     );

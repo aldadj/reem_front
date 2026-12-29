@@ -48,7 +48,7 @@ class _TrendingScreenState extends State<TrendingScreen> {
             children: const [
               Icon(Icons.local_fire_department_rounded, color: ReemColors.accent),
               SizedBox(width: 6),
-              Text('Tendances', style: TextStyle(fontWeight: FontWeight.w800)),
+              Text('Découvrir', style: TextStyle(fontWeight: FontWeight.w800)),
             ],
           ),
           bottom: const TabBar(
@@ -93,37 +93,31 @@ class _TrendingScreenState extends State<TrendingScreen> {
         ),
       ]);
     }
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: _tags.length,
-      separatorBuilder: (_, __) => Divider(height: 1, color: context.reem.border),
-      itemBuilder: (context, i) {
-        final t = _tags[i];
-        final tag = t['tag'].toString();
-        return ListTile(
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HashtagScreen(tag: tag))),
-          leading: Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              gradient: i < 3 ? ReemColors.gradient : null,
-              color: i < 3 ? null : context.reem.surface,
-              shape: BoxShape.circle,
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              '${i + 1}',
-              style: TextStyle(color: i < 3 ? Colors.white : context.reem.text, fontWeight: FontWeight.w900),
-            ),
-          ),
-          title: Text('#$tag', style: const TextStyle(fontWeight: FontWeight.w800)),
-          subtitle: Text(
-            '${t['videos_count']} vidéo${(t['videos_count'] as num) > 1 ? 's' : ''} · ${compactCount((t['views_count'] as num?) ?? 0)} vues',
-            style: TextStyle(color: context.reem.textMuted, fontSize: 12.5),
-          ),
-          trailing: const Icon(Icons.chevron_right_rounded),
-        );
-      },
+    // Pastilles de la maquette, de la plus suivie à la moins suivie.
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('Tendances 🔥', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final t in _tags)
+              ActionChip(
+                label: Text('#${t['tag']}  ${compactCount((t['views_count'] as num?) ?? 0)} vues'),
+                backgroundColor: context.reem.surface,
+                side: BorderSide(color: context.reem.border),
+                shape: const StadiumBorder(),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => HashtagScreen(tag: t['tag'].toString())),
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -744,18 +744,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      ShaderMask(
-                        shaderCallback: (rect) =>
-                            ReemColors.gradient.createShader(rect),
-                        child: const Text(
-                          'Messages',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 30,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -0.8,
-                          ),
-                        ),
+                      Text(
+                        'Messages',
+                        style: TextStyle(color: context.reem.text, fontSize: 26, fontWeight: FontWeight.w900),
                       ),
                       Text(
                         _conversations.isEmpty
