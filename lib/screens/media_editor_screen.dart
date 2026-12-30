@@ -157,6 +157,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   bool _restartingLoop = false;
   int _lastTrimSeekUs = 0;
   Timer? _imageTimer;
+  bool _imagePlaying = false; // lecture d'une photo (elle n'a pas de lecteur vidéo)
+  bool get _isPlaying => _clip?.isImage == true ? _imagePlaying : _playing;
 
   ReemLook _look = ReemLook.none; // filtre + intensité + effets + ajustements
   final ValueNotifier<ReemLook> _lookN = ValueNotifier<ReemLook>(ReemLook.none);
@@ -249,6 +251,22 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
 
   /// La musique démarre dans le geste du doigt : iPhone refuse de la lancer autrement.
   void _togglePlayback() {
+    final clip = _clip;
+    if (clip != null && clip.isImage) {
+      if (_imagePlaying) {
+        _imageTimer?.cancel();
+        _musicPlayer?.pause();
+        setState(() => _imagePlaying = false);
+      } else {
+        // Reprend où on s'était arrêté, ou au début si la photo est finie
+        final done = _playhead.value - clip.startMs;
+        final from = done >= clip.lengthMs - 80 ? 0.0 : done.clamp(0.0, clip.lengthMs).toDouble();
+        _seekMusicTo(_offsetMs(_sel) + from);
+        if (_musicVol > 0) _musicPlayer?.play();
+        _startImagePlayback(_sel, clip, from: from);
+      }
+      return;
+    }
     if (_playing) {
       _player.pause();
       _musicPlayer?.pause();
@@ -261,7 +279,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
 
   void _syncMusic(bool videoPlaying) {
     final music = _musicPlayer;
-    if (music == null) return;
+    if (music == null || _clip?.isImage == true) return; // une photo pilote elle-même sa musique
     if (videoPlaying && _musicVol > 0) {
       music.play();
     } else {
@@ -558,10 +576,11 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     }
   }
 
-  void _startImagePlayback(int index, _Clip clip) {
+  void _startImagePlayback(int index, _Clip clip, {double from = 0}) {
     _imageTimer?.cancel();
-    final started = DateTime.now();
-    _playhead.value = clip.startMs;
+    final started = DateTime.now().subtract(Duration(milliseconds: from.round()));
+    _playhead.value = clip.startMs + from;
+    setState(() => _imagePlaying = true);
     _imageTimer = Timer.periodic(const Duration(milliseconds: 60), (t) {
       if (!mounted || _sel != index || _clips.indexOf(clip) != index) {
         t.cancel();
@@ -571,7 +590,12 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       if (elapsed >= clip.lengthMs) {
         t.cancel();
         _playhead.value = clip.endMs;
-        if (_clips.length > 1) _advance();
+        if (_clips.length > 1) {
+          _advance();
+        } else {
+          _musicPlayer?.pause();
+          setState(() => _imagePlaying = false);
+        }
         return;
       }
       _playhead.value = clip.startMs + elapsed;
@@ -587,7 +611,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     if (!auto) _seekMusicTo(_offsetMs(index));
     if (clip.isImage) {
       await _player.pause();
-      _musicPlayer?.play();
+      if (_musicVol > 0) _musicPlayer?.play();
       // Lecture enchaînée : la photo reste affichée sa durée (le curseur avance), puis on passe au clip suivant
       _startImagePlayback(index, clip);
       return;
@@ -1651,7 +1675,6 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        if (clip.isImage) return;
         _togglePlayback();
       },
       onScaleStart: (_) => _gestureZoom = _zoom,
@@ -1669,7 +1692,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
           // Web : la vidéo est un élément HTML, le filtre lui est appliqué en SVG (applyVideoLook)
           // Navigateur + vidéo : la couleur passe par le filtre SVG (vidéo HTML) ; flou et zoom n'y sont pas possibles
           ReemLookView(look: _look, applyColor: !(kIsWeb && !clip.isImage), applySpatial: !(kIsWeb && !clip.isImage), child: layout),
-          if (!clip.isImage && !_playing)
+          if (!_isPlaying)
             IgnorePointer(
               child: Center(
                 child: Container(
@@ -1729,14 +1752,14 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                     GestureDetector(
                       onTap: () {
                         final c = _clip;
-                        if (c == null || c.isImage) return;
+                        if (c == null) return;
                         _togglePlayback();
                       },
                       child: Container(
                         width: 34,
                         height: 34,
                         decoration: const BoxDecoration(gradient: ReemColors.gradient, shape: BoxShape.circle),
-                        child: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 22),
+                        child: Icon(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white, size: 22),
                       ),
                     ),
                     const SizedBox(width: 10),
