@@ -1935,7 +1935,7 @@ class _FeedScreenState extends State<FeedScreen> {
                     ReemNavBar(
                       currentIndex: _currentBottomIndex,
                       messagesBadge: _unreadNotificationsCount,
-                      onTap: _handleBottomTap,
+                      onTap: (i) => i == 1 ? _openDiscover() : _handleBottomTap(i),
                     ),
                   ],
                 ),
@@ -2136,7 +2136,7 @@ class _FeedScreenState extends State<FeedScreen> {
                             () => _activateMobileFeedTab(tab, animate: true),
                           ),
                         if (_currentBottomIndex == 0)
-                          tabItem('Découvrir', false, () => _openDiscover()),
+                          tabItem('Ami(e)s', false, () => _handleBottomTap(1)),
                       ],
                     ),
                   ),

@@ -74,11 +74,11 @@ class ReemPalette extends ThemeExtension<ReemPalette> {
 
   // Palette claire « épurée » : fond blanc, cartes gris-violet très pâle, texte quasi noir.
   static const ReemPalette light = ReemPalette(
-    background: Color(0xFFFFFFFF),
-    sidebar: Color(0xFFFBFAFE),
-    surface: Color(0xFFF6F4FB),
-    surfaceHigh: Color(0xFFEDE9F7),
-    text: Color(0xFF14101F),
+    background: Color(0xFFFAF7FF),
+    sidebar: Color(0xFFF6F1FF),
+    surface: Color(0xFFF1EAFD),
+    surfaceHigh: Color(0xFFE6D8FC),
+    text: Color(0xFF26104F),
     textSecondary: Color(0xFF4A4360),
     textMuted: Color(0xFF857E99),
     border: Color(0x1A1C1433),
@@ -170,7 +170,7 @@ class ReemTheme {
     );
 
     final inputBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(28),
       borderSide: BorderSide.none,
     );
 
@@ -231,7 +231,7 @@ class ReemTheme {
           disabledForegroundColor: palette.textMuted,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
         ),
       ),
@@ -240,7 +240,7 @@ class ReemTheme {
           foregroundColor: palette.text,
           side: BorderSide(color: palette.border, width: 1.2),
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
           textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
         ),
       ),
@@ -260,7 +260,7 @@ class ReemTheme {
         border: inputBorder,
         enabledBorder: inputBorder,
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(28),
           borderSide: BorderSide(color: scheme.primary, width: 1.4),
         ),
       ),

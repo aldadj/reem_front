@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -114,6 +115,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
 
   Future<void> _loadProfile({bool silent = false}) async {
     if (!silent) setState(() => _isLoading = true);
+    _loadDrafts();
     final token = _sessionManager.authToken;
 
     final videosFuture = _userService.fetchUserVideos(
@@ -906,8 +908,52 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
     }
   }
 
+  List<dynamic> _drafts = [];
+
+  /// Brouillons du membre : affichés en tête de sa grille, seulement s'il y en a.
+  Future<void> _loadDrafts() async {
+    if (!_isOwnProfile) return;
+    try {
+      final res = await http.get(
+        Uri.parse('${AuthService.baseUrl}/drafts'),
+        headers: {'Authorization': 'Bearer ${_sessionManager.authToken}', 'Accept': 'application/json'},
+      );
+      if (res.statusCode != 200) return;
+      final data = jsonDecode(res.body)['data'] as List;
+      if (mounted) setState(() => _drafts = data);
+    } catch (_) {}
+  }
+
+  Widget _draftsTile() {
+    final thumb = _videoThumbnailUrl(Map<String, dynamic>.from(_drafts.first as Map));
+    return GestureDetector(
+      onTap: () async {
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DraftsScreen()));
+        await _loadProfile(silent: true);
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Container(color: context.reem.surfaceHigh),
+          if (thumb != null && thumb.toString().isNotEmpty)
+            Image.network(thumb.toString(), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
+          Container(color: Colors.black45),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.drafts_rounded, color: Colors.white, size: 30),
+              const SizedBox(height: 4),
+              Text('Brouillons (${_drafts.length})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildVideosGrid(List<dynamic> videos, {required String emptyMessage, bool showOwnerMenu = false}) {
-    if (videos.isEmpty) {
+    final extra = showOwnerMenu && _drafts.isNotEmpty ? 1 : 0;
+    if (videos.isEmpty && extra == 0) {
       return RefreshIndicator(
         onRefresh: () => _loadProfile(silent: true),
         child: ListView(
@@ -941,7 +987,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
           child: GridView.builder(
             padding: const EdgeInsets.only(bottom: 24),
             physics: const AlwaysScrollableScrollPhysics(),
-            itemCount: videos.length,
+            itemCount: videos.length + extra,
             // Grandes vignettes pleine largeur façon TikTok, 3 par ligne
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columns,
@@ -950,7 +996,8 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
               childAspectRatio: 0.7,
             ),
             itemBuilder: (context, index) {
-              final video = videos[index] as Map<String, dynamic>;
+              if (index < extra) return _draftsTile();
+              final video = videos[index - extra] as Map<String, dynamic>;
               final thumbnailUrl = _videoThumbnailUrl(video);
               final String mediaUrl = _videoMediaUrl(video);
               final pinned = _isPinned(video);
