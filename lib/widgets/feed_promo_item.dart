@@ -356,7 +356,7 @@ class _FeedPromoItemState extends State<FeedPromoItem> {
           ),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 56, 16, 0),
+              padding: const EdgeInsets.fromLTRB(16, 104, 16, 0), // sous l’en-tête et ses onglets
               child: Align(alignment: Alignment.topLeft, child: _badge(Icons.storefront_rounded, 'Vendre sur REEM', ReemColors.accent)),
             ),
           ),
