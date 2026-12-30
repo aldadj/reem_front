@@ -2136,7 +2136,7 @@ class _FeedScreenState extends State<FeedScreen> {
                             () => _activateMobileFeedTab(tab, animate: true),
                           ),
                         if (_currentBottomIndex == 0)
-                          tabItem('Découvrir', false, () => _push(const TrendingScreen())),
+                          tabItem('Découvrir', false, () => _openDiscover()),
                       ],
                     ),
                   ),
@@ -2151,6 +2151,13 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   // ── Menu mobile / web mobile : les mêmes fonctions que le menu du PC ──
+  /// Découvrir : la vidéo du fil se met en pause (sinon son son continue derrière).
+  Future<void> _openDiscover() async {
+    _isFeedVisible.value = false;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const TrendingScreen()));
+    if (mounted) _isFeedVisible.value = true;
+  }
+
   void _push(Widget page) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => page));
 
@@ -2626,7 +2633,8 @@ class _FeedScreenState extends State<FeedScreen> {
   Widget _buildMobileVideoPage(int tab) {
     if (tab == 0) return _buildCommunityGrid(overlayTop: true);
     final body = _buildMobilePagerBody(tab);
-    if ((tab != 1 && tab != 3) || !_sessionManager.isAuthenticated) return body;
+    // Pas de stories dans « Suivis » (elles restent dans « Ami(e)s » et dans Messages).
+    if (tab != 1 || !_sessionManager.isAuthenticated) return body;
 
     final emptyTab = (tab == 1 ? _friendsVideos : _followingVideos).isEmpty;
     final top = MediaQuery.paddingOf(context).top + 92; // sous l’en-tête
@@ -2958,7 +2966,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   ),
                   const SizedBox(height: 12),
                   ElevatedButton.icon(
-                    onPressed: () => _push(const TrendingScreen()),
+                    onPressed: () => _openDiscover(),
                     icon: const Icon(Icons.local_fire_department_rounded),
                     label: const Text('Tendances'),
                   ),

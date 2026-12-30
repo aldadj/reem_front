@@ -8,6 +8,7 @@ import '../services/session_manager.dart';
 import '../theme/reem_theme.dart';
 import '../utils/media_url.dart';
 import 'economy_screens.dart';
+import 'profile_screen.dart';
 
 void _snack(BuildContext context, String m) {
   ScaffoldMessenger.of(context)
@@ -463,7 +464,19 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         Text('Stock : ${p['stock']}${'${p['city'] ?? ''}'.isNotEmpty ? ' · ${p['city']}' : ''}', style: const TextStyle(color: ReemColors.textMuted)),
                         if ('${p['description'] ?? ''}'.isNotEmpty) ...[const SizedBox(height: 12), Text('${p['description']}', style: const TextStyle(height: 1.45))],
                         const SizedBox(height: 14),
-                        if (p['seller'] is Map) Text('Vendu par ${(p['seller'] as Map)['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        if (p['seller'] is Map)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const CircleAvatar(child: Icon(Icons.person_rounded)),
+                            title: Text('Vendu par ${(p['seller'] as Map)['name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                            subtitle: const Text('Voir le profil'),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: () {
+                              final id = int.tryParse('${(p['seller'] as Map)['id']}');
+                              if (id == null) return;
+                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProfileScreen(userId: id)));
+                            },
+                          ),
                         const SizedBox(height: 14),
                         Container(
                           padding: const EdgeInsets.all(12),

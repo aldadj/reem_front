@@ -153,6 +153,7 @@ class _TrimStripState extends State<TrimStrip> {
       return;
     }
     if (_target == _Target.none) return;
+    final dx = x - _lastX;
     _lastX = x;
 
     // Mode précis : le doigt s'éloigne verticalement de la bande
@@ -169,20 +170,19 @@ class _TrimStripState extends State<TrimStrip> {
     if (_fine) {
       ms = _fineAnchorMs + (x - _fineAnchorX) / _contentW * _source * widget.fineFactor;
     } else {
-      ms = _xToMs(x - _grabOffset);
+      // La poignée va 3 fois plus vite que le doigt (mode précis : glisser vers le haut)
+      ms = (isStart ? _start : _end) + dx * _dragSpeed * _source / _contentW;
     }
     _apply(ms, isStart);
 
-    // Défilement automatique près des bords (vidéo longue)
-    if (_maxScroll > 0 && !_fine) {
-      const zone = 46.0;
-      if (x < zone) {
-        _edgeSpeed = -(zone - x) / zone * 4200;
-      } else if (x > _viewW - zone) {
-        _edgeSpeed = (x - (_viewW - zone)) / zone * 4200;
-      } else {
-        _edgeSpeed = 0;
-      }
+    // Au bord de l'écran : ça continue tout seul tant qu'on n'a pas lâché.
+    // _edgeSpeed est ici en millisecondes de vidéo par seconde.
+    if (!_fine) {
+      const zone = 60.0;
+      final rate = math.max(8000.0, _source / 3); // toute la vidéo en 3 secondes environ
+      final left = x < zone && (dx < 0 || _edgeSpeed < 0);
+      final right = x > _viewW - zone && (dx > 0 || _edgeSpeed > 0);
+      _edgeSpeed = left ? -rate : (right ? rate : 0);
       _edgeTimer ??= Timer.periodic(const Duration(milliseconds: 16), _edgeTick);
     } else {
       _edgeSpeed = 0;
@@ -191,11 +191,12 @@ class _TrimStripState extends State<TrimStrip> {
 
   void _edgeTick(Timer t) {
     if (_edgeSpeed == 0 || !_dragging) return;
-    final next = (_scroll + _edgeSpeed * 0.016).clamp(0.0, _maxScroll).toDouble();
-    if (next == _scroll) return;
-    _scroll = next;
     final isStart = _target == _Target.start;
-    _apply(_xToMs(_lastX - _grabOffset), isStart);
+    _apply((isStart ? _start : _end) + _edgeSpeed * 0.016, isStart);
+    // La bande suit la poignée pour qu'elle reste visible
+    final x = _msToX(isStart ? _start : _end);
+    final over = x > _viewW - _padX ? x - (_viewW - _padX) : (x < _padX ? x - _padX : 0.0);
+    if (over != 0) setState(() => _scroll = (_scroll + over).clamp(0.0, _maxScroll).toDouble());
   }
 
   void _apply(double ms, bool isStart) {
