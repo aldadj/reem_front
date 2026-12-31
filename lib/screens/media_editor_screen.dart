@@ -1716,22 +1716,23 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
             ),
           ),
           Positioned(
-            left: 8,
-            top: 8,
-            child: Row(children: [
+            right: 8,
+            top: 72,
+            child: Column(children: [
               for (final (icon, label, pick) in [
                 (Icons.text_fields_rounded, 'Texte', () => pickText(context)),
                 (Icons.emoji_emotions_rounded, 'Stickers', () => pickSticker(context)),
               ])
                 Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilledButton.tonalIcon(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: IconButton.filled(
+                    tooltip: label,
+                    style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
                     onPressed: () async {
                       final added = await pick();
                       if (added != null && mounted) setState(() => _stickers.add(added));
                     },
                     icon: Icon(icon),
-                    label: Text(label),
                   ),
                 ),
             ]),

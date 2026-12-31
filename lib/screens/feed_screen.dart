@@ -1957,7 +1957,7 @@ class _FeedScreenState extends State<FeedScreen> {
                       child: ReemNavBar(
                       currentIndex: _currentBottomIndex,
                       messagesBadge: _unreadNotificationsCount,
-                      onTap: (i) => i == 1 ? _openDiscover() : _handleBottomTap(i),
+                      onTap: _handleBottomTap,
                     )),
                   ],
                 ),
@@ -2158,7 +2158,6 @@ class _FeedScreenState extends State<FeedScreen> {
                             () => _activateMobileFeedTab(tab, animate: true),
                           ),
                         if (_currentBottomIndex == 0) ...[
-                          tabItem('Ami(e)s', false, () => _handleBottomTap(1)),
                           tabItem('Défi 🏆', false, _openChallenge),
                         ],
                       ],

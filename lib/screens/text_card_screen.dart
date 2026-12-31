@@ -74,9 +74,8 @@ class _TextCardScreenState extends State<TextCardScreen> {
 
   Future<void> _pickColors() async {
     _focus.unfocus();
-    await showModalBottomSheet<void>(
+    await showDialog<void>(
       context: context,
-      backgroundColor: const Color(0xFF141022),
       barrierColor: Colors.transparent,
       builder: (_) => StatefulBuilder(
         builder: (context, setSheet) {
@@ -102,7 +101,10 @@ class _TextCardScreenState extends State<TextCardScreen> {
                   ),
                 ],
               );
-          return SafeArea(
+          return Dialog(
+            alignment: Alignment.topCenter,
+            insetPadding: const EdgeInsets.fromLTRB(12, 130, 12, 12),
+            backgroundColor: const Color(0xEE141022),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -228,57 +230,6 @@ class _TextCardScreenState extends State<TextCardScreen> {
                 ],
               ),
             ),
-            Expanded(
-              child: Center(
-                child: AspectRatio(
-                  aspectRatio: 9 / 16,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(_capturing ? 0 : 14),
-                    child: RepaintBoundary(
-                      key: _boundaryKey,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _custom ?? _backgrounds[_bg]),
-                          image: _bgImage == null
-                              ? null
-                              : DecorationImage(
-                                  image: MemoryImage(_bgImage!),
-                                  fit: BoxFit.cover,
-                                  // léger voile pour que le texte reste lisible
-                                  colorFilter: const ColorFilter.mode(Colors.black26, BlendMode.darken),
-                                ),
-                        ),
-                        padding: const EdgeInsets.all(26),
-                        alignment: Alignment.center,
-                        child: _capturing
-                            ? Text(_controller.text.trim(), textAlign: TextAlign.center, style: style)
-                            : TextField(
-                                controller: _controller,
-                                focusNode: _focus,
-                                autofocus: true,
-                                maxLines: null,
-                                maxLength: 400,
-                                textAlign: TextAlign.center,
-                                cursorColor: Colors.white,
-                                style: style,
-                                // Aucun cadre : on écrit librement sur le fond
-                                decoration: const InputDecoration(
-                                  filled: false,
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  contentPadding: EdgeInsets.zero,
-                                  counterText: '',
-                                  hintText: 'Écris ici…',
-                                  hintStyle: TextStyle(color: Colors.white54, fontSize: 30, fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
             // Durée de la carte dans la vidéo
             SizedBox(
               height: 42,
@@ -332,6 +283,57 @@ class _TextCardScreenState extends State<TextCardScreen> {
                   ),
                   );
                 },
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 9 / 16,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(_capturing ? 0 : 14),
+                    child: RepaintBoundary(
+                      key: _boundaryKey,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _custom ?? _backgrounds[_bg]),
+                          image: _bgImage == null
+                              ? null
+                              : DecorationImage(
+                                  image: MemoryImage(_bgImage!),
+                                  fit: BoxFit.cover,
+                                  // léger voile pour que le texte reste lisible
+                                  colorFilter: const ColorFilter.mode(Colors.black26, BlendMode.darken),
+                                ),
+                        ),
+                        padding: const EdgeInsets.all(26),
+                        alignment: Alignment.center,
+                        child: _capturing
+                            ? Text(_controller.text.trim(), textAlign: TextAlign.center, style: style)
+                            : TextField(
+                                controller: _controller,
+                                focusNode: _focus,
+                                autofocus: true,
+                                maxLines: null,
+                                maxLength: 400,
+                                textAlign: TextAlign.center,
+                                cursorColor: Colors.white,
+                                style: style,
+                                // Aucun cadre : on écrit librement sur le fond
+                                decoration: const InputDecoration(
+                                  filled: false,
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: EdgeInsets.zero,
+                                  counterText: '',
+                                  hintText: 'Écris ici…',
+                                  hintStyle: TextStyle(color: Colors.white54, fontSize: 30, fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ],

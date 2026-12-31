@@ -90,6 +90,8 @@ class StickerLayer extends StatefulWidget {
 
 class _StickerLayerState extends State<StickerLayer> {
   double _scale = 1, _angle = 0;
+  Sticker? _dragged;
+  bool get _overTrash => _dragged != null && _dragged!.pos.dy > .82;
 
   @override
   void initState() {
@@ -120,13 +122,17 @@ class _StickerLayerState extends State<StickerLayer> {
                 behavior: HitTestBehavior.opaque,
                 onTap: () async {
                   final edited = await pickText(context, s);
-                  if (edited != null) widget.onChanged();
+                  if (edited != null) {
+                    if (edited.text.isEmpty) widget.items.remove(s);
+                    widget.onChanged();
+                  }
                 },
                 onDoubleTap: () {
                   widget.items.remove(s);
                   widget.onChanged();
                 },
                 onScaleStart: (_) {
+                  setState(() => _dragged = s);
                   _scale = s.scale;
                   _angle = s.angle;
                 },
@@ -136,9 +142,29 @@ class _StickerLayerState extends State<StickerLayer> {
                   s.pos += Offset(d.focalPointDelta.dx / w, d.focalPointDelta.dy / box.maxHeight);
                   widget.onChanged();
                 },
+                onScaleEnd: (_) {
+                  if (_overTrash) widget.items.remove(s);
+                  setState(() => _dragged = null);
+                  widget.onChanged();
+                },
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Transform.rotate(angle: s.angle, child: CustomPaint(size: s.size(w), painter: _StickerPainter(s, w))),
+                ),
+              ),
+            ),
+          ),
+        if (_dragged != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: box.maxHeight * .04,
+            child: IgnorePointer(
+              child: Center(
+                child: CircleAvatar(
+                  radius: _overTrash ? 34 : 26,
+                  backgroundColor: _overTrash ? Colors.red : Colors.black54,
+                  child: const Icon(Icons.delete_outline, color: Colors.white),
                 ),
               ),
             ),
@@ -200,30 +226,17 @@ Future<Sticker?> pickText(BuildContext context, [Sticker? edit]) {
         backgroundColor: Colors.transparent,
         body: SafeArea(
           child: Column(children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(onPressed: done, child: const Text('Terminé', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800))),
-            ),
-            Expanded(
-              child: Row(children: [
-                RotatedBox(quarterTurns: 3, child: Slider(value: s.scale.clamp(.4, 3.0), min: .4, max: 3, onChanged: (v) => set(() => s.scale = v))),
-                Expanded(
-                  child: Center(
-                    child: SingleChildScrollView(
-                      child: TextField(
-                        controller: input,
-                        autofocus: true,
-                        maxLines: null,
-                        textAlign: s.align,
-                        style: s.style(width).copyWith(backgroundColor: s.effect == StickerEffect.box ? s.color : null),
-                        decoration: const InputDecoration(filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 24),
-              ]),
-            ),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              TextButton(
+                // Vider puis fermer : le calque retire les textes vides
+                onPressed: () {
+                  edit?.text = '';
+                  Navigator.pop(ctx, edit);
+                },
+                child: Text(edit == null ? 'Annuler' : 'Supprimer', style: const TextStyle(color: Colors.redAccent, fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
+              TextButton(onPressed: done, child: const Text('Terminé', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800))),
+            ]),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(children: [
@@ -261,6 +274,26 @@ Future<Sticker?> pickText(BuildContext context, [Sticker? edit]) {
                       child: CircleAvatar(radius: 13, backgroundColor: Colors.white, child: CircleAvatar(radius: s.color == c ? 8 : 12, backgroundColor: c)),
                     ),
                   ),
+              ]),
+            ),
+            Expanded(
+              child: Row(children: [
+                RotatedBox(quarterTurns: 3, child: Slider(value: s.scale.clamp(.4, 3.0), min: .4, max: 3, onChanged: (v) => set(() => s.scale = v))),
+                Expanded(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      child: TextField(
+                        controller: input,
+                        autofocus: true,
+                        maxLines: null,
+                        textAlign: s.align,
+                        style: s.style(width).copyWith(backgroundColor: s.effect == StickerEffect.box ? s.color : null),
+                        decoration: const InputDecoration(filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 24),
               ]),
             ),
           ]),

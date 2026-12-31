@@ -36,7 +36,7 @@ class ReemNavBar extends StatelessWidget {
 
   Widget _item(int index, IconData icon, String label, {int badge = 0, required bool dark}) {
     // « Ami(e)s » (1) s'ouvre depuis l'en-tête : on garde alors Accueil allumé
-    final selected = index == 0 ? currentIndex <= 1 : index != 1 && currentIndex == index;
+    final selected = currentIndex == index;
     final color = dark ? (selected ? Colors.white : const Color(0xFF9D96B3)) : (selected ? _violet : _ink);
     return Expanded(
       child: GestureDetector(
@@ -119,9 +119,9 @@ class ReemNavBar extends StatelessWidget {
               child: Row(
                 children: [
                   _item(0, Icons.home_rounded, 'Accueil', dark: dark),
-                  _item(1, Icons.explore_rounded, 'Découvrir', dark: dark),
+                  _item(1, Icons.people_rounded, 'Ami(e)s', dark: dark),
                   const SizedBox(width: 76),
-                  _item(3, Icons.notifications_rounded, 'Notifications', badge: messagesBadge, dark: dark),
+                  _item(3, Icons.chat_bubble_rounded, 'Messages', badge: messagesBadge, dark: dark),
                   _item(4, Icons.person_rounded, 'Profil', dark: dark),
                 ],
               ),
