@@ -34,10 +34,10 @@ class ReemNavBar extends StatelessWidget {
   static const Color _ink = Color(0xFF3B1878);
   static const Color _violet = Color(0xFF6A14E0);
 
-  Widget _item(int index, IconData icon, String label, {int badge = 0}) {
+  Widget _item(int index, IconData icon, String label, {int badge = 0, required bool dark}) {
     // « Ami(e)s » (1) s'ouvre depuis l'en-tête : on garde alors Accueil allumé
     final selected = index == 0 ? currentIndex <= 1 : index != 1 && currentIndex == index;
-    final color = selected ? _violet : _ink;
+    final color = dark ? (selected ? Colors.white : const Color(0xFF9D96B3)) : (selected ? _violet : _ink);
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -49,7 +49,7 @@ class ReemNavBar extends StatelessWidget {
           duration: const Duration(milliseconds: 220),
           margin: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFFE6D8FC) : Colors.transparent,
+            color: selected ? (dark ? const Color(0xFF2B1D50) : const Color(0xFFE6D8FC)) : Colors.transparent,
             borderRadius: BorderRadius.circular(30),
           ),
           child: Column(
@@ -84,6 +84,7 @@ class ReemNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
     final width = math.min(MediaQuery.sizeOf(context).width, 560.0);
+    final dark = context.isDarkMode;
 
     final bar = SizedBox(
       width: width,
@@ -111,14 +112,17 @@ class ReemNavBar extends StatelessWidget {
             top: 14,
             bottom: 11,
             child: DecoratedBox(
-              decoration: BoxDecoration(color: const Color(0xFFFCFAFF), borderRadius: BorderRadius.circular(34)),
+              decoration: BoxDecoration(
+                color: dark ? const Color(0xF2141022) : const Color(0xFFFCFAFF),
+                borderRadius: BorderRadius.circular(34),
+              ),
               child: Row(
                 children: [
-                  _item(0, Icons.home_rounded, 'Accueil'),
-                  _item(1, Icons.explore_rounded, 'Découvrir'),
+                  _item(0, Icons.home_rounded, 'Accueil', dark: dark),
+                  _item(1, Icons.explore_rounded, 'Découvrir', dark: dark),
                   const SizedBox(width: 76),
-                  _item(3, Icons.notifications_rounded, 'Notifications', badge: messagesBadge),
-                  _item(4, Icons.person_rounded, 'Profil'),
+                  _item(3, Icons.notifications_rounded, 'Notifications', badge: messagesBadge, dark: dark),
+                  _item(4, Icons.person_rounded, 'Profil', dark: dark),
                 ],
               ),
             ),
@@ -175,7 +179,7 @@ class _PublishButton extends StatelessWidget {
             margin: const EdgeInsets.fromLTRB(7, 7, 7, 0),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 3),
+              border: Border.all(color: context.isDarkMode ? const Color(0xFF141022) : Colors.white, width: 3),
               gradient: const LinearGradient(
                 begin: Alignment.bottomLeft,
                 end: Alignment.topRight,

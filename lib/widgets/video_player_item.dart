@@ -749,7 +749,8 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
 
   /// Espace gardé en bas pour que légende et boutons restent au-dessus de la barre flottante.
   /// La barre du bas est maintenant posée sous la vidéo (elle ne la recouvre plus) : aucun espace à garder.
-  double get _navInset => 0;
+  // La barre flotte sur la vidéo : on remonte les textes et boutons d'autant
+  double get _navInset => MediaQuery.paddingOf(context).bottom;
 
   Future<void> _downloadVideo() async {
     if (_isDownloading) return;
@@ -1772,9 +1773,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
           final view = MediaQueryData.fromView(View.of(context));
           final keyboard = view.viewInsets.bottom;
           // Espace sous cette zone (barre du bas) : le clavier ne gêne qu'à partir de là
-          final belowGap = widget.isFeedItem
-              ? kReemNavHeight + kReemNavLift + 2.5 + view.viewPadding.bottom
-              : 0.0;
+          const belowGap = 0.0; // la vidéo descend jusqu'au bas de l'écran
           final lift = math.max(0.0, keyboard - belowGap);
           final baseHeight = math.min(
             constraints.maxHeight * 0.9,

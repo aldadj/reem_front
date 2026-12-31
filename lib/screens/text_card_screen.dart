@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -35,12 +36,96 @@ class _TextCardScreenState extends State<TextCardScreen> {
     [Color(0xFF396AFB), Color(0xFF6DD5FA)],
     [Color(0xFFF7971E), Color(0xFFFFD200)],
     [Color(0xFF000000), Color(0xFF1B1B1B)],
+    [Color(0xFF0F2027), Color(0xFF2C5364)],
+    [Color(0xFF7F00FF), Color(0xFFE100FF)],
+    [Color(0xFFFF416C), Color(0xFFFF4B2B)],
+    [Color(0xFF1D976C), Color(0xFF93F9B9)],
+    [Color(0xFF2193B0), Color(0xFF6DD5ED)],
+    [Color(0xFFEE9CA7), Color(0xFFFFDDE1)],
+    [Color(0xFF42275A), Color(0xFF734B6D)],
+    [Color(0xFF000428), Color(0xFF004E92)],
+    [Color(0xFFC31432), Color(0xFF240B36)],
+    [Color(0xFFF12711), Color(0xFFF5AF19)],
+    [Color(0xFF134E5E), Color(0xFF71B280)],
+    [Color(0xFF833AB4), Color(0xFFFD1D1D)],
+    [Color(0xFFFF9966), Color(0xFFFF5E62)],
+    [Color(0xFF3A1C71), Color(0xFFD76D77)],
+    [Color(0xFF232526), Color(0xFF414345)],
+    [Color(0xFF00B4DB), Color(0xFF0083B0)],
+    [Color(0xFF8E2DE2), Color(0xFF4A00E0)],
+    [Color(0xFFDA4453), Color(0xFF89216B)],
+    [Color(0xFF603813), Color(0xFFB29F94)],
+    [Color(0xFFFDFC47), Color(0xFF24FE41)],
   ];
 
   final _controller = TextEditingController();
   final _boundaryKey = GlobalKey();
   final _focus = FocusNode();
   int _bg = 0;
+  double _hue1 = 265, _hue2 = 25, _light = 0.5; // couleur personnalisée
+  List<Color>? _custom;
+  Uint8List? _bgImage; // photo choisie comme fond
+
+  Future<void> _pickImage() async {
+    final r = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+    final bytes = r == null || r.files.isEmpty ? null : r.files.first.bytes;
+    if (bytes != null && mounted) setState(() => _bgImage = bytes);
+  }
+
+  Future<void> _pickColors() async {
+    _focus.unfocus();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF141022),
+      barrierColor: Colors.transparent,
+      builder: (_) => StatefulBuilder(
+        builder: (context, setSheet) {
+          Widget line(String label, double value, double max, ValueChanged<double> set) => Row(
+                children: [
+                  SizedBox(width: 90, child: Text(label, style: const TextStyle(color: Colors.white70))),
+                  Expanded(
+                    child: Slider(
+                      value: value,
+                      max: max,
+                      onChanged: (v) {
+                        set(v);
+                        setState(() {
+                          _bgImage = null;
+                          _custom = [
+                            HSLColor.fromAHSL(1, _hue1, 0.8, _light).toColor(),
+                            HSLColor.fromAHSL(1, _hue2, 0.85, _light).toColor(),
+                          ];
+                        });
+                        setSheet(() {});
+                      },
+                    ),
+                  ),
+                ],
+              );
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  line('Couleur 1', _hue1, 360, (v) => _hue1 = v),
+                  line('Couleur 2', _hue2, 360, (v) => _hue2 = v),
+                  line('Luminosité', _light, 0.8, (v) => _light = v),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _tool(IconData icon, String tip, VoidCallback onTap) => IconButton.filled(
+        tooltip: tip,
+        onPressed: onTap,
+        style: IconButton.styleFrom(backgroundColor: Colors.white12),
+        icon: Icon(icon, color: Colors.white, size: 20),
+      );
   bool _capturing = false;
   PickedSound? _sound;
   int _durationMs = 10000;
@@ -153,7 +238,15 @@ class _TextCardScreenState extends State<TextCardScreen> {
                       key: _boundaryKey,
                       child: Container(
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _backgrounds[_bg]),
+                          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: _custom ?? _backgrounds[_bg]),
+                          image: _bgImage == null
+                              ? null
+                              : DecorationImage(
+                                  image: MemoryImage(_bgImage!),
+                                  fit: BoxFit.cover,
+                                  // léger voile pour que le texte reste lisible
+                                  colorFilter: const ColorFilter.mode(Colors.black26, BlendMode.darken),
+                                ),
                         ),
                         padding: const EdgeInsets.all(26),
                         alignment: Alignment.center,
@@ -168,8 +261,13 @@ class _TextCardScreenState extends State<TextCardScreen> {
                                 textAlign: TextAlign.center,
                                 cursorColor: Colors.white,
                                 style: style,
+                                // Aucun cadre : on écrit librement sur le fond
                                 decoration: const InputDecoration(
+                                  filled: false,
                                   border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: EdgeInsets.zero,
                                   counterText: '',
                                   hintText: 'Écris ici…',
                                   hintStyle: TextStyle(color: Colors.white54, fontSize: 30, fontWeight: FontWeight.w700),
@@ -211,10 +309,18 @@ class _TextCardScreenState extends State<TextCardScreen> {
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                itemCount: _backgrounds.length,
+                itemCount: _backgrounds.length + 2,
                 separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (_, i) => GestureDetector(
-                  onTap: () => setState(() => _bg = i),
+                itemBuilder: (_, n) {
+                  if (n == 0) return _tool(Icons.palette_rounded, 'Ma couleur', _pickColors);
+                  if (n == 1) return _tool(Icons.image_rounded, 'Ma photo', _pickImage);
+                  final i = n - 2;
+                  return GestureDetector(
+                  onTap: () => setState(() {
+                    _bg = i;
+                    _custom = null;
+                    _bgImage = null;
+                  }),
                   child: Container(
                     width: 40,
                     height: 40,
@@ -224,7 +330,8 @@ class _TextCardScreenState extends State<TextCardScreen> {
                       border: Border.all(color: i == _bg ? Colors.white : Colors.white24, width: i == _bg ? 3 : 1),
                     ),
                   ),
-                ),
+                  );
+                },
               ),
             ),
           ],

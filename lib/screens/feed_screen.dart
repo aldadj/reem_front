@@ -1882,13 +1882,20 @@ class _FeedScreenState extends State<FeedScreen> {
                     ),
                   ],
                 )
-              : Column(
+              : Stack(
                   children: [
-                    // Le contenu s'arrête où la barre commence : la vidéo n'est plus visible derrière.
-                    Expanded(
-                      child: MediaQuery.removePadding(
-                        context: context,
-                        removeBottom: true,
+                    // La barre flotte sur le contenu : aucun fond derrière les boutons.
+                    Positioned.fill(
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: ReemNavController.hidden,
+                        builder: (context, navHidden, child) {
+                          final media = MediaQuery.of(context);
+                          final inset = navHidden ? 0.0 : kReemNavHeight + media.padding.bottom;
+                          return MediaQuery(
+                            data: media.copyWith(padding: media.padding.copyWith(bottom: inset)),
+                            child: child!,
+                          );
+                        },
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
@@ -1910,7 +1917,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                           refreshSignal: _messagesRefreshSignal,
                                           onUnreadCountChanged:
                                               _updateUnreadNotificationsCount,
-                                          bottomInset: 0,
+                                          bottomInset: kReemNavHeight,
                                         ),
                                       ),
                                     )
@@ -1932,11 +1939,15 @@ class _FeedScreenState extends State<FeedScreen> {
                         ),
                       ),
                     ),
-                    ReemNavBar(
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: ReemNavBar(
                       currentIndex: _currentBottomIndex,
                       messagesBadge: _unreadNotificationsCount,
                       onTap: (i) => i == 1 ? _openDiscover() : _handleBottomTap(i),
-                    ),
+                    )),
                   ],
                 ),
         ),
@@ -3658,7 +3669,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 edgeOffset: topPadding,
                 child: GridView.builder(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: EdgeInsets.fromLTRB(10, topPadding, 10, 12),
+                  padding: EdgeInsets.fromLTRB(10, topPadding, 10, 12 + MediaQuery.paddingOf(context).bottom),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columns,
                     mainAxisSpacing: 14,

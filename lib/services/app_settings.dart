@@ -8,7 +8,7 @@ class AppSettings extends ChangeNotifier {
 
   static final AppSettings instance = AppSettings._();
 
-  ThemeMode themeMode = ThemeMode.light; // clair par défaut (nouveau design)
+  ThemeMode themeMode = ThemeMode.dark; // sombre par défaut, modifiable dans les paramètres
 
   // Lecture
   bool autoplay = true; // les vidéos du fil démarrent toutes seules
@@ -33,8 +33,8 @@ class AppSettings extends ChangeNotifier {
       _prefs = prefs;
       // nouvelle clé (themeMode3) : le nouveau design clair s'applique à tous au premier lancement
       themeMode = ThemeMode.values.firstWhere(
-        (mode) => mode.name == prefs.getString('themeMode3'),
-        orElse: () => ThemeMode.light,
+        (mode) => mode.name == prefs.getString('themeMode4'),
+        orElse: () => ThemeMode.dark,
       );
       autoplay = prefs.getBool('autoplay') ?? true;
       autoNext = prefs.getBool('autoNext') ?? false;
@@ -50,7 +50,7 @@ class AppSettings extends ChangeNotifier {
   void _save() {
     final prefs = _prefs;
     if (prefs == null) return;
-    prefs.setString('themeMode3', themeMode.name);
+    prefs.setString('themeMode4', themeMode.name);
     prefs.setBool('autoplay', autoplay);
     prefs.setBool('autoNext', autoNext);
     prefs.setBool('showLikeNotifications', showLikeNotifications);

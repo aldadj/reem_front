@@ -985,7 +985,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
         return RefreshIndicator(
           onRefresh: () => _loadProfile(silent: true),
           child: GridView.builder(
-            padding: const EdgeInsets.only(bottom: 24),
+            padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
             physics: const AlwaysScrollableScrollPhysics(),
             itemCount: videos.length + extra,
             // Grandes vignettes pleine largeur façon TikTok, 3 par ligne
