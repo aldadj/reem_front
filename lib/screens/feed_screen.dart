@@ -843,8 +843,13 @@ class _FeedScreenState extends State<FeedScreen> {
 
     return Container(
       width: collapsed ? 76 : 248,
-      color: sidebarColor,
-      padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
+      margin: const EdgeInsets.fromLTRB(10, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: sidebarColor,
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: const [BoxShadow(color: ReemColors.primary, offset: Offset(0, 4))],
+      ),
+      padding: const EdgeInsets.fromLTRB(10, 18, 10, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -956,15 +961,13 @@ class _FeedScreenState extends State<FeedScreen> {
                     : 0;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 4),
-                  child: ListTile(
+                  child: Material(type: MaterialType.transparency, child: ListTile(
                     dense: true,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                    shape: const StadiumBorder(),
                     selected: selected,
-                    selectedTileColor: context.reem.text.withValues(
-                      alpha: 0.08,
-                    ),
+                    selectedTileColor: context.isDarkMode
+                        ? const Color(0xFF2B1D50)
+                        : const Color(0xFFE6D8FC),
                     contentPadding: EdgeInsets.symmetric(
                       horizontal: collapsed ? 0 : 12,
                     ),
@@ -973,9 +976,25 @@ class _FeedScreenState extends State<FeedScreen> {
                     leadingAndTrailingTextStyle: TextStyle(color: textColor),
                     leading: Tooltip(
                       message: item.$2,
-                      child: Icon(
+                      child: item.$3 == 6
+                          ? Container(
+                              width: 34,
+                              height: 34,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  begin: Alignment.bottomLeft,
+                                  end: Alignment.topRight,
+                                  colors: [Color(0xFF2E0A9E), Color(0xFF9B10E0), ReemColors.accent],
+                                ),
+                              ),
+                              child: const Icon(Icons.videocam_rounded, color: Colors.white, size: 19),
+                            )
+                          : Icon(
                         item.$1,
-                        color: selected ? ReemColors.primary : textColor,
+                        color: selected
+                            ? (context.isDarkMode ? Colors.white : ReemColors.primary)
+                            : context.reem.textMuted,
                       ),
                     ),
                     title: collapsed
@@ -1036,7 +1055,7 @@ class _FeedScreenState extends State<FeedScreen> {
                         _selectDesktopSection(item.$3);
                       }
                     },
-                  ),
+                  )),
                 );
               },
             ),
@@ -1854,7 +1873,6 @@ class _FeedScreenState extends State<FeedScreen> {
               ? Row(
                   children: [
                     _buildDesktopSidebar(),
-                    VerticalDivider(width: 1, color: context.reem.border),
                     Expanded(
                       child: Stack(
                         children: [

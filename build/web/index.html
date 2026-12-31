@@ -12,14 +12,20 @@
         return navigator.userActivation && navigator.userActivation.hasBeenActive;
       }
   
+      // On essaie d'abord AVEC le son (site installé, navigateur qui l'autorise) ;
+      // on ne coupe que si le navigateur refuse.
       HTMLMediaElement.prototype.play = function () {
-        if (!hasInteracted()) {
-          this.muted = true;
-          if (forcedMuted.indexOf(this) === -1) forcedMuted.push(this);
-        }
-        return nativePlay.apply(this, arguments);
+        var el = this;
+        var attempt = nativePlay.apply(el, arguments);
+        if (hasInteracted() || !attempt) return attempt;
+        return attempt.catch(function (error) {
+          if (!error || error.name !== 'NotAllowedError') throw error;
+          el.muted = true;
+          if (forcedMuted.indexOf(el) === -1) forcedMuted.push(el);
+          return nativePlay.apply(el);
+        });
       };
-  
+
       function unmute() {
         forcedMuted.forEach(function (el) { el.muted = false; });
         forcedMuted = [];
