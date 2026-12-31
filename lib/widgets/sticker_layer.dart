@@ -89,40 +89,71 @@ Future<Uint8List> renderStickers(List<Sticker> items) async {
   return data!.buffer.asUint8List();
 }
 
+/// Saisie plein écran : on écrit au milieu, au-dessus du clavier, et on règle la taille.
 Future<Sticker?> pickSticker(BuildContext context) {
   final input = TextEditingController();
   var color = Colors.white;
-  return showModalBottomSheet<Sticker>(
+  var scale = 1.0;
+  return showDialog<Sticker>(
     context: context,
-    isScrollControlled: true,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, set) => Padding(
-        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.viewInsetsOf(ctx).bottom + 16),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(
-            controller: input,
-            decoration: const InputDecoration(hintText: 'Ton texte…'),
-            onSubmitted: (t) => Navigator.pop(ctx, t.trim().isEmpty ? null : Sticker(t.trim(), color)),
-          ),
-          const SizedBox(height: 10),
-          Wrap(spacing: 8, children: [
-            for (final c in [Colors.white, Colors.black, Colors.yellow, Colors.orange, Colors.pink, Colors.purpleAccent, Colors.lightBlue, Colors.green])
-              GestureDetector(
-                onTap: () => set(() => color = c),
-                child: CircleAvatar(radius: 14, backgroundColor: c, child: c == color ? const Icon(Icons.check, size: 16, color: Colors.grey) : null),
+    barrierColor: Colors.black87,
+    builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+      void done() {
+        final text = input.text.trim();
+        Navigator.pop(ctx, text.isEmpty ? null : (Sticker(text, color)..scale = scale));
+      }
+
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        body: SafeArea(
+          child: Column(children: [
+            Row(children: [
+              IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close, color: Colors.white)),
+              const Spacer(),
+              TextButton(onPressed: done, child: const Text('Terminé', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+            ]),
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  child: TextField(
+                    controller: input,
+                    autofocus: true,
+                    maxLines: null,
+                    textAlign: TextAlign.center,
+                    cursorColor: color,
+                    style: TextStyle(color: color, fontSize: 32 * scale, fontWeight: FontWeight.w800),
+                    decoration: const InputDecoration(
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      hintText: 'Écris ici…',
+                      hintStyle: TextStyle(color: Colors.white38),
+                    ),
+                  ),
+                ),
               ),
+            ),
+            Row(children: [
+              const SizedBox(width: 12),
+              const Icon(Icons.text_decrease, color: Colors.white70, size: 18),
+              Expanded(child: Slider(value: scale, min: .4, max: 3, onChanged: (v) => set(() => scale = v))),
+              const Icon(Icons.text_increase, color: Colors.white70, size: 22),
+              const SizedBox(width: 12),
+            ]),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Wrap(spacing: 8, children: [
+                for (final c in [Colors.white, Colors.black, Colors.yellow, Colors.orange, Colors.pink, Colors.purpleAccent, Colors.lightBlue, Colors.green])
+                  GestureDetector(
+                    onTap: () => set(() => color = c),
+                    child: CircleAvatar(radius: 14, backgroundColor: c, child: c == color ? const Icon(Icons.check, size: 16, color: Colors.grey) : null),
+                  ),
+              ]),
+            ),
           ]),
-          const SizedBox(height: 10),
-          Wrap(children: [
-            for (final e in '😀 😂 😍 😎 🥳 😭 😡 🤔 👍 👏 🙏 💪 🔥 ❤️ 💯 ✨ 🎉 🎵 ⭐ 👑 🇧🇫 🌍 📍 💸'.split(' '))
-              IconButton(onPressed: () => Navigator.pop(ctx, Sticker(e, color)), icon: Text(e, style: const TextStyle(fontSize: 26))),
-          ]),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, input.text.trim().isEmpty ? null : Sticker(input.text.trim(), color)),
-            child: const Text('Ajouter le texte'),
-          ),
-        ]),
-      ),
-    ),
+        ),
+      );
+    }),
   );
 }

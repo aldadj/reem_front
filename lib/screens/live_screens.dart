@@ -188,38 +188,90 @@ class _ViewersChip extends StatelessWidget {
       );
 }
 
-class _ChatList extends StatelessWidget {
+/// Commentaires du direct : ils montent puis s'effacent seuls ; en faisant
+/// défiler, on retrouve l'historique (retour au direct après 5 secondes).
+class _ChatList extends StatefulWidget {
   const _ChatList(this.messages);
   final List<_ChatMsg> messages;
 
   @override
+  State<_ChatList> createState() => _ChatListState();
+}
+
+class _ChatListState extends State<_ChatList> {
+  final _seen = Expando<DateTime>();
+  bool _history = false;
+  DateTime _lastScroll = DateTime.now();
+  late final Timer _tick = Timer.periodic(const Duration(milliseconds: 500), (_) {
+    if (!mounted) return;
+    if (_history && DateTime.now().difference(_lastScroll).inSeconds >= 5) _history = false;
+    setState(() {});
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    _tick.isActive;
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final shown = messages.length > 40 ? messages.sublist(messages.length - 40) : messages;
+    final all = widget.messages;
+    final shown = all.length > 100 ? all.sublist(all.length - 100) : all;
+    final now = DateTime.now();
     return ShaderMask(
       shaderCallback: (r) => const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [Colors.transparent, Colors.white],
-        stops: [0, 0.3],
+        stops: [0, 0.35],
       ).createShader(r),
       blendMode: BlendMode.dstIn,
-      child: ListView.builder(
-        reverse: true,
-        padding: EdgeInsets.zero,
-        itemCount: shown.length,
-        itemBuilder: (context, i) {
-          final m = shown[shown.length - 1 - i];
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2.5),
-            child: Text.rich(
-              TextSpan(children: [
-                TextSpan(text: '${m.name}  ', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w800)),
-                TextSpan(text: m.text, style: const TextStyle(color: Colors.white)),
-              ]),
-              style: const TextStyle(fontSize: 14, shadows: reemTextShadow),
-            ),
-          );
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (n) {
+          if (n.dragDetails != null) {
+            _lastScroll = DateTime.now();
+            if (!_history) setState(() => _history = true);
+          }
+          return false;
         },
+        child: ListView.builder(
+          reverse: true,
+          padding: EdgeInsets.zero,
+          physics: const AlwaysScrollableScrollPhysics(),
+          itemCount: shown.length,
+          itemBuilder: (context, i) {
+            final m = shown[shown.length - 1 - i];
+            final born = _seen[m] ??= now;
+            final visible = _history || now.difference(born).inSeconds < 8;
+            return AnimatedOpacity(
+              opacity: visible ? 1 : 0,
+              duration: const Duration(milliseconds: 700),
+              child: TweenAnimationBuilder<double>(
+                key: ObjectKey(m),
+                tween: Tween(begin: 1, end: 0),
+                duration: const Duration(milliseconds: 350),
+                builder: (context, t, child) => Transform.translate(offset: Offset(0, 18 * t), child: child),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2.5),
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: '${m.name}  ', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w800)),
+                      TextSpan(text: m.text, style: const TextStyle(color: Colors.white)),
+                    ]),
+                    style: const TextStyle(fontSize: 14, shadows: reemTextShadow),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -603,7 +655,7 @@ class _LiveHostScreenState extends State<LiveHostScreen> with _LiveRoomMixin<Liv
                     const Spacer(),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(14, 0, 70, 6),
-                      child: SizedBox(height: 190, child: _ChatList(messages)),
+                      child: SizedBox(height: MediaQuery.sizeOf(context).height * .42, child: _ChatList(messages)),
                     ),
                     Padding(
                       padding: const EdgeInsets.only(bottom: 2),
@@ -851,7 +903,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with _LiveRoomMixin
                   const Spacer(),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(14, 0, 70, 6),
-                    child: SizedBox(height: 200, child: _ChatList(messages)),
+                    child: SizedBox(height: MediaQuery.sizeOf(context).height * .42, child: _ChatList(messages)),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),

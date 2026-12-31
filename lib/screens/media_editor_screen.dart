@@ -1716,8 +1716,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                 final s = await pickSticker(context);
                 if (s != null && mounted) setState(() => _stickers.add(s));
               },
-              icon: const Icon(Icons.emoji_emotions_outlined),
-              label: const Text('Texte / Sticker'),
+              icon: const Icon(Icons.text_fields_rounded),
+              label: const Text('Texte'),
             ),
           ),
           if (!_isPlaying)
