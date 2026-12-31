@@ -631,6 +631,15 @@ class VideoEditService {
     }
   }
 
+  /// Incruste les textes et stickers (image transparente) dans la vidéo finale.
+  Future<String> burnOverlay(String video, List<int> png) async {
+    final image = File('$video.png');
+    await image.writeAsBytes(png);
+    final out = '$video.sticker.mp4';
+    await _run(['-y', '-i', video, '-i', image.path, '-filter_complex', '[1:v]scale=720:1280[o];[0:v][o]overlay=0:0', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'copy', out], out);
+    return out;
+  }
+
   Future<void> _run(List<String> arguments, String outputPath) async {
     final session = await FFmpegKit.executeWithArguments(arguments);
     final returnCode = await session.getReturnCode();

@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../services/direct_upload.dart';
+import '../widgets/sticker_layer.dart';
 import '../services/upload_tasks.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -124,7 +125,9 @@ class _Snap {
 /// Éditeur façon TikTok / CapCut : aperçu, ligne de clips (couper, déplacer, supprimer, ajouter),
 /// filtres, recadrage, musique. « Suivant » mène au formulaire de publication.
 class MediaEditorScreen extends StatefulWidget {
-  const MediaEditorScreen({super.key, this.mediaPaths = const [], this.webMedia = const []});
+  const MediaEditorScreen({super.key, this.mediaPaths = const [], this.webMedia = const [], this.replaceDraftId});
+
+  final int? replaceDraftId; // brouillon rouvert : remplacé à l'enregistrement
 
   final List<String> mediaPaths; // application : chemins de fichiers
   final List<WebMedia> webMedia; // navigateur : fichiers en mémoire
@@ -157,6 +160,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   bool _restartingLoop = false;
   int _lastTrimSeekUs = 0;
   Timer? _imageTimer;
+  final List<Sticker> _stickers = [];
   bool _imagePlaying = false; // lecture d'une photo (elle n'a pas de lecteur vidéo)
   bool get _isPlaying => _clip?.isImage == true ? _imagePlaying : _playing;
 
@@ -1003,6 +1007,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         only.startMs <= 0 &&
         only.endMs >= only.sourceMs - 100 &&
         only.speed == 1.0 &&
+        _stickers.isEmpty &&
         _look == ReemLook.none &&
         !muted &&
         origVol == 1.0 &&
@@ -1021,8 +1026,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         for (final c in _clips) ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs, speed: c.speed),
       ];
       final music = _musicWeb;
+      final stickers = List<Sticker>.of(_stickers);
       prepare = () async {
         final bytes = await ComposeClient().compose(
+          overlay: stickers.isEmpty ? null : await renderStickers(stickers),
           clips: clips,
           mute: muted,
           filter: filter,
@@ -1042,8 +1049,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
       final specs = [
         for (final c in _clips) ClipSpec(path: c.path, isImage: c.isImage, startMs: c.startMs, endMs: c.endMs, speed: c.speed),
       ];
+      final stickers = List<Sticker>.of(_stickers);
       prepare = () async {
-        final out = await service.renderTimeline(
+        var out = await service.renderTimeline(
           clips: specs,
           muteOriginal: muted,
           filter: filter,
@@ -1056,6 +1064,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
           originalVolume: origVol,
           musicVolume: musicVol,
         );
+        if (out != null && stickers.isNotEmpty) out = await service.burnOverlay(out, await renderStickers(stickers));
         return out == null ? null : PreparedMedia(path: out);
       };
     }
@@ -1069,15 +1078,16 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
           summary: '${_clips.length} clip${_clips.length > 1 ? 's' : ''} · ${_fmt(_totalMs)}',
           musicLabel: musicTitleCopy,
           // REEM MUSIC : le morceau, le passage et les volumes sont enregistrés avec la vidéo
-          extraFields: trackId == null
-              ? const {}
-              : {
+          extraFields: {
+                  if (widget.replaceDraftId != null) 'replace_draft_id': '${widget.replaceDraftId}',
+                  if (trackId != null) ...{
                   'music_track_id': '$trackId',
                   'music_start_ms': '$musicStartMs',
                   'music_end_ms': '$musicEndMs',
                   'music_volume': musicVol.toStringAsFixed(2),
                   'original_volume': origVol.toStringAsFixed(2),
-                },
+                  },
+          },
         ),
       ),
     );
@@ -1692,6 +1702,24 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
           // Web : la vidéo est un élément HTML, le filtre lui est appliqué en SVG (applyVideoLook)
           // Navigateur + vidéo : la couleur passe par le filtre SVG (vidéo HTML) ; flou et zoom n'y sont pas possibles
           ReemLookView(look: _look, applyColor: !(kIsWeb && !clip.isImage), applySpatial: !(kIsWeb && !clip.isImage), child: layout),
+          Center(
+            child: AspectRatio(
+              aspectRatio: 9 / 16,
+              child: StickerLayer(items: _stickers, onChanged: () => setState(() {})),
+            ),
+          ),
+          Positioned(
+            left: 8,
+            top: 8,
+            child: FilledButton.tonalIcon(
+              onPressed: () async {
+                final s = await pickSticker(context);
+                if (s != null && mounted) setState(() => _stickers.add(s));
+              },
+              icon: const Icon(Icons.emoji_emotions_outlined),
+              label: const Text('Texte / Sticker'),
+            ),
+          ),
           if (!_isPlaying)
             IgnorePointer(
               child: Center(

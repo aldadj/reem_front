@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
@@ -7,7 +10,8 @@ import '../services/auth_service.dart';
 import '../services/session_manager.dart';
 import '../utils/media_url.dart';
 import 'hashtag_screen.dart';
-import 'video_pager_screen.dart';
+import '../services/web_media.dart';
+import 'media_editor_screen.dart';
 
 /// Brouillons : regarder, publier ou supprimer.
 class DraftsScreen extends StatefulWidget {
@@ -77,6 +81,30 @@ class _DraftsScreenState extends State<DraftsScreen> {
     await _load();
   }
 
+  /// Rouvre le brouillon dans l'éditeur, comme une vidéo qu'on importe.
+  Future<void> _edit(Map<String, dynamic> draft) async {
+    setState(() => _busy = true);
+    try {
+      final url = toVideoModel(draft).videoUrl;
+      final res = await http.get(Uri.parse(url));
+      if (res.statusCode != 200) throw 'Erreur ${res.statusCode}';
+      final id = int.parse('${draft['id']}');
+      late final MediaEditorScreen editor;
+      if (kIsWeb) {
+        editor = MediaEditorScreen(webMedia: [WebMedia(res.bodyBytes, 'brouillon.mp4')], replaceDraftId: id);
+      } else {
+        final file = File('${Directory.systemTemp.path}/brouillon_$id.mp4');
+        await file.writeAsBytes(res.bodyBytes);
+        editor = MediaEditorScreen(mediaPaths: [file.path], replaceDraftId: id);
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => editor));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Impossible d’ouvrir le brouillon ($e).')));
+    }
+    await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -85,32 +113,34 @@ class _DraftsScreenState extends State<DraftsScreen> {
           ? const Center(child: CircularProgressIndicator())
           : _error != null || _drafts.isEmpty
               ? Center(child: Text(_error ?? 'Aucun brouillon.'))
-              : ListView.builder(
+              // Même disposition que « Communauté » : grandes cartes en grille
+              : GridView.builder(
+                  padding: const EdgeInsets.all(10),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 240, mainAxisSpacing: 14, crossAxisSpacing: 10, childAspectRatio: .66),
                   itemCount: _drafts.length,
                   itemBuilder: (context, i) {
                     final d = _drafts[i];
                     final thumb = videoThumbnailUrl(d);
-                    return ListTile(
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => VideoPagerScreen(videos: [toVideoModel(d)]),
-                      )),
-                      leading: SizedBox(
-                        width: 48,
-                        child: thumb == null
-                            ? const Icon(Icons.movie_outlined)
-                            : Image.network(thumb, fit: BoxFit.cover),
-                      ),
-                      title: Text((d['description'] ?? 'Sans description').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          TextButton(onPressed: () => _act(d, delete: false), child: const Text('Publier')),
-                          IconButton(
-                            tooltip: 'Supprimer',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () => _act(d, delete: true),
+                    return GestureDetector(
+                      onTap: () => _edit(d),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Stack(fit: StackFit.expand, children: [
+                          Container(color: Colors.black26),
+                          if (thumb != null) Image.network(thumb, fit: BoxFit.cover),
+                          Positioned(
+                            left: 0, right: 0, bottom: 0,
+                            child: Container(
+                              color: Colors.black54,
+                              child: Row(children: [
+                                TextButton(onPressed: () => _act(d, delete: false), child: const Text('Publier', style: TextStyle(color: Colors.white))),
+                                const Spacer(),
+                                IconButton(tooltip: 'Supprimer', onPressed: () => _act(d, delete: true), icon: const Icon(Icons.delete_outline, color: Colors.white)),
+                              ]),
+                            ),
                           ),
-                        ],
+                        ]),
                       ),
                     );
                   },

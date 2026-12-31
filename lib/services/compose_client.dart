@@ -27,6 +27,7 @@ class ComposeClip {
 /// Montage côté serveur (Laravel + ffmpeg) : sert au web, où ffmpeg ne tourne pas dans le navigateur.
 class ComposeClient {
   Future<Uint8List> compose({
+    Uint8List? overlay,
     required List<ComposeClip> clips,
     required bool mute,
     required ReemFilter filter,
@@ -92,6 +93,9 @@ class ComposeClient {
           contentType: MediaType.parse(c.media.mime),
         ),
       );
+    }
+    if (overlay != null) {
+      request.files.add(http.MultipartFile.fromBytes('overlay', overlay, filename: 'overlay.png'));
     }
     if (music != null) {
       request.files.add(

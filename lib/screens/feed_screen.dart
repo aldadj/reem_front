@@ -864,11 +864,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 ? Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(
-                        Icons.play_circle_fill,
-                        color: ReemColors.primary,
-                        size: 26,
-                      ),
+                      Image.asset('assets/images/reem_logo.png', width: 30, height: 30),
                       IconButton(
                         tooltip: 'Développer le menu',
                         padding: EdgeInsets.zero,
@@ -891,11 +887,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   )
                 : Row(
                     children: [
-                      const Icon(
-                        Icons.play_circle_fill,
-                        color: ReemColors.primary,
-                        size: 30,
-                      ),
+                      Image.asset('assets/images/reem_logo.png', width: 34, height: 34),
                       const SizedBox(width: 10),
                       Text(
                         'REEM',
