@@ -42,6 +42,7 @@ import '../services/story_registry.dart';
 import '../services/push_service.dart';
 import '../widgets/reem_nav_bar.dart';
 import 'trending_screen.dart';
+import 'challenge_screen.dart';
 import '../widgets/upload_status_chip.dart';
 import 'video_viewer_screen.dart';
 import '../services/upload_tasks.dart';
@@ -2156,8 +2157,10 @@ class _FeedScreenState extends State<FeedScreen> {
                             _mobileFeedTabIndex == tab,
                             () => _activateMobileFeedTab(tab, animate: true),
                           ),
-                        if (_currentBottomIndex == 0)
+                        if (_currentBottomIndex == 0) ...[
                           tabItem('Ami(e)s', false, () => _handleBottomTap(1)),
+                          tabItem('Défi 🏆', false, _openChallenge),
+                        ],
                       ],
                     ),
                   ),
@@ -2172,6 +2175,12 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   // ── Menu mobile / web mobile : les mêmes fonctions que le menu du PC ──
+  Future<void> _openChallenge() async {
+    _isFeedVisible.value = false;
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const ChallengeScreen()));
+    if (mounted) _isFeedVisible.value = true;
+  }
+
   /// Découvrir : la vidéo du fil se met en pause (sinon son son continue derrière).
   Future<void> _openDiscover() async {
     _isFeedVisible.value = false;

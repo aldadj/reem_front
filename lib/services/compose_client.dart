@@ -27,6 +27,7 @@ class ComposeClip {
 /// Montage côté serveur (Laravel + ffmpeg) : sert au web, où ffmpeg ne tourne pas dans le navigateur.
 class ComposeClient {
   Future<Uint8List> compose({
+    String voice = '',
     Uint8List? overlay,
     required List<ComposeClip> clips,
     required bool mute,
@@ -54,6 +55,7 @@ class ComposeClient {
       'mute': mute,
       'original_volume': originalVolume,
       'music_volume': musicVolume,
+      'voice': voice,
       if (musicTrackId != null) 'music_track_id': musicTrackId,
       if (musicTrackId != null || music != null)
         'music_start_ms': musicStartMs.round(),

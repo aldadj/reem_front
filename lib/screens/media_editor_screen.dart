@@ -160,6 +160,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   bool _restartingLoop = false;
   int _lastTrimSeekUs = 0;
   Timer? _imageTimer;
+  String _voice = ''; // effet de voix
   final List<Sticker> _stickers = [];
   bool _imagePlaying = false; // lecture d'une photo (elle n'a pas de lecteur vidéo)
   bool get _isPlaying => _clip?.isImage == true ? _imagePlaying : _playing;
@@ -1008,6 +1009,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         only.endMs >= only.sourceMs - 100 &&
         only.speed == 1.0 &&
         _stickers.isEmpty &&
+        _voice.isEmpty &&
         _look == ReemLook.none &&
         !muted &&
         origVol == 1.0 &&
@@ -1026,9 +1028,11 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         for (final c in _clips) ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs, speed: c.speed),
       ];
       final music = _musicWeb;
+      final voice = _voice;
       final stickers = List<Sticker>.of(_stickers);
       prepare = () async {
         final bytes = await ComposeClient().compose(
+          voice: voice,
           overlay: stickers.isEmpty ? null : await renderStickers(stickers),
           clips: clips,
           mute: muted,
@@ -1050,8 +1054,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         for (final c in _clips) ClipSpec(path: c.path, isImage: c.isImage, startMs: c.startMs, endMs: c.endMs, speed: c.speed),
       ];
       final stickers = List<Sticker>.of(_stickers);
+      final voice = _voice;
       prepare = () async {
         var out = await service.renderTimeline(
+          voice: voice,
           clips: specs,
           muteOriginal: muted,
           filter: filter,
@@ -1284,7 +1290,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     // (titre de section, libellés, colonnes)
     const groups = <(String, List<String>, int)>[
       ('Image', ['Recadrer', 'Filtres', 'Effets', 'Réglages'], 2),
-      ('Son', ['Sons', 'Volume'], 2),
+      ('Son', ['Sons', 'Volume', 'Voix'], 2),
       ('Clip sélectionné', ['Scinder', 'Durée', 'Vitesse', 'Dupliquer', 'Supprimer', 'Avant', 'Après'], 3),
     ];
     final tools = [..._toolDefs(desktop: true), ..._clipToolDefs()];
@@ -1547,6 +1553,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         if (!desktop) _ToolDef(Icons.speed_rounded, 'Vitesse', (_clip == null || _clip!.isImage) ? () => _toast('La vitesse concerne les vidéos.') : () => _tracked(_showSpeedSheet), (_clip?.speed ?? 1.0) != 1.0),
         _ToolDef(Icons.library_music_rounded, 'Sons', _openMusicLibrary, _hasMusic),
         _ToolDef(Icons.volume_up_rounded, 'Volume', () => _tracked(_showMixerSheet), _hasMusic || _muted),
+        _ToolDef(Icons.record_voice_over_rounded, 'Voix', _showVoiceSheet, _voice.isNotEmpty),
       ];
 
   // Outils du clip sélectionné (panneau de droite sur ordinateur)
@@ -1711,14 +1718,23 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
           Positioned(
             left: 8,
             top: 8,
-            child: FilledButton.tonalIcon(
-              onPressed: () async {
-                final s = await pickSticker(context);
-                if (s != null && mounted) setState(() => _stickers.add(s));
-              },
-              icon: const Icon(Icons.text_fields_rounded),
-              label: const Text('Texte'),
-            ),
+            child: Row(children: [
+              for (final (icon, label, pick) in [
+                (Icons.text_fields_rounded, 'Texte', () => pickText(context)),
+                (Icons.emoji_emotions_rounded, 'Stickers', () => pickSticker(context)),
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilledButton.tonalIcon(
+                    onPressed: () async {
+                      final added = await pick();
+                      if (added != null && mounted) setState(() => _stickers.add(added));
+                    },
+                    icon: Icon(icon),
+                    label: Text(label),
+                  ),
+                ),
+            ]),
           ),
           if (!_isPlaying)
             IgnorePointer(
@@ -2272,6 +2288,27 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
         ),
       ),
     );
+  }
+
+  Future<void> _showVoiceSheet() async {
+    const names = {'': 'Normale', 'baby': '👶 Bébé', 'deep': '🗿 Grosse voix', 'robot': '🤖 Robot', 'echo': '⛰️ Écho'};
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final v in names.entries)
+                ChoiceChip(label: Text(v.value), selected: _voice == v.key, onSelected: (_) => Navigator.pop(ctx, v.key)),
+            ]),
+            const SizedBox(height: 10),
+            const Text('L’effet s’entend dans la vidéo publiée ou enregistrée en brouillon, pas dans cet aperçu.', style: TextStyle(fontSize: 12)),
+          ]),
+        ),
+      ),
+    );
+    if (chosen != null && mounted) setState(() => _voice = chosen);
   }
 
   // Volumes : son d'origine / musique

@@ -54,6 +54,7 @@ dependencies:
   app_links: ^7.0.0
   background_downloader: 8.9.5
   record: 6.2.1
+  google_fonts: ^8.2.1
 
 dev_dependencies:
   flutter_test:

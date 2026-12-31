@@ -483,6 +483,7 @@ class VideoEditService {
     double originalVolume = 1.0,
     double musicVolume = 1.0,
     double musicStartMs = 0,
+    String voice = '',
   }) async {
     if (clips.isEmpty) throw ArgumentError('Ajoute au moins une vidéo ou une photo.');
     final ov = originalVolume.clamp(0.0, 1.0).toDouble();
@@ -526,7 +527,8 @@ class VideoEditService {
 
     // Sans musique, le volume du son d'origine s'applique directement ; avec musique, il est réglé au mixage
     final audioFormat = 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo'
-        '${musicPath == null && ov < 1.0 ? ',volume=${ov.toStringAsFixed(3)}' : ''}';
+        '${musicPath == null && ov < 1.0 ? ',volume=${ov.toStringAsFixed(3)}' : ''}'
+        '${voiceFilters[voice] == null ? '' : ',${voiceFilters[voice]}'}';
     const silence = 'anullsrc=r=44100:cl=stereo';
 
     String? result;
@@ -654,3 +656,10 @@ class VideoEditService {
     throw Exception('Échec de préparation de la vidéo : ${logs ?? 'erreur inconnue'}');
   }
 }
+/// Effets de voix (mêmes réglages que sur le serveur).
+const voiceFilters = <String, String>{
+  'baby': 'asetrate=61740,aresample=44100,atempo=0.714286',
+  'deep': 'asetrate=33075,aresample=44100,atempo=1.333333',
+  'robot': "afftfilt=real='hypot(re,im)*sin(0)':imag='hypot(re,im)*cos(0)':win_size=512:overlap=0.75",
+  'echo': 'aecho=0.8:0.85:120:0.4',
+};
