@@ -5,7 +5,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import '../models/picked_sound.dart';
 import '../theme/reem_theme.dart';
 import '../widgets/music_library_sheet.dart';
 

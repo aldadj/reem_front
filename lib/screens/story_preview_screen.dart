@@ -1,12 +1,10 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-import '../services/story_service.dart';
 import '../services/upload_tasks.dart';
 import '../theme/reem_theme.dart';
 
@@ -32,7 +30,6 @@ class StoryPreviewScreen extends StatefulWidget {
 
 class _StoryPreviewScreenState extends State<StoryPreviewScreen> {
   final TextEditingController _caption = TextEditingController();
-  final StoryService _service = StoryService();
 
   Player? _player;
   VideoController? _videoController;

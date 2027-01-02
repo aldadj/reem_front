@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -29,7 +28,6 @@ import '../services/user_service.dart';
 import 'video_pager_screen.dart';
 import '../widgets/reem_polish.dart';
 import '../widgets/video_thumbnail.dart';
-import '../screens/auth_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   final int userId;
@@ -935,7 +933,7 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
         fit: StackFit.expand,
         children: [
           Container(color: context.reem.surfaceHigh),
-          if (thumb != null && thumb.toString().isNotEmpty)
+          if (thumb.toString().isNotEmpty)
             Image.network(thumb.toString(), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
           Container(color: Colors.black45),
           Column(

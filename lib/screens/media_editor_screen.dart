@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -23,7 +22,6 @@ import '../services/reem_filters.dart';
 import '../camera/reem_look.dart';
 import '../camera/look_sheet.dart';
 import '../services/session_manager.dart';
-import '../services/story_service.dart';
 import '../services/video_edit_service.dart';
 import '../services/web_media.dart';
 import '../theme/reem_theme.dart';
@@ -34,9 +32,6 @@ import '../widgets/music_lane.dart';
 import 'publish_details_screen.dart';
 import '../services/pending_sound.dart';
 import '../widgets/music_library_sheet.dart';
-import '../widgets/filter_thumb.dart';
-import 'publish_screen.dart';
-import 'web_publish_screen.dart';
 
 /// Un morceau de la ligne de montage (vidéo ou photo).
 class _Clip {
@@ -167,8 +162,6 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
 
   ReemLook _look = ReemLook.none; // filtre + intensité + effets + ajustements
   final ValueNotifier<ReemLook> _lookN = ValueNotifier<ReemLook>(ReemLook.none);
-  int get _filterIndex => _look.filterIndex;
-  String _filterGroup = 'Tous';
   bool _cropFill = false;
   double _zoom = 1.0;
   double _panX = 0.0;
@@ -915,65 +908,6 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
   // RENDU
   // ---------------------------------------------------------------------------
 
-  Future<String?> _render() async {
-    setState(() => _saving = true);
-    try {
-      await _player.pause();
-      await _musicPlayer?.pause();
-      return await _service.renderTimeline(
-        clips: [
-          for (final c in _clips)
-            ClipSpec(path: c.path, isImage: c.isImage, startMs: c.startMs, endMs: c.endMs, speed: c.speed),
-        ],
-        muteOriginal: _muted,
-        filter: _filter,
-        musicPath: _musicPath,
-        musicStartMs: _musicStartMs.toDouble(),
-        cropFill: _cropFill,
-        zoom: _zoom,
-        panX: _panX,
-        panY: _panY,
-        originalVolume: _origVol,
-        musicVolume: _musicVol,
-      );
-    } catch (e) {
-      _toast('Impossible de préparer la vidéo : $e');
-      return null;
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  // Navigateur : le serveur fait le montage (ffmpeg) et renvoie la vidéo finale
-  Future<Uint8List?> _renderWeb() async {
-    setState(() => _saving = true);
-    _toast('Montage en cours sur le serveur… ça peut prendre un peu de temps.');
-    try {
-      await _player.pause();
-      await _musicPlayer?.pause();
-      return await ComposeClient().compose(
-        clips: [
-          for (final c in _clips)
-            ComposeClip(media: WebMedia(c.bytes!, c.path), startMs: c.startMs, endMs: c.endMs, speed: c.speed),
-        ],
-        mute: _muted,
-        filter: _filter,
-        cropFill: _cropFill,
-        zoom: _zoom,
-        panX: _panX,
-        panY: _panY,
-        music: _musicWeb,
-        originalVolume: _origVol,
-        musicVolume: _musicVol,
-      );
-    } catch (e) {
-      _toast(e.toString().replaceFirst('Exception: ', ''));
-      return null;
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
   Future<void> _next() async {
     if (_saving || _loading) return;
 
@@ -1070,8 +1004,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
           originalVolume: origVol,
           musicVolume: musicVol,
         );
-        if (out != null && stickers.isNotEmpty) out = await service.burnOverlay(out, await renderStickers(stickers));
-        return out == null ? null : PreparedMedia(path: out);
+        if (stickers.isNotEmpty) out = await service.burnOverlay(out, await renderStickers(stickers));
+        return PreparedMedia(path: out);
       };
     }
 
@@ -1125,8 +1059,6 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
     final musicVol = _musicVol;
     final trackId = _musicTrackId;
     final musicStartMs = _musicStartMs;
-    final musicEndMs = _musicEndMs;
-    final musicTitleCopy = _musicTitle;
     final service = _service;
     final stamp = DateTime.now().millisecondsSinceEpoch;
 
@@ -1176,7 +1108,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
             originalVolume: origVol,
             musicVolume: musicVol,
           );
-          return out == null ? null : PreparedMedia(path: out);
+          return PreparedMedia(path: out);
         },
       );
     }
@@ -2363,57 +2295,6 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with WidgetsBindi
                 padding: EdgeInsets.only(top: 6),
                 child: Text('Ajoute un son avec « Sons » pour régler la musique.', style: TextStyle(color: ReemColors.textMuted, fontSize: 12)),
               ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _showTrimSheet() {
-    final clip = _clip;
-    if (clip == null) return Future.value();
-
-    return _showSheet(
-      title: clip.isImage ? 'Durée de la photo' : 'Couper ce clip',
-      builder: (setSheet) {
-        void both(VoidCallback fn) {
-          setState(fn);
-          setSheet(() {});
-        }
-
-        if (clip.isImage) {
-          return Column(
-            children: [
-              Text(_fmt(clip.endMs), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18)),
-              Slider(
-                min: 1000,
-                max: _photoMaxMs,
-                divisions: 18,
-                value: clip.endMs.clamp(1000, _photoMaxMs),
-                activeColor: ReemColors.primary,
-                onChanged: (v) => both(() => clip.endMs = v),
-              ),
-            ],
-          );
-        }
-
-        return Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(_fmt(clip.startMs), style: const TextStyle(color: Colors.white70)),
-                Text('Durée : ${_fmt(clip.lengthMs)}',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
-                Text(_fmt(clip.endMs), style: const TextStyle(color: Colors.white70)),
-              ],
-            ),
-            _trimStrip(clip, onChanged: () => setSheet(() {})),
-            const SizedBox(height: 6),
-            Text(
-              'Durée d\'origine : ${_fmt(clip.sourceMs)}',
-              style: const TextStyle(color: ReemColors.textMuted, fontSize: 12),
-            ),
           ],
         );
       },

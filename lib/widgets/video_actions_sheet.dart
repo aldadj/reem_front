@@ -438,20 +438,6 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
     );
   }
 
-  Widget _title(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 20, bottom: 10),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: context.reem.text,
-          fontSize: 15,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-    );
-  }
-
   Widget _friendTile(Map<String, dynamic> friend) {
     final id = int.tryParse('${friend['id']}') ?? -1;
     final state = _sendStates[id] ?? _SendState.idle;
@@ -582,49 +568,6 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
     );
   }
 
-  Widget _roundAction({
-    required Widget icon,
-    required String label,
-    required VoidCallback onTap,
-    Color? color,
-    Gradient? gradient,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: SizedBox(
-        width: 68,
-        child: Column(
-          children: [
-            Container(
-              width: 50,
-              height: 48,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(15),
-                color: gradient == null
-                    ? (color ?? context.reem.surfaceHigh)
-                    : null,
-                gradient: gradient,
-                border: Border.all(color: Colors.white.withValues(alpha: .08)),
-              ),
-              child: Center(child: icon),
-            ),
-            const SizedBox(height: 7),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: context.reem.textSecondary,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _shareSection() {
     Widget app(IconData icon, String label, VoidCallback onTap, {Color? color, Gradient? gradient}) {
       return GestureDetector(
@@ -717,27 +660,6 @@ class _VideoActionsSheetState extends State<_VideoActionsSheet> {
             },
           ),
       ],
-    );
-  }
-
-  Widget _actionTile({
-    required IconData icon,
-    required String title,
-    required VoidCallback? onTap,
-    Color? color,
-    Widget? trailing,
-  }) {
-    final tint = color ?? context.reem.text;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      dense: true,
-      leading: Icon(icon, color: tint),
-      title: Text(
-        title,
-        style: TextStyle(color: tint, fontWeight: FontWeight.w600),
-      ),
-      trailing: trailing,
-      onTap: onTap,
     );
   }
 

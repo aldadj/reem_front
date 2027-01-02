@@ -1,7 +1,6 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:file_picker/file_picker.dart';
@@ -27,7 +26,6 @@ import '../widgets/music_library_sheet.dart';
 
 import '../services/web_media.dart';
 import 'publish_launcher.dart';
-import '../services/video_edit_service.dart';
 import '../theme/reem_theme.dart';
 import 'story_preview_screen.dart';
 import 'live_screens.dart';
@@ -68,7 +66,6 @@ class _UploadScreenState extends State<UploadScreen>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   int get _maxSeconds => widget.storyMode ? 30 : _durationChoice;
   static const int _maxItems = 12;
-  static const int _pageSize = 24;
   static const _videoExtensions = {
     'mp4',
     'mov',
@@ -86,8 +83,6 @@ class _UploadScreenState extends State<UploadScreen>
     'heic',
     'heif',
   };
-
-  final VideoEditService _videoEditService = VideoEditService();
 
   // Caméra
   CameraController? _controller;
@@ -827,8 +822,6 @@ class _UploadScreenState extends State<UploadScreen>
     if (_segCount == 0 || !mounted) return;
     _openSegments();
   }
-
-  Future<void> _stopRecording() => _finishRecording();
 
   void _openSegments() {
     final webClips = List<WebMedia>.from(_segWeb);
@@ -1731,35 +1724,6 @@ class _UploadScreenState extends State<UploadScreen>
       ),
       child: Center(
         child: Icon(Icons.videocam_rounded, color: Colors.white38, size: 80),
-      ),
-    );
-  }
-
-  // Pastille « verre » semi-transparente, base de tous les boutons de la caméra
-  Widget _glass({
-    Key? key,
-    required Widget child,
-    double size = 44,
-    VoidCallback? onTap,
-    EdgeInsets? padding,
-    bool circle = true,
-  }) {
-    return GestureDetector(
-      key: key,
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        width: circle ? size : null,
-        height: size,
-        padding: padding,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.38),
-          shape: circle ? BoxShape.circle : BoxShape.rectangle,
-          borderRadius: circle ? null : BorderRadius.circular(size / 2),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-        ),
-        child: child,
       ),
     );
   }

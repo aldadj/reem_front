@@ -42,7 +42,7 @@ class DirectUpload {
       if (!result.isCompleted) result.complete(data);
       if (objectUrl != null) {
         try {
-          web.URL.revokeObjectURL(objectUrl!);
+          web.URL.revokeObjectURL(objectUrl);
         } catch (_) {}
       }
     }

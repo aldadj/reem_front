@@ -213,11 +213,6 @@ class _MessagesScreenState extends State<MessagesScreen> {
     _publishUnread();
   }
 
-  int get _unreadMessages => _conversations.fold<int>(
-    0,
-    (sum, c) => sum + (_asInt(c['unread_count']) ?? 0),
-  );
-
   int get _unreadCount =>
       _notifications.where((n) => n['read_at'] == null).length;
 

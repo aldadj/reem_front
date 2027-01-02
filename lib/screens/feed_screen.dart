@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import '../utils/platform_helper.dart';
 import '../theme/reem_theme.dart';
@@ -15,7 +14,6 @@ import '../services/session_manager.dart';
 import '../services/auth_service.dart';
 import '../widgets/video_player_item.dart';
 import '../widgets/video_thumbnail.dart';
-import '../widgets/video_search_dialog.dart';
 import 'search_screen.dart';
 import '../models/video.dart' as app_models;
 import 'upload_screen.dart';
@@ -36,7 +34,6 @@ import 'market_screens.dart';
 
 import 'story_viewer_screen.dart';
 import '../services/story_service.dart';
-import '../widgets/story_bar.dart';
 import '../widgets/feed_stories_header.dart';
 import '../services/story_registry.dart';
 import '../services/push_service.dart';
@@ -69,7 +66,6 @@ class _FeedScreenState extends State<FeedScreen> {
   bool _isLoadingExplore = false;
   bool _isLoadingUserVideos = false;
   bool _isUpdatingPhoto = false;
-  int _currentIndex = 0;
   int _profileTabIndex = 0;
   int _currentBottomIndex = 0;
   bool _hasOpenedMessages = false;
@@ -78,7 +74,6 @@ class _FeedScreenState extends State<FeedScreen> {
   int _profileReloadVersion = 0;
   int _desktopSection = 0;
   int _mobileFeedTabIndex = 2;
-  bool _isDesktopMenuOpen = false;
   bool _isSidebarCollapsed = false;
 
   /// Fenêtre latérale ouverte à côté du menu (ordinateur) : 'following' | 'more' | null
@@ -86,11 +81,8 @@ class _FeedScreenState extends State<FeedScreen> {
   int _unreadMessagesCount = 0;
   List<Map<String, dynamic>> _followedUsers = [];
 
-  // Le mode clair / sombre est global (Paramètres) : on le lit depuis le thème
-  bool get _isDarkMode => Theme.of(context).brightness == Brightness.dark;
   bool _isEnglish = false;
   int _unreadNotificationsCount = 0;
-  List<String> get _recentSearches => AppSettings.instance.recentSearches;
   final PageController _feedPageController = PageController();
   late PageController _mobileTabsController;
   bool _tabsControllerAuth = false;
@@ -115,7 +107,6 @@ class _FeedScreenState extends State<FeedScreen> {
     ValueNotifier<int>(1),
     ValueNotifier<int>(1),
   ];
-  double _storyPull = 0;
   final List<ValueNotifier<double>> _storyP = List.generate(
     4,
     (_) => ValueNotifier<double>(0.0),
@@ -355,37 +346,12 @@ class _FeedScreenState extends State<FeedScreen> {
         (tab == 3 && _currentBottomIndex == 0 && _mobileFeedTabIndex == 3) ||
         (tab == 1 && _currentBottomIndex == 1);
     if (!isActive) return;
-    _currentIndex = 0;
     _loopCycles.clear();
     _loopLens.clear();
     _visibleVideoIndex.value = 0;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_feedPageController.hasClients) _feedPageController.jumpToPage(0);
     });
-  }
-
-  Future<void> _fetchUserVideos() async {
-    if (!_sessionManager.isAuthenticated) return;
-
-    setState(() => _isLoadingUserVideos = true);
-    final String apiUrl = "${AuthService.baseUrl}/user/videos";
-
-    try {
-      final response = await http.get(
-        Uri.parse(apiUrl),
-        headers: {'Authorization': 'Bearer ${_sessionManager.authToken}'},
-      );
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        setState(() {
-          _userVideos = data;
-        });
-      }
-    } catch (e) {
-      print("Erreur vidéos utilisateur : $e");
-    } finally {
-      setState(() => _isLoadingUserVideos = false);
-    }
   }
 
   // Amis / Suivis : tant que la réponse n'est pas arrivée, on affiche le chargement (pas « Rien à voir »).
@@ -548,42 +514,9 @@ class _FeedScreenState extends State<FeedScreen> {
     if (mounted) setState(() => _storyGroups = groups);
   }
 
-  Future<void> _refreshStoriesQuiet() async {
-    if (!_sessionManager.isAuthenticated) return;
-    final groups = await StoryService().fetchStories();
-    if (mounted) setState(() => _storyGroups = groups);
-  }
-
   void _openStoryGroup(StoryGroup g) {
     final i = _storyGroups.indexOf(g);
     if (i >= 0) _openStoryViewer(i);
-  }
-
-  /// Tirer vers le bas au début du fil : la ligne de stories s'agrandit.
-  /// Pousser vers le haut : elle se range (Suivis) ou devient deux mini-cercles (Amis).
-  bool _onStoryScroll(int tab, ScrollNotification n) {
-    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
-    final mode = _storyMode[tab];
-    if (n is OverscrollNotification) {
-      if (n.overscroll < 0) {
-        _storyPull += -n.overscroll;
-        if (_storyPull > 30 && mode.value != 2) {
-          mode.value = 2;
-          _refreshStoriesQuiet();
-        }
-      }
-    } else if (n is ScrollUpdateNotification) {
-      final px = n.metrics.pixels;
-      if (px < -30) {
-        if (mode.value != 2) mode.value = 2;
-      } else if (px > 20 && mode.value != 0) {
-        mode.value = 0;
-      }
-    } else if (n is ScrollEndNotification) {
-      _storyPull = 0;
-      if (n.metrics.pixels <= 1 && mode.value == 0) mode.value = 1;
-    }
-    return false;
   }
 
   Future<void> _openLiveCamera() async {
@@ -685,7 +618,6 @@ class _FeedScreenState extends State<FeedScreen> {
   void _selectDesktopSection(int section) {
     setState(() {
       _desktopSection = section;
-      _isDesktopMenuOpen = false;
       _desktopPanel = null;
       _currentBottomIndex = switch (section) {
         0 || 1 => 0,
@@ -697,7 +629,6 @@ class _FeedScreenState extends State<FeedScreen> {
       for (final visibility in _mobileTabVisibility) {
         visibility.value = false;
       }
-      _currentIndex = 0;
       _visibleVideoIndex.value = 0;
     });
     if (_feedPageController.hasClients) _feedPageController.jumpToPage(0);
@@ -791,33 +722,6 @@ class _FeedScreenState extends State<FeedScreen> {
     _fetchUnreadNotificationsCount();
     _fetchStories();
     _fetchFollowedUsers();
-  }
-
-  void _showDesktopSettings() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => SettingsScreen(onLogout: _logout)),
-    );
-  }
-
-  void _showDesktopInfo(String title) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(
-          _isEnglish
-              ? 'This section is not available yet.'
-              : 'Cette rubrique sera bientôt disponible.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(_isEnglish ? 'Close' : 'Fermer'),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _buildDesktopSidebar() {
@@ -2194,189 +2098,6 @@ class _FeedScreenState extends State<FeedScreen> {
     final lives = LiveRegistry.byUser.value.length;
     final rc = context.reem;
 
-    Widget hero({
-      required IconData icon,
-      required String title,
-      required String subtitle,
-      required Gradient gradient,
-      required VoidCallback onTap,
-      String? badge,
-    }) {
-      return GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            gradient: gradient,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, color: Colors.white, size: 26),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (badge != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    badge,
-                    style: const TextStyle(
-                      color: ReemColors.like,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 12.5,
-                    ),
-                  ),
-                ),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: Colors.white,
-                size: 26,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    Widget card(IconData icon, String label, VoidCallback onTap, Color tint) {
-      return Expanded(
-        child: GestureDetector(
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-            decoration: BoxDecoration(
-              color: rc.surface,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: rc.border),
-            ),
-            child: Column(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: tint.withOpacity(0.16),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(icon, color: tint, size: 25),
-                ),
-                const SizedBox(height: 9),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: rc.text,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    Widget row(
-      IconData icon,
-      String label,
-      String hint,
-      VoidCallback onTap,
-      Color tint,
-    ) {
-      return GestureDetector(
-        onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: tint.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: tint, size: 22),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      style: TextStyle(
-                        color: rc.text,
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Text(
-                      hint,
-                      style: TextStyle(color: rc.textMuted, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right_rounded, color: rc.textMuted),
-            ],
-          ),
-        ),
-      );
-    }
-
-    Widget section(String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(2, 18, 2, 8),
-      child: Text(
-        t.toUpperCase(),
-        style: TextStyle(
-          color: rc.textMuted,
-          fontSize: 11.5,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 1.2,
-        ),
-      ),
-    );
-
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2539,123 +2260,6 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
         );
       },
-    );
-  }
-
-  void _showFollowedSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.reem.sidebar,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.7,
-        minChildSize: 0.4,
-        maxChildSize: 0.95,
-        builder: (context, controller) => Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: this.context.reem.border,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Comptes suivis',
-                  style: TextStyle(
-                    color: this.context.reem.text,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
-            Expanded(
-              child: _followedUsers.isEmpty
-                  ? Center(
-                      child: Text(
-                        _sessionManager.isAuthenticated
-                            ? 'Tu ne suis personne pour le moment.'
-                            : 'Connecte-toi pour voir tes abonnements.',
-                        style: TextStyle(color: this.context.reem.textMuted),
-                      ),
-                    )
-                  : ListView.builder(
-                      controller: controller,
-                      itemCount: _followedUsers.length,
-                      itemBuilder: (context, i) {
-                        final u = _followedUsers[i];
-                        final live = LiveRegistry.of(
-                          int.tryParse('${u['id']}'),
-                        );
-                        return ListTile(
-                          leading: _followedAvatar(u, 22),
-                          title: Text(
-                            '${u['name'] ?? ''}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: this.context.reem.text,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          trailing: live != null
-                              ? Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: ReemColors.like,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Text(
-                                    'LIVE',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                )
-                              : Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: this.context.reem.surfaceHigh,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    'Voir',
-                                    style: TextStyle(
-                                      color: this.context.reem.text,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                          onTap: () {
-                            Navigator.pop(ctx);
-                            _openFollowedProfile(u);
-                          },
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -2915,11 +2519,6 @@ class _FeedScreenState extends State<FeedScreen> {
     return src[cycles[c - 1][index % n]];
   }
 
-  void _resetLoop(String key) {
-    _loopCycles.remove(key);
-    _loopLens.remove(key);
-  }
-
   List<String> _preloadUrls(
     List<dynamic> videos,
     int index, [
@@ -3060,7 +2659,6 @@ class _FeedScreenState extends State<FeedScreen> {
         allowImplicitScrolling: true,
         onPageChanged: (index) {
           setState(() {
-            _currentIndex = index;
             _visibleVideoIndex.value = index;
           });
           if (!forceExplore &&
@@ -3883,229 +3481,3 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 }
 
-class _VideoSearchDelegate extends SearchDelegate<Map<String, dynamic>?> {
-  final List<dynamic> videos;
-  final String? token;
-  String _requestedQuery = '';
-  Future<List<dynamic>>? _resultsFuture;
-
-  _VideoSearchDelegate(this.videos, this.token);
-
-  Future<List<dynamic>> _searchEveryPage(String term) async {
-    final results = <dynamic>[];
-    var page = 1;
-    var lastPage = 1;
-    do {
-      final uri = Uri.parse(
-        '${AuthService.baseUrl}/videos',
-      ).replace(queryParameters: {'search': term, 'page': '$page'});
-      final response = await http.get(
-        uri,
-        headers: {
-          'Accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      );
-      if (response.statusCode != 200) {
-        throw Exception('La recherche est momentanément indisponible.');
-      }
-      final decoded = jsonDecode(response.body);
-      if (decoded is Map<String, dynamic>) {
-        results.addAll((decoded['data'] as List<dynamic>?) ?? []);
-        lastPage = int.tryParse('${decoded['last_page']}') ?? page;
-      } else if (decoded is List<dynamic>) {
-        results.addAll(decoded);
-        lastPage = page;
-      }
-      page++;
-    } while (page <= lastPage);
-    return results;
-  }
-
-  Future<List<dynamic>> _results() {
-    final term = query.trim();
-    if (_requestedQuery != term || _resultsFuture == null) {
-      _requestedQuery = term;
-      _resultsFuture = _searchEveryPage(term);
-    }
-    return _resultsFuture!;
-  }
-
-  @override
-  String get searchFieldLabel => 'Titre, description ou auteur';
-
-  @override
-  ThemeData appBarTheme(BuildContext context) => Theme.of(context).copyWith(
-    brightness: Brightness.dark,
-    scaffoldBackgroundColor: const Color(0xFF0B0714),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: Color(0xFF0F0A1C),
-      foregroundColor: Colors.white,
-    ),
-    inputDecorationTheme: const InputDecorationTheme(
-      hintStyle: TextStyle(color: Colors.white54),
-      border: InputBorder.none,
-    ),
-  );
-
-  @override
-  List<Widget> buildActions(BuildContext context) => [
-    if (query.isNotEmpty)
-      IconButton(
-        tooltip: 'Effacer',
-        icon: const Icon(Icons.clear),
-        onPressed: () => query = '',
-      ),
-  ];
-
-  @override
-  Widget? buildLeading(BuildContext context) => IconButton(
-    tooltip: 'Retour',
-    icon: const Icon(Icons.arrow_back),
-    onPressed: () => close(context, null),
-  );
-
-  @override
-  Widget buildResults(BuildContext context) {
-    if (query.trim().isEmpty) {
-      return const Center(
-        child: Text(
-          'Saisissez un nom ou un sujet.',
-          style: TextStyle(color: Colors.white70),
-        ),
-      );
-    }
-    return FutureBuilder<List<dynamic>>(
-      future: _results(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.hasError) {
-          return Center(
-            child: Text(
-              '${snapshot.error}',
-              style: const TextStyle(color: Colors.white70),
-            ),
-          );
-        }
-        final matches = snapshot.data ?? [];
-        if (matches.isEmpty) {
-          return const Center(
-            child: Text(
-              'Aucune vidéo trouvée',
-              style: TextStyle(color: Colors.white70),
-            ),
-          );
-        }
-        return ListView.separated(
-          itemCount: matches.length,
-          separatorBuilder: (_, __) =>
-              const Divider(color: Colors.white12, height: 1),
-          itemBuilder: (context, index) {
-            final video = Map<String, dynamic>.from(matches[index] as Map);
-            final author = video['user'] is Map
-                ? video['user']['name']
-                : 'Anonyme';
-            final mediaUrl = _absoluteUrl(
-              video['video_path'] ?? video['video_url'],
-            );
-            final thumbnailUrl = _absoluteUrl(video['thumbnail_path']);
-            return ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 8,
-              ),
-              leading: SizedBox(
-                width: 68,
-                height: 104,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: VideoThumbnail(
-                    thumbnailUrl: thumbnailUrl,
-                    videoUrl: mediaUrl,
-                  ),
-                ),
-              ),
-              title: Text(
-                (video['title'] ?? 'Sans titre').toString(),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              subtitle: Text(
-                '@$author\n${(video['description'] ?? '').toString()}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white60),
-              ),
-              onTap: () => close(context, video),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  @override
-  Widget buildSuggestions(BuildContext context) {
-    final term = query.trim().toLowerCase();
-    if (term.isEmpty) return const SizedBox.shrink();
-    final suggestions = videos.where((entry) {
-      if (entry is! Map<String, dynamic>) return false;
-      final author = entry['user'] is Map ? entry['user']['name'] : '';
-      return '${entry['title'] ?? ''} ${entry['description'] ?? ''} $author'
-          .toLowerCase()
-          .contains(term);
-    }).toList();
-    if (suggestions.isEmpty) {
-      return const Center(
-        child: Text(
-          'Appuyez sur Entrée pour rechercher toutes les vidéos.',
-          style: TextStyle(color: Colors.white70),
-        ),
-      );
-    }
-    return ListView.builder(
-      itemCount: suggestions.length,
-      itemBuilder: (context, index) {
-        final video = Map<String, dynamic>.from(suggestions[index] as Map);
-        final mediaUrl = _absoluteUrl(
-          video['video_path'] ?? video['video_url'],
-        );
-        return ListTile(
-          leading: SizedBox(
-            width: 52,
-            height: 76,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(5),
-              child: VideoThumbnail(
-                thumbnailUrl: _absoluteUrl(video['thumbnail_path']),
-                videoUrl: mediaUrl,
-              ),
-            ),
-          ),
-          title: Text(
-            (video['title'] ?? 'Sans titre').toString(),
-            style: const TextStyle(color: Colors.white),
-          ),
-          subtitle: const Text(
-            'Appuyez pour ouvrir',
-            style: TextStyle(color: Colors.white60),
-          ),
-          onTap: () => close(context, video),
-        );
-      },
-    );
-  }
-
-  String _absoluteUrl(Object? rawValue) {
-    final raw = rawValue?.toString() ?? '';
-    if (raw.isEmpty || raw.startsWith('http')) return raw;
-    final base = AuthService.baseUrl.replaceFirst(RegExp(r'/api$'), '');
-    return '$base${raw.startsWith('/') ? '' : '/'}$raw';
-  }
-}

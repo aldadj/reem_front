@@ -49,7 +49,7 @@ class _AdminPaymentsScreenState extends State<AdminPaymentsScreen> {
     _load();
   }
 
-  Future<String?> _ask(String title, String hint, {bool optional = true}) {
+  Future<String?> _ask(String title, String hint) {
     final c = TextEditingController();
     return showDialog<String>(
       context: context,

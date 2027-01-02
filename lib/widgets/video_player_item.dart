@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'smooth_progress_bar.dart';
 import '../widgets/story_ring.dart';
-import '../utils/platform_helper.dart';
 import '../theme/reem_theme.dart';
 import 'video_actions_sheet.dart';
 import '../services/app_settings.dart';
@@ -15,7 +13,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:http/http.dart' as http;
-import 'package:share_plus/share_plus.dart';
 import '../services/session_manager.dart';
 import '../services/feed_events_service.dart';
 import '../services/auth_service.dart';
@@ -25,7 +22,6 @@ import '../services/video_playback_coordinator.dart';
 import '../services/video_preloader.dart';
 import '../utils/video_url.dart';
 import '../screens/auth_screen.dart';
-import '../screens/chat_screen.dart';
 import '../screens/profile_screen.dart';
 import '../models/video.dart'
     as app_models; // On ajoute l'alias "app_models" ici
@@ -1412,247 +1408,6 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
     });
   }
 
-  void _showCommentsBottomSheet() {
-    final TextEditingController commentController = TextEditingController();
-    List<dynamic> comments = [];
-    bool isLoadingComments = true;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setModalState) {
-          // Charger les commentaires au premier affichage
-          if (isLoadingComments) {
-            http
-                .get(
-                  Uri.parse(
-                    "${AuthService.baseUrl}/videos/${widget.video.id}/comments",
-                  ),
-                )
-                .then((res) {
-                  if (res.statusCode == 200) {
-                    setModalState(() {
-                      comments = jsonDecode(res.body);
-                      isLoadingComments = false;
-                    });
-                  }
-                });
-          }
-
-          return Container(
-            height: MediaQuery.of(context).size.height * 0.7,
-            decoration: const BoxDecoration(
-              color: Color(0xFF1E1E1E),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            child: Column(
-              children: [
-                const SizedBox(height: 12),
-                Text(
-                  "${comments.length} commentaires",
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const Divider(color: Colors.white12),
-                Expanded(
-                  child: isLoadingComments
-                      ? const Center(
-                          child: CircularProgressIndicator(
-                            color: Colors.redAccent,
-                          ),
-                        )
-                      : ListView.builder(
-                          itemCount: comments.length,
-                          itemBuilder: (context, index) {
-                            final c = comments[index];
-                            final user = c['user'];
-                            String? photoPath = user['profile_photo_path'];
-
-                            // Mapping de l'URL pour l'émulateur Android et le domaine local
-                            if (photoPath != null) {
-                              if (isAndroidPlatform &&
-                                  (photoPath.contains('localhost') ||
-                                      photoPath.contains('127.0.0.1'))) {
-                                photoPath = photoPath
-                                    .replaceAll('localhost', '10.0.2.2')
-                                    .replaceAll('127.0.0.1', '10.0.2.2');
-                              }
-                              if (!photoPath.startsWith('http')) {
-                                final domain = AuthService.baseUrl.replaceFirst(
-                                  RegExp(r'/api$'),
-                                  '',
-                                );
-                                photoPath =
-                                    domain +
-                                    (photoPath.startsWith('/') ? '' : '/') +
-                                    photoPath;
-                              }
-                            }
-
-                            final int? commenterId = c['user']?['id'];
-                            final bool canReply =
-                                commenterId != null &&
-                                commenterId !=
-                                    _sessionManager.currentUser?['id'];
-
-                            return ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: Colors.grey[800],
-                                backgroundImage: photoPath != null
-                                    ? NetworkImage(photoPath)
-                                    : null,
-                                child: photoPath == null
-                                    ? const Icon(
-                                        Icons.person,
-                                        color: Colors.white,
-                                      )
-                                    : null,
-                              ),
-                              title: Row(
-                                children: [
-                                  Text(
-                                    c['user']['name'],
-                                    style: const TextStyle(
-                                      color: Colors.grey,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    _formatTimeAgo(c['created_at']),
-                                    style: const TextStyle(
-                                      color: Colors.white38,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              subtitle: Text(
-                                c['comment'],
-                                style: const TextStyle(color: Colors.white),
-                              ),
-                              trailing: canReply
-                                  ? IconButton(
-                                      icon: const Icon(
-                                        Icons.reply,
-                                        color: Colors.white70,
-                                        size: 20,
-                                      ),
-                                      onPressed: () {
-                                        Navigator.pop(context);
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => ChatScreen(
-                                              otherUserId: commenterId,
-                                              otherUserName: c['user']['name'],
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    )
-                                  : null,
-                            );
-                          },
-                        ),
-                ),
-                Padding(
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.of(context).viewInsets.bottom,
-                    left: 16,
-                    right: 16,
-                    top: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: commentController,
-                          style: const TextStyle(color: Colors.white),
-                          decoration: const InputDecoration(
-                            hintText: "Ajouter un commentaire...",
-                            hintStyle: TextStyle(color: Colors.white54),
-                            border: InputBorder.none,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.send, color: Colors.redAccent),
-                        onPressed: () async {
-                          if (commentController.text.trim().isEmpty) return;
-                          if (!_sessionManager.isAuthenticated) {
-                            Navigator.pop(context);
-                            _goToAuth();
-                            return;
-                          }
-
-                          final res = await http.post(
-                            Uri.parse(
-                              "${AuthService.baseUrl}/videos/${widget.video.id}/comments",
-                            ),
-                            headers: {
-                              'Authorization':
-                                  'Bearer ${_sessionManager.authToken}',
-                              'Content-Type': 'application/json',
-                              'Accept': 'application/json',
-                            },
-                            body: jsonEncode({
-                              'comment': commentController.text,
-                            }),
-                          );
-
-                          if (res.statusCode == 201) {
-                            final newComment = jsonDecode(res.body);
-                            setModalState(() {
-                              comments.insert(0, newComment);
-                              commentController.clear();
-                            });
-                            setState(() {
-                              _commentsCount++;
-                            });
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  String _formatTimeAgo(String? dateString) {
-    if (dateString == null) return "";
-    try {
-      // Laravel renvoie des dates en UTC, DateTime.parse les gère.
-      // .toLocal() convertit à l'heure du téléphone de l'utilisateur.
-      DateTime dateTime = DateTime.parse(dateString).toLocal();
-      Duration diff = DateTime.now().difference(dateTime);
-
-      if (diff.inDays >= 7) {
-        return "${dateTime.day}/${dateTime.month}";
-      } else if (diff.inDays >= 1) {
-        return "Il y a ${diff.inDays} j";
-      } else if (diff.inHours >= 1) {
-        return "Il y a ${diff.inHours} h";
-      } else if (diff.inMinutes >= 1) {
-        return "Il y a ${diff.inMinutes} min";
-      } else {
-        return "À l'instant";
-      }
-    } catch (e) {
-      return "";
-    }
-  }
-
   Future<void> _shareVideo() async {
     FeedEvents.share(widget.video.id);
     return _showVideoActions();
@@ -2250,7 +2005,7 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
         child: CircleAvatar(
           radius: 22,
           backgroundColor: ReemColors.surfaceHigh,
-          backgroundImage: hasPhoto ? NetworkImage(photo!) : null,
+          backgroundImage: hasPhoto ? NetworkImage(photo) : null,
           child: hasPhoto
               ? null
               : Text(

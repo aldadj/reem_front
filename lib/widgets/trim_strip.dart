@@ -69,7 +69,6 @@ class _TrimStripState extends State<TrimStrip> {
   late double _end;
   double _scroll = 0; // décalage de la bande zoomée (px)
   _Target _target = _Target.none;
-  double _grabOffset = 0; // écart entre le doigt et le bord de la poignée au toucher
   bool _fine = false;
   double _fineAnchorX = 0;
   double _fineAnchorMs = 0;
@@ -130,7 +129,6 @@ class _TrimStripState extends State<TrimStrip> {
       // Deux poignées proches : on prend celle du côté touché
       final pickStart = dl < dr || (dl == dr && x < (sx + ex) / 2);
       _target = pickStart ? _Target.start : _Target.end;
-      _grabOffset = pickStart ? x - sx : x - ex;
       _dragging = true;
       _fine = false;
       _lastX = x;

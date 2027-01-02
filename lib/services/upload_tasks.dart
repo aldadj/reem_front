@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -75,8 +74,6 @@ class UploadTasks {
     if (kIsWeb) return;
     await NativeBackgroundUpload.init(_handleNativeUpdate);
   }
-
-  static String _uploadKind(String metadata) => metadata.startsWith('story') ? 'story' : 'video';
 
   static void _handleNativeUpdate(NativeUploadEvent event) {
     final kind = event.kind;
