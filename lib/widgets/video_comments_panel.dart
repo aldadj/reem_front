@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 
 import '../screens/auth_screen.dart';
 import '../services/auth_service.dart';
+import 'voice_bubble.dart';
+import 'voice_comment_button.dart';
 import '../services/session_manager.dart';
 
 /// Commentaires d'une vidéo : réponses (un niveau), likes et suppression.
@@ -225,6 +227,19 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
       _replyRootId = null;
     });
     _commentController.clear();
+  }
+
+  /// Texte, ou lecteur audio pour un commentaire vocal.
+  Widget _commentBody(String body) {
+    if (body.startsWith('REEM_AUDIO:')) {
+      try {
+        final d = jsonDecode(body.substring(11)) as Map<String, dynamic>;
+        return VoiceBubble(url: '${d['audio_url']}', seconds: int.tryParse('${d['duration_seconds']}') ?? 0, fromMe: false);
+      } catch (_) {
+        return const Text('🎤 Message vocal', style: TextStyle(color: Colors.white, fontSize: 14));
+      }
+    }
+    return Text(body, style: const TextStyle(color: Colors.white, fontSize: 14));
   }
 
   Future<void> _sendComment() async {
@@ -460,10 +475,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                     ],
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    comment['comment']?.toString() ?? '',
-                    style: const TextStyle(color: Colors.white, fontSize: 14),
-                  ),
+                  _commentBody(comment['comment']?.toString() ?? ''),
                   const SizedBox(height: 2),
                   Row(
                     children: [
@@ -734,6 +746,13 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                       ),
                       onSubmitted: (_) => _sendComment(),
                     ),
+                  ),
+                  const SizedBox(width: 6),
+                  VoiceCommentButton(
+                    videoId: widget.videoId,
+                    parentId: _replyRootId,
+                    // Recharge la liste pour afficher le vocal à sa place
+                    onSent: (_, __) => _loadComments(),
                   ),
                   const SizedBox(width: 8),
                   GestureDetector(

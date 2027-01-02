@@ -43,6 +43,8 @@ import '../services/discover_service.dart';
 import '../services/music_library_service.dart';
 import '../models/music_models.dart' show MusicException;
 import '../screens/hashtag_screen.dart';
+import 'video_poll.dart';
+import '../screens/duo_screen.dart';
 
 class VideoPlayerItem extends StatefulWidget {
   final app_models.Video video;
@@ -1979,6 +1981,21 @@ class _VideoPlayerItemState extends State<VideoPlayerItem>
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
+                VideoPoll(key: ValueKey('poll-${widget.video.id}'), videoId: widget.video.id, isOwner: _isOwnVideo),
+                if (!_isOwnVideo && SessionManager().isAuthenticated)
+                  TextButton.icon(
+                    onPressed: () async {
+                      // La vidéo du fil se met en pause pendant le duo
+                      final route = MaterialPageRoute(builder: (_) => DuoScreen(videoId: widget.video.id, videoUrl: widget.video.videoUrl));
+                      await player.pause();
+                      if (!context.mounted) return;
+                      await Navigator.of(context).push(route);
+                      if (mounted) await player.play();
+                    },
+                    style: TextButton.styleFrom(backgroundColor: Colors.black45, foregroundColor: Colors.white),
+                    icon: const Icon(Icons.people_alt_rounded, size: 18),
+                    label: const Text('Duo'),
+                  ),
                 GestureDetector(
                   onTap: _openProfile,
                   child: Row(
