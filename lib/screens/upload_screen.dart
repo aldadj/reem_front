@@ -35,6 +35,9 @@ import 'tools_screens.dart';
 import 'market_screens.dart';
 import 'text_card_screen.dart';
 import '../widgets/filter_thumb.dart';
+import 'media_editor_screen.dart';
+import '../services/ar_camera_stub.dart'
+    if (dart.library.js_interop) '../services/ar_camera_web.dart';
 
 enum _CaptureMode { video, photo }
 
@@ -391,6 +394,35 @@ class _UploadScreenState extends State<UploadScreen>
   // ---------------------------------------------------------------------------
   // CAMÉRA
   // ---------------------------------------------------------------------------
+
+  /// Caméra AR (navigateur) : on libère la caméra Flutter le temps de son utilisation.
+  Future<void> _openAr() async {
+    final old = _controller;
+    setState(() {
+      _controller = null;
+      _isInitializing = true;
+    });
+    await old?.dispose();
+    ({Uint8List bytes, String name})? shot;
+    try {
+      shot = await openArCamera(context);
+    } catch (_) {}
+    if (!mounted) return;
+    await _initializeCamera();
+    if (!mounted || shot == null) return;
+    if (widget.storyMode && kIsWeb) {
+      _openNext(videoBytes: shot.bytes, fileName: shot.name, isImage: shot.name.endsWith('.jpg'));
+    } else if (kIsWeb) {
+      _openWeb([WebMedia(shot.bytes, shot.name)]);
+    } else {
+      // Application : l'éditeur travaille à partir d'un fichier
+      final dir = await getTemporaryDirectory();
+      final path = '${dir.path}${Platform.pathSeparator}${DateTime.now().millisecondsSinceEpoch}_${shot.name}';
+      await File(path).writeAsBytes(shot.bytes, flush: true);
+      if (!mounted) return;
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaEditorScreen(mediaPaths: [path])));
+    }
+  }
 
   Future<void> _initializeCamera() async {
     try {
@@ -1558,6 +1590,16 @@ class _UploadScreenState extends State<UploadScreen>
                     ],
                   ),
                 ),
+              ),
+            ),
+          Positioned(
+              left: 12,
+              top: MediaQuery.paddingOf(context).top + 72,
+              child: FilledButton.icon(
+                onPressed: _openAr,
+                style: FilledButton.styleFrom(backgroundColor: ReemColors.primary),
+                icon: const Icon(Icons.auto_awesome, size: 18),
+                label: const Text('Filtres AR'),
               ),
             ),
         ],
