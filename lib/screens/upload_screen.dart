@@ -436,6 +436,15 @@ class _UploadScreenState extends State<UploadScreen>
                   : FlashMode.torch);
         await controller.setFlashMode(flashMode);
       } catch (_) {}
+      // Photo d'aperçu pour les cercles de filtres (une fois la lumière réglée)
+      final shooter = controller;
+      Future<void>.delayed(const Duration(milliseconds: 900), () async {
+        try {
+          if (!mounted || shooter.value.isRecordingVideo || shooter.value.isTakingPicture) return;
+          final shot = await shooter.takePicture();
+          FilterThumb.sample.value = await shot.readAsBytes();
+        } catch (_) {} // sinon le dessin reste affiché
+      });
       // Orientation verrouillée en portrait : l'image ne change plus de taille quand on filme
       try {
         await controller.lockCaptureOrientation(DeviceOrientation.portraitUp);

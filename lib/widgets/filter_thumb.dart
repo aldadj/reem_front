@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../services/reem_filters.dart';
@@ -11,11 +13,26 @@ class FilterThumb extends StatelessWidget {
   final double size;
   final bool circle;
 
+  /// Photo prise par la caméra à son ouverture : chaque cercle montre TOI avec le filtre.
+  static final sample = ValueNotifier<Uint8List?>(null);
+
   static const _people = ['👩🏾', '👨🏿', '🧑🏽', '👧🏾', '👦🏿', '🧔🏾'];
   static const _accents = ['🌸', '⭐', '🌴', '🎈', '🦋', '🌈'];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<Uint8List?>(
+        valueListenable: sample,
+        builder: (context, photo, _) {
+          if (photo == null) return _drawing(context);
+          final image = ColorFiltered(
+            colorFilter: filter.colorFilter,
+            child: Image.memory(photo, width: size, height: size, fit: BoxFit.cover, cacheWidth: 160, gaplessPlayback: true),
+          );
+          return circle ? ClipOval(child: image) : ClipRRect(borderRadius: BorderRadius.circular(8), child: image);
+        },
+      );
+
+  Widget _drawing(BuildContext context) {
     final person = _people[index % _people.length];
     final accent = _accents[(index ~/ 2) % _accents.length];
     Widget scene = SizedBox(
