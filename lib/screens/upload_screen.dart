@@ -396,7 +396,7 @@ class _UploadScreenState extends State<UploadScreen>
   // ---------------------------------------------------------------------------
 
   /// Caméra AR (navigateur) : on libère la caméra Flutter le temps de son utilisation.
-  Future<void> _openAr() async {
+  Future<void> _openAr(String effect) async {
     final old = _controller;
     setState(() {
       _controller = null;
@@ -405,7 +405,7 @@ class _UploadScreenState extends State<UploadScreen>
     await old?.dispose();
     ({Uint8List bytes, String name})? shot;
     try {
-      shot = await openArCamera(context);
+      shot = await openArCamera(context, effect);
     } catch (_) {}
     if (!mounted) return;
     await _initializeCamera();
@@ -1592,16 +1592,6 @@ class _UploadScreenState extends State<UploadScreen>
                 ),
               ),
             ),
-          Positioned(
-              left: 12,
-              top: MediaQuery.paddingOf(context).top + 72,
-              child: FilledButton.icon(
-                onPressed: _openAr,
-                style: FilledButton.styleFrom(backgroundColor: ReemColors.primary),
-                icon: const Icon(Icons.auto_awesome, size: 18),
-                label: const Text('Filtres AR'),
-              ),
-            ),
         ],
       ),
     );
@@ -2095,10 +2085,42 @@ class _UploadScreenState extends State<UploadScreen>
     );
   }
 
+  static const _arEffects = [
+    ('glasses', '🕶️'), ('crown', '👑'), ('dog', '🐶'), ('love', '😍'),
+    ('big', '👀'), ('snow', '❄️'), ('hearts', '💜'), ('stars', '✨'),
+  ];
+
+  /// Effets qui suivent le visage : juste au-dessus du bouton pour filmer.
+  Widget _buildArRow() => SizedBox(
+        height: 52,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          children: [
+            for (final (id, icon) in _arEffects)
+              GestureDetector(
+                onTap: () => _openAr(id),
+                child: Container(
+                  width: 46,
+                  height: 46,
+                  margin: const EdgeInsets.all(3),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black45,
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: Text(icon, style: const TextStyle(fontSize: 24)),
+                ),
+              ),
+          ],
+        ),
+      );
+
   Widget _buildShutterRow() {
     final showCarousel =
         !widget.storyMode && _supportsCamera && !_isRecording && !_paused;
-    return SizedBox(
+    final shutter = SizedBox(
       height: 88,
       child: Stack(
         alignment: Alignment.center,
@@ -2232,6 +2254,10 @@ class _UploadScreenState extends State<UploadScreen>
             ),
         ],
       ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [if (showCarousel) _buildArRow(), shutter],
     );
   }
 

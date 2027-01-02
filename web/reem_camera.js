@@ -24,9 +24,9 @@
   ];
   const CATS = [['fav','Favoris'],['all','Pour toi'],['color','Couleurs'],['face','Visage'],['world','Ambiance']];
 
-  window.reemCamera = { open: () => new Promise(run) };
+  window.reemCamera = { open: (effect) => new Promise(ok => run(ok, effect)) };
 
-  async function run(resolve) {
+  async function run(resolve, effect) {
     const root = document.createElement('div');
     root.style.cssText = 'position:fixed;inset:0;z-index:100000;background:#000;font-family:sans-serif;color:#fff;touch-action:manipulation;user-select:none;-webkit-user-select:none';
     root.innerHTML = `<canvas id="rc-out" style="width:100%;height:100%;object-fit:cover"></canvas>
@@ -266,7 +266,7 @@
     try {
       await startCamera();
       loop();
-      setTimeout(() => { if (alive) { makeThumbs(); render(); } }, 700);
+      setTimeout(() => { if (alive) { makeThumbs(); const f = FILTERS.find(x => x.id === effect); if (f) choose(f); else render(); } }, 700);
     } catch (e) {
       $('#rc-msg').textContent = 'Autorise la caméra et le micro, puis rouvre les filtres.';
     }

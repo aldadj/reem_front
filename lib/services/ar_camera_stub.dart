@@ -8,16 +8,17 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 /// Android / iPhone : la même caméra AR que sur le web, affichée dans l'application.
-Future<({Uint8List bytes, String name})?> openArCamera(BuildContext context) async {
+Future<({Uint8List bytes, String name})?> openArCamera(BuildContext context, String effect) async {
   await [Permission.camera, Permission.microphone].request();
   if (!context.mounted) return null;
   return Navigator.of(context).push<({Uint8List bytes, String name})>(
-    MaterialPageRoute(builder: (_) => const _ArPage()),
+    MaterialPageRoute(builder: (_) => _ArPage(effect)),
   );
 }
 
 class _ArPage extends StatefulWidget {
-  const _ArPage();
+  const _ArPage(this.effect);
+  final String effect;
 
   @override
   State<_ArPage> createState() => _ArPageState();
@@ -54,7 +55,7 @@ class _ArPageState extends State<_ArPage> {
       ..addJavaScriptChannel('ReemApp', onMessageReceived: (m) => _receive(m.message));
     final platform = _controller.platform;
     if (platform is AndroidWebViewController) platform.setMediaPlaybackRequiresUserGesture(false);
-    _controller.loadRequest(_url);
+    _controller.loadRequest(_url.replace(queryParameters: {'f': widget.effect}));
   }
 
   void _receive(String message) {

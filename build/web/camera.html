@@ -10,7 +10,7 @@
   <script src="reem_camera.js"></script>
   <script>
     // Page affichée dans l'application Android / iPhone : le résultat repart par morceaux.
-    reemCamera.open().then(async (shot) => {
+    reemCamera.open(new URLSearchParams(location.search).get('f')).then(async (shot) => {
       if (!shot) return ReemApp.postMessage('cancel');
       const url = await new Promise((ok) => {
         const reader = new FileReader();

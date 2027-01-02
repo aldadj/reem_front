@@ -23,24 +23,23 @@ class ReemLookView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (look.isNone) return child;
-    Widget w = child;
-    if (applySpatial && look.zoomScale > 1.001) {
-      w = ClipRect(child: Transform.scale(scale: look.zoomScale, child: w));
-    }
-    if (applyColor && look.matrix != null) {
-      w = ColorFiltered(colorFilter: look.colorFilter, child: w);
-    }
-    if (applySpatial && look.blurSigma > 0.05) {
-      w = ImageFiltered(imageFilter: ui_blur(look.blurSigma), child: w);
-    }
+    // La structure ne change JAMAIS d'un filtre à l'autre : sinon l'image de la caméra
+    // est recréée à chaque changement et finit par rester noire.
+    const identity = ColorFilter.matrix(<double>[1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]);
+    final blur = applySpatial ? look.blurSigma : 0.0;
     final v = look.vignetteStrength;
     final g = look.grainStrength;
-    if (v < 0.05 && g < 0.03) return w;
     return Stack(
       fit: StackFit.expand,
       children: [
-        w,
+        ImageFiltered(
+          enabled: blur > 0.05,
+          imageFilter: ui_blur(blur > 0.05 ? blur : 1),
+          child: ColorFiltered(
+            colorFilter: applyColor && look.matrix != null ? look.colorFilter : identity,
+            child: ClipRect(child: Transform.scale(scale: applySpatial ? math.max(1.0, look.zoomScale) : 1.0, child: child)),
+          ),
+        ),
         if (v >= 0.05)
           IgnorePointer(
             child: DecoratedBox(
