@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Caméra Reem</title>
+  <style>body { margin: 0; background: #000; }</style>
+</head>
+<body>
+  <script src="reem_camera.js"></script>
+  <script>
+    // Page affichée dans l'application Android / iPhone : le résultat repart par morceaux.
+    reemCamera.open().then(async (shot) => {
+      if (!shot) return ReemApp.postMessage('cancel');
+      const url = await new Promise((ok) => {
+        const reader = new FileReader();
+        reader.onload = () => ok(reader.result);
+        reader.readAsDataURL(new Blob([shot.bytes]));
+      });
+      const data = url.slice(url.indexOf(',') + 1);
+      for (let i = 0; i < data.length; i += 400000) ReemApp.postMessage('part:' + data.slice(i, i + 400000));
+      ReemApp.postMessage('done:' + shot.name);
+    });
+  </script>
+</body>
+</html>
