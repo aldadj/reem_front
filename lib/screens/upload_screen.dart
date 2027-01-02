@@ -13,6 +13,7 @@ import '../services/media_access_stub.dart'
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import '../services/blob_url_stub.dart'
     if (dart.library.js_interop) '../services/blob_url_web.dart';
@@ -32,12 +33,25 @@ import 'live_screens.dart';
 import 'tools_screens.dart';
 import 'market_screens.dart';
 import 'text_card_screen.dart';
+import '../widgets/camera_carousel.dart';
 import '../widgets/filter_thumb.dart';
 import 'media_editor_screen.dart';
 import '../services/ar_camera_stub.dart'
     if (dart.library.js_interop) '../services/ar_camera_web.dart';
 
 enum _CaptureMode { video, photo }
+
+/// Catégories du carrousel, les mêmes que dans la caméra des effets.
+enum _LookCategory {
+  favorites('Favoris'),
+  all('Pour toi'),
+  colors('Couleurs'),
+  face('Visage'),
+  world('Ambiance');
+
+  const _LookCategory(this.label);
+  final String label;
+}
 
 /// Écran de création façon TikTok.
 ///  - la caméra s'ouvre tout de suite (vidéo ou photo) ;
@@ -63,7 +77,7 @@ class UploadScreen extends StatefulWidget {
 }
 
 class _UploadScreenState extends State<UploadScreen>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver {
   int get _maxSeconds => widget.storyMode ? 30 : _durationChoice;
   static const int _maxItems = 12;
   static const _videoExtensions = {
@@ -128,6 +142,9 @@ class _UploadScreenState extends State<UploadScreen>
   Player? _soundPlayer;
   final List<String> _blobUrls = [];
   int _filterIndex = 0;
+  // Effet de visage (lunettes, couronne…) centré sur le déclencheur ; null = un filtre de couleur est centré
+  int? _arIndex;
+  bool _arOpen = false;
   // Look complet (filtre + intensité + effets + ajustements) : l'aperçu se met à jour seul, sans reconstruire l'écran
   final ValueNotifier<ReemLook> _lookN = ValueNotifier<ReemLook>(ReemLook.none);
   bool _holdActive = false; // enregistrement par pression prolongée en cours
@@ -139,17 +156,12 @@ class _UploadScreenState extends State<UploadScreen>
   String? _toastText;
   Timer? _toastTimer;
   final ScrollController _trayScroll = ScrollController();
-  // Carrousel de filtres autour du déclencheur (comme TikTok) · onglets du bas : 0 LIVE · 1 CAMERA
-  final PageController _filterPager = PageController(
-    viewportFraction: 0.32,
-    initialPage: 1,
-  );
+  // Catégorie affichée dans le carrousel et favoris (gardés sur l'appareil)
+  _LookCategory _category = _LookCategory.all;
+  List<String> _favorites = [];
+  // Onglets du bas : 0 LIVE · 1 CAMERA
   int _bottomTab = 1;
   bool _toolsExpanded = true;
-  late final AnimationController _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 6),
-  )..repeat();
   bool _grid = false;
   Timer? _lookTimer;
 
@@ -190,6 +202,7 @@ class _UploadScreenState extends State<UploadScreen>
   void initState() {
     super.initState();
     _lookN.addListener(_applyLook);
+    if (!widget.storyMode) _loadFavorites();
     if (widget.startOnLive && !widget.storyMode) _bottomTab = 0;
     WidgetsBinding.instance.addObserver(this);
     if (_supportsCamera) {
@@ -202,7 +215,8 @@ class _UploadScreenState extends State<UploadScreen>
         widget.initialFilter < ReemFilters.all.length) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _setFilter(widget.initialFilter, toast: true);
+        _select(widget.initialFilter);
+        _showToast(ReemFilters.all[widget.initialFilter].name);
       });
     }
     if (kIsWeb) {
@@ -230,13 +244,11 @@ class _UploadScreenState extends State<UploadScreen>
     _toastTimer?.cancel();
     _lookTimer?.cancel();
     _focusTimer?.cancel();
-    _spin.dispose();
     if (kIsWeb) applyVideoLook(null);
     _trayScroll.dispose();
     _lookN.removeListener(_applyLook);
     _lookN.dispose();
     _lookDebounce?.cancel();
-    _filterPager.dispose();
     _liveTitle.dispose();
     _soundPlayer?.dispose();
     for (final url in _blobUrls) {
@@ -392,6 +404,16 @@ class _UploadScreenState extends State<UploadScreen>
 
   /// Caméra AR (navigateur) : on libère la caméra Flutter le temps de son utilisation.
   Future<void> _openAr(String effect) async {
+    if (_arOpen || _isBusy) return;
+    _arOpen = true;
+    try {
+      await _runAr(effect);
+    } finally {
+      _arOpen = false;
+    }
+  }
+
+  Future<void> _runAr(String effect) async {
     final old = _controller;
     setState(() {
       _controller = null;
@@ -403,6 +425,8 @@ class _UploadScreenState extends State<UploadScreen>
       shot = await openArCamera(context, effect);
     } catch (_) {}
     if (!mounted) return;
+    // Retour à la caméra normale : on recentre « Original »
+    _select(0);
     await _initializeCamera();
     if (!mounted || shot == null) return;
     if (widget.storyMode && kIsWeb) {
@@ -641,8 +665,8 @@ class _UploadScreenState extends State<UploadScreen>
 
   void _onScaleEnd(ScaleEndDetails d) {
     if (_zoomed || _isRecording || widget.storyMode || !_supportsCamera) return;
-    if (_swipeDx < -70) _setFilter(_filterIndex + 1);
-    if (_swipeDx > 70) _setFilter(_filterIndex - 1);
+    if (_swipeDx < -70) _stepCarousel(1);
+    if (_swipeDx > 70) _stepCarousel(-1);
   }
 
   Future<void> _focusAt(Offset p, Size size) async {
@@ -671,6 +695,12 @@ class _UploadScreenState extends State<UploadScreen>
   }
 
   Future<void> _onShutterTap() async {
+    // Effet de visage centré : le bouton ouvre la caméra avec cet effet
+    final ar = _arIndex;
+    if (ar != null) {
+      await _openAr(_arEffects[ar].$1);
+      return;
+    }
     // Compte à rebours en cours : un appui l'annule
     if (_countdown != null) {
       _countdownCancelled = true;
@@ -697,7 +727,8 @@ class _UploadScreenState extends State<UploadScreen>
 
   Future<void> _onShutterHoldStart() async {
     // Pression prolongée = filmer. Pas pendant un minuteur, un compte à rebours, en mode photo ou déjà en cours de tournage.
-    if (_mode != _CaptureMode.video ||
+    if (_arIndex != null ||
+        _mode != _CaptureMode.video ||
         _isRecording ||
         _timerSeconds > 0 ||
         _countdown != null ||
@@ -1070,9 +1101,14 @@ class _UploadScreenState extends State<UploadScreen>
       look: _lookN,
       initialTab: tab,
       onFilterChanged: (index) {
-        if (index == _filterIndex) return;
-        setState(() => _filterIndex = index);
-        if (_filterPager.hasClients) _filterPager.jumpToPage(index + 1);
+        if (index == _selected) return;
+        setState(() {
+          _filterIndex = index;
+          _arIndex = null;
+          if (!_itemsOf(_category).contains(index)) {
+            _category = _LookCategory.all;
+          }
+        });
       },
     ).then((_) {
       if (mounted)
@@ -1082,39 +1118,101 @@ class _UploadScreenState extends State<UploadScreen>
     });
   }
 
-  void _setFilter(int index, {bool toast = true}) {
-    final count = ReemFilters.all.length;
-    final next = (index % count + count) % count;
-    if (next == _filterIndex) return;
+  // ---------------------------------------------------------------------------
+  // CARROUSEL : un élément = un filtre (sa position dans ReemFilters.all) ou, à la suite, un effet
+  // ---------------------------------------------------------------------------
+
+  static final int _filterCount = ReemFilters.all.length;
+
+  int get _selected => _arIndex == null ? _filterIndex : _filterCount + _arIndex!;
+
+  static int? _arOf(int item) => item < _filterCount ? null : item - _filterCount;
+
+  static String _nameOf(int item) {
+    final ar = _arOf(item);
+    return ar == null ? ReemFilters.all[item].name : _arEffects[ar].$3;
+  }
+
+  // Le nom du filtre ou le code de l'effet : reste valable si l'ordre des listes change
+  static String _favoriteId(int item) {
+    final ar = _arOf(item);
+    return ar == null ? 'f:${ReemFilters.all[item].name}' : 'ar:${_arEffects[ar].$1}';
+  }
+
+  /// « Original » est toujours présent, pour pouvoir revenir à la caméra normale.
+  List<int> _itemsOf(_LookCategory category) {
+    final colors = [for (var i = 0; i < _filterCount; i++) i];
+    final effects = [for (var i = 0; i < _arEffects.length; i++) _filterCount + i];
+    return switch (category) {
+      // En boucle : filtres à droite d'« Original », effets à gauche (les lunettes d'abord)
+      _LookCategory.all => [...colors, ...effects.reversed],
+      _LookCategory.colors => colors,
+      _LookCategory.face => [0, ...effects.take(_faceEffects)],
+      _LookCategory.world => [0, ...effects.skip(_faceEffects)],
+      _LookCategory.favorites => [
+          0,
+          ...[...colors.skip(1), ...effects].where((i) => _favorites.contains(_favoriteId(i))),
+        ],
+    };
+  }
+
+  void _select(int item) {
+    if (item == _selected) return;
+    final ar = _arOf(item);
+    // Les effets s'ouvrent dans leur propre caméra : l'aperçu reste sans filtre
+    final filter = ar == null ? item : 0;
     HapticFeedback.selectionClick();
-    setState(() => _filterIndex = next);
-    _lookN.value = _lookN.value.copyWith(filterIndex: next, intensity: 1.0);
-    if (toast) _showToast(ReemFilters.all[next].name);
-    if (_filterPager.hasClients &&
-        (_filterPager.page?.round() ?? next + 1) != next + 1) {
-      _filterPager.animateToPage(
-        next + 1,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
+    setState(() {
+      _arIndex = ar;
+      _filterIndex = filter;
+    });
+    _lookN.value = _lookN.value.copyWith(filterIndex: filter, intensity: 1.0);
+  }
+
+  // Un appui sur un effet l'ouvre directement ; en glissant, on appuie ensuite sur le déclencheur
+  Future<void> _onItemTap(int item) async {
+    _select(item);
+    final ar = _arOf(item);
+    if (ar == null) return;
+    await Future<void>.delayed(const Duration(milliseconds: 260));
+    if (mounted && _arIndex == ar) await _openAr(_arEffects[ar].$1);
+  }
+
+  // Glisser sur l'aperçu ou sur le déclencheur : élément suivant ou précédent
+  void _stepCarousel(int step) {
+    final items = _itemsOf(_category);
+    final next = items.indexOf(_selected) + step;
+    if (CameraCarousel.loops(items.length)) {
+      _select(items[next % items.length]);
+    } else if (next >= 0 && next < items.length) {
+      _select(items[next]);
     }
   }
 
-  // Le carrousel a été glissé du doigt : le filtre centré devient le filtre actif
-  void _onPagerChanged(int page) {
-    final count = ReemFilters.all.length;
-    final i = (page - 1 + count) % count;
-    if (page == 0 || page == count + 1) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_filterPager.hasClients)
-          _filterPager.jumpToPage(page == 0 ? count : 1);
-      });
-    }
-    if (i == _filterIndex) return;
-    HapticFeedback.selectionClick();
-    setState(() => _filterIndex = i);
-    _lookN.value = _lookN.value.copyWith(filterIndex: i, intensity: 1.0);
-    _showToast(ReemFilters.all[i].name);
+  void _setCategory(_LookCategory category) {
+    if (category == _category) return;
+    if (!_itemsOf(category).contains(_selected)) _select(0);
+    setState(() => _category = category);
+  }
+
+  Future<void> _loadFavorites() async {
+    try {
+      final saved = (await SharedPreferences.getInstance()).getStringList(_favoritesKey);
+      if (mounted && saved != null) setState(() => _favorites = saved);
+    } catch (_) {} // sans stockage, les favoris durent le temps de l'écran
+  }
+
+  Future<void> _toggleFavorite() async {
+    final id = _favoriteId(_selected);
+    setState(() {
+      _favorites = _favorites.contains(id)
+          ? [for (final f in _favorites) if (f != id) f]
+          : [..._favorites, id];
+    });
+    if (!_itemsOf(_category).contains(_selected)) _select(0);
+    try {
+      await (await SharedPreferences.getInstance()).setStringList(_favoritesKey, _favorites);
+    } catch (_) {}
   }
 
   // ---------------------------------------------------------------------------
@@ -1450,7 +1548,7 @@ class _UploadScreenState extends State<UploadScreen>
             Positioned(
               left: 0,
               right: 0,
-              bottom: 200,
+              bottom: 250,
               child: IgnorePointer(
                 child: Center(
                   child: Container(
@@ -1728,6 +1826,17 @@ class _UploadScreenState extends State<UploadScreen>
     );
   }
 
+  static const _brand = LinearGradient(
+    colors: [ReemColors.primary, ReemColors.accent],
+  );
+
+  // Fond « verre » des boutons posés sur l'image (sans flou : il ralentirait l'aperçu de la caméra)
+  static BoxDecoration _glass(double radius) => BoxDecoration(
+        color: ReemColors.background.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+      );
+
   Widget _buildSoundPill() {
     final has = _sound != null;
     return GestureDetector(
@@ -1735,10 +1844,7 @@ class _UploadScreenState extends State<UploadScreen>
       child: Container(
         constraints: const BoxConstraints(maxWidth: 210),
         padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.42),
-          borderRadius: BorderRadius.circular(26),
-        ),
+        decoration: _glass(26),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1784,13 +1890,14 @@ class _UploadScreenState extends State<UploadScreen>
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _isRecording ? null : _confirmClose,
-            child: const Padding(
-              padding: EdgeInsets.all(4),
-              child: Icon(
+            child: Container(
+              width: 42,
+              height: 42,
+              decoration: _glass(21),
+              child: const Icon(
                 Icons.close_rounded,
                 color: Colors.white,
-                size: 32,
-                shadows: reemTextShadow,
+                size: 25,
               ),
             ),
           ),
@@ -1844,7 +1951,7 @@ class _UploadScreenState extends State<UploadScreen>
     );
   }
 
-  // Colonne d'icônes à droite (sans cadre, comme TikTok) : retourner, flash, minuteur, grille…
+  // Barre d'outils en verre à droite : retourner, flash, minuteur, grille…
   Widget _buildSideTools() {
     if (!_supportsCamera) return const SizedBox.shrink();
     final canFlip = !_isRecording && _cameras.length > 1;
@@ -1862,13 +1969,13 @@ class _UploadScreenState extends State<UploadScreen>
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
             child: Stack(
               clipBehavior: Clip.none,
               children: [
                 Icon(
                   icon,
-                  size: 29,
+                  size: 25,
                   color: onTap == null
                       ? Colors.white38
                       : (active ? ReemColors.accent : Colors.white),
@@ -1895,266 +2002,321 @@ class _UploadScreenState extends State<UploadScreen>
       );
     }
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        tool(
-          Icons.cameraswitch_rounded,
-          'Retourner la caméra',
-          canFlip ? _flipCamera : null,
-        ),
-        if (!widget.storyMode)
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      decoration: _glass(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           tool(
-            Icons.auto_awesome_rounded,
-            'Filtres',
-            () => _openLookSheet(0),
-            active: _filterIndex != 0,
-          ),
-        if (!widget.storyMode)
-          tool(
-            Icons.blur_on_rounded,
-            'Effets',
-            () => _openLookSheet(1),
-            active: !_lookN.value.effects.isNone,
-          ),
-        if (!widget.storyMode)
-          tool(
-            Icons.face_retouching_natural_rounded,
-            'Beauté et réglages',
-            () => _openLookSheet(2),
-            active: !_lookN.value.adjust.isNone,
-          ),
-        if (_controller != null)
-          tool(
-            _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
-            'Flash',
-            _toggleTorch,
-            active: _torchOn,
-          ),
-        if (_toolsExpanded && _controller != null) ...[
-          Container(
-            width: 22,
-            height: 1,
-            margin: const EdgeInsets.symmetric(vertical: 3),
-            color: Colors.white30,
+            Icons.cameraswitch_rounded,
+            'Retourner la caméra',
+            canFlip ? _flipCamera : null,
           ),
           if (!widget.storyMode)
             tool(
-              Icons.timer_outlined,
-              'Minuteur',
-              _isRecording || _mode == _CaptureMode.photo
-                  ? null
-                  : () => setState(
-                      () => _timerSeconds = _timerSeconds == 0
-                          ? 3
-                          : (_timerSeconds == 3 ? 10 : 0),
-                    ),
-              active: _timerSeconds > 0,
-              badge: _timerSeconds > 0 ? '$_timerSeconds' : null,
+              Icons.auto_awesome_rounded,
+              'Filtres',
+              () => _openLookSheet(0),
+              active: _filterIndex != 0,
             ),
-          tool(
-            Icons.grid_on_rounded,
-            'Grille',
-            () => setState(() => _grid = !_grid),
-            active: _grid,
-          ),
-          if (_sourceLandscape && !_isRecording)
+          if (!widget.storyMode)
             tool(
-              _fillFrame
-                  ? Icons.crop_portrait_rounded
-                  : Icons.crop_landscape_rounded,
-              _fillFrame ? 'Remplir le cadre' : 'Image entière',
-              () => setState(() => _fillOverride = !_fillFrame),
-              active: !_fillFrame,
+              Icons.blur_on_rounded,
+              'Effets',
+              () => _openLookSheet(1),
+              active: !_lookN.value.effects.isNone,
+            ),
+          if (!widget.storyMode)
+            tool(
+              Icons.face_retouching_natural_rounded,
+              'Beauté et réglages',
+              () => _openLookSheet(2),
+              active: !_lookN.value.adjust.isNone,
+            ),
+          if (_controller != null)
+            tool(
+              _torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+              'Flash',
+              _toggleTorch,
+              active: _torchOn,
+            ),
+          if (_toolsExpanded && _controller != null) ...[
+            Container(
+              width: 22,
+              height: 1,
+              margin: const EdgeInsets.symmetric(vertical: 3),
+              color: Colors.white30,
+            ),
+            if (!widget.storyMode)
+              tool(
+                Icons.timer_outlined,
+                'Minuteur',
+                _isRecording || _mode == _CaptureMode.photo
+                    ? null
+                    : () => setState(
+                        () => _timerSeconds = _timerSeconds == 0
+                            ? 3
+                            : (_timerSeconds == 3 ? 10 : 0),
+                      ),
+                active: _timerSeconds > 0,
+                badge: _timerSeconds > 0 ? '$_timerSeconds' : null,
+              ),
+            tool(
+              Icons.grid_on_rounded,
+              'Grille',
+              () => setState(() => _grid = !_grid),
+              active: _grid,
+            ),
+            if (_sourceLandscape && !_isRecording)
+              tool(
+                _fillFrame
+                    ? Icons.crop_portrait_rounded
+                    : Icons.crop_landscape_rounded,
+                _fillFrame ? 'Remplir le cadre' : 'Image entière',
+                () => setState(() => _fillOverride = !_fillFrame),
+                active: !_fillFrame,
+              ),
+          ],
+          if (_controller != null)
+            tool(
+              _toolsExpanded
+                  ? Icons.keyboard_arrow_down_rounded
+                  : Icons.keyboard_arrow_up_rounded,
+              _toolsExpanded ? 'Réduire' : 'Plus d’outils',
+              () => setState(() => _toolsExpanded = !_toolsExpanded),
             ),
         ],
-        if (_controller != null)
-          tool(
-            _toolsExpanded
-                ? Icons.keyboard_arrow_down_rounded
-                : Icons.keyboard_arrow_up_rounded,
-            _toolsExpanded ? 'Réduire' : 'Plus d’outils',
-            () => setState(() => _toolsExpanded = !_toolsExpanded),
-          ),
-      ],
+      ),
     );
   }
 
-  // Bas de l'aperçu : durées / PHOTO, puis carrousel de filtres avec le déclencheur au centre
+  // Bas de l'aperçu : nom, carrousel avec le déclencheur au centre, catégories, durées
   Widget _buildBottomArea() {
     final recordingLayout = _isRecording || _paused;
+    // Caché pendant le tournage, mais la place est gardée : le déclencheur ne bouge pas sous le doigt
+    Widget idle(Widget child) => Visibility.maintain(
+          visible: !recordingLayout,
+          child: child,
+        );
+    final carousel = !widget.storyMode && _supportsCamera;
     return Container(
-      padding: EdgeInsets.only(top: recordingLayout ? 8 : 30, bottom: 8),
-      decoration: BoxDecoration(
+      padding: const EdgeInsets.only(top: 24, bottom: 10),
+      decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.45)],
+          colors: [Color(0x000B0714), Color(0xB30B0714)],
         ),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_supportsCamera && !recordingLayout) _buildModeSwitch(),
-          if (!recordingLayout) const SizedBox(height: 12),
+          if (carousel) idle(_buildLookName()),
           _buildShutterRow(),
+          const SizedBox(height: 8),
+          if (carousel) idle(_buildCategories()),
+          if (_supportsCamera) idle(_buildModeSwitch()),
         ],
       ),
     );
   }
 
-  // 60s · 30s · 15s · PHOTO : le choix actif est dans une pastille blanche
+  // Nom du filtre ou de l'effet centré, avec son cœur
+  Widget _buildLookName() {
+    final item = _selected;
+    final liked = _favorites.contains(_favoriteId(item));
+    final hint = _category == _LookCategory.favorites && _itemsOf(_category).length == 1;
+    return SizedBox(
+      height: 40,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          // même largeur que le cœur : le nom reste centré
+          if (item != 0) const SizedBox(width: 40),
+          Flexible(
+            child: Text(
+              hint ? 'Touche ♡ sur un effet pour le garder ici' : _nameOf(item),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: hint ? 13 : 16,
+                fontWeight: FontWeight.w700,
+                shadows: reemTextShadow,
+              ),
+            ),
+          ),
+          if (item != 0)
+            SizedBox(
+              width: 40,
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                tooltip: liked ? 'Retirer des favoris' : 'Ajouter aux favoris',
+                onPressed: _toggleFavorite,
+                icon: Icon(
+                  liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  color: liked ? ReemColors.like : Colors.white,
+                  size: 21,
+                  shadows: reemTextShadow,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // Petit écran : la ligne défile au lieu de déborder
+  Widget _scrollLine(List<Widget> children) => Center(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(mainAxisSize: MainAxisSize.min, children: children),
+        ),
+      );
+
+  Widget _buildCategories() => _scrollLine([
+        for (final category in _LookCategory.values)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _setCategory(category),
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+              decoration: BoxDecoration(
+                // pas les deux à la fois : la transparence ternirait le dégradé
+                color: category == _category ? null : Colors.black.withValues(alpha: 0.4),
+                gradient: category == _category ? _brand : null,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                category.label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+      ]);
+
+  // 60s · 30s · 15s · PHOTO : un trait orange sous le choix actif
   Widget _buildModeSwitch() {
-    if (_isRecording || _paused) return const SizedBox.shrink();
     Widget item(String label, bool selected, VoidCallback onTap) {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          margin: const EdgeInsets.symmetric(horizontal: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            color: selected ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? Colors.black : Colors.white,
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-              shadows: selected ? null : reemTextShadow,
-            ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected ? Colors.white : Colors.white70,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  shadows: reemTextShadow,
+                ),
+              ),
+              const SizedBox(height: 5),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: selected ? 16 : 0,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: ReemColors.accent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ],
           ),
         ),
       );
     }
 
     final video = _mode == _CaptureMode.video;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (widget.storyMode)
-          item('VIDÉO', video, () => _setCaptureMode(_CaptureMode.video))
-        else
-          for (final d in const [60, 30, 15])
-            item('${d}s', video && _durationChoice == d, () {
-              setState(() => _durationChoice = d);
-              _setCaptureMode(_CaptureMode.video);
-            }),
-        item('PHOTO', !video, () => _setCaptureMode(_CaptureMode.photo)),
-        item('TEXTE', false, _openTextCard),
-      ],
+    return _scrollLine([
+      if (widget.storyMode)
+        item('VIDÉO', video, () => _setCaptureMode(_CaptureMode.video))
+      else
+        for (final d in const [60, 30, 15])
+          item('${d}s', video && _durationChoice == d, () {
+            setState(() => _durationChoice = d);
+            _setCaptureMode(_CaptureMode.video);
+          }),
+      item('PHOTO', !video, () => _setCaptureMode(_CaptureMode.photo)),
+      item('TEXTE', false, _openTextCard),
+    ]);
+  }
+
+  // Image d'un élément : l'emoji de l'effet, ou toi avec le filtre
+  Widget _buildLookImage(int item, double size) {
+    final ar = _arOf(item);
+    if (ar == null) {
+      return FilterThumb(filter: ReemFilters.all[item], index: item, size: size, circle: true);
+    }
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(
+        color: Color(0xFF5A46A0), // assez clair pour les lunettes noires
+        shape: BoxShape.circle,
+      ),
+      child: Text(
+        _arEffects[ar].$2,
+        textScaler: TextScaler.noScaling,
+        style: TextStyle(fontSize: size * 0.5),
+      ),
     );
   }
 
+  // Effets qui suivent le visage : (code de la caméra AR, emoji, nom)
   static const _arEffects = [
-    ('glasses', '🕶️'), ('crown', '👑'), ('dog', '🐶'), ('love', '😍'),
-    ('big', '👀'), ('snow', '❄️'), ('hearts', '💜'), ('stars', '✨'),
+    ('glasses', '🕶️', 'Lunettes'),
+    ('crown', '👑', 'Couronne'),
+    ('dog', '🐶', 'Chien'),
+    ('love', '😍', 'Amoureux'),
+    ('big', '👀', 'Grands yeux'),
+    ('snow', '❄️', 'Neige'),
+    ('hearts', '💜', 'Cœurs'),
+    ('stars', '✨', 'Étoiles'),
   ];
-
-  /// Effets qui suivent le visage : juste au-dessus du bouton pour filmer.
-  Widget _buildArRow() => SizedBox(
-        height: 52,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          children: [
-            for (final (id, icon) in _arEffects)
-              GestureDetector(
-                onTap: () => _openAr(id),
-                child: Container(
-                  width: 46,
-                  height: 46,
-                  margin: const EdgeInsets.all(3),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.black45,
-                    border: Border.all(color: Colors.white, width: 1.5),
-                  ),
-                  child: Text(icon, style: const TextStyle(fontSize: 24)),
-                ),
-              ),
-          ],
-        ),
-      );
+  static const _faceEffects = 5; // les 5 premiers suivent le visage, les autres sont des ambiances
+  static const _favoritesKey = 'camera_favorites';
 
   Widget _buildShutterRow() {
     final showCarousel =
         !widget.storyMode && _supportsCamera && !_isRecording && !_paused;
-    final shutter = SizedBox(
-      height: 88,
+    return SizedBox(
+      height: 96,
       child: Stack(
         alignment: Alignment.center,
         children: [
           if (showCarousel)
-            Align(
-              alignment: Alignment.center,
-              child: SizedBox(
-                width: 270,
-                height: 88,
-                child: PageView.builder(
-                  controller: _filterPager,
-                  itemCount: ReemFilters.all.length + 2,
-                  onPageChanged: _onPagerChanged,
-                  itemBuilder: (context, i) {
-                    final filterIndex =
-                        (i - 1 + ReemFilters.all.length) %
-                        ReemFilters.all.length;
-                    final f = ReemFilters.all[filterIndex];
-                    final selected = filterIndex == _filterIndex;
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _filterPager.animateToPage(
-                        filterIndex + 1,
-                        duration: const Duration(milliseconds: 240),
-                        curve: Curves.easeOut,
-                      ),
-                      child: Center(
-                        child: AnimatedOpacity(
-                          duration: const Duration(milliseconds: 160),
-                          opacity: selected ? 0 : 1,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              RepaintBoundary(
-                                child: Container(
-                                  width: 48,
-                                  height: 48,
-                                  padding: const EdgeInsets.all(2),
-                                  decoration: const BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: Colors.white,
-                                  ),
-                                  child: ClipOval(
-                                    child: FilterThumb(
-                                      filter: f,
-                                      index: i,
-                                      size: 44,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                f.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w700,
-                                  shadows: reemTextShadow,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: CameraCarousel(
+                items: _itemsOf(_category),
+                selected: _selected,
+                onSelected: _select,
+                onTap: _onItemTap,
+                itemBuilder: (item) => Semantics(
+                  button: true,
+                  label: _nameOf(item),
+                  excludeSemantics: true,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(0xCCFFFFFF),
+                    ),
+                    child: _buildLookImage(item, 50),
+                  ),
                 ),
               ),
             ),
@@ -2219,36 +2381,48 @@ class _UploadScreenState extends State<UploadScreen>
         ],
       ),
     );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [if (showCarousel) _buildArRow(), shutter],
-    );
   }
 
-  // Déclencheur : anneau blanc ; disque rouge (vidéo) ou blanc (photo) ; carré rouge pendant l'enregistrement
+  // Déclencheur : anneau violet → orange, avec le filtre ou l'effet choisi dedans.
+  // « Original » : disque rouge (vidéo) ou blanc (photo). Carré rouge pendant l'enregistrement.
   Widget _buildShutter() {
     final isPhoto = _mode == _CaptureMode.photo;
+    final filming = _isRecording || _paused;
     return GestureDetector(
       onTap: _onShutterTap,
       // Pression prolongée : on filme tant que le doigt reste posé ; un simple appui garde le mode « mains libres »
       onLongPressStart: (_) => _onShutterHoldStart(),
       onLongPressEnd: (_) => _onShutterHoldEnd(),
       onLongPressCancel: () => _onShutterHoldEnd(),
-      child: SizedBox(
-        width: 84,
-        height: 84,
+      // Glisser depuis le bouton fait aussi défiler le carrousel
+      onHorizontalDragEnd: filming || widget.storyMode
+          ? null
+          : (d) {
+              final v = d.primaryVelocity ?? 0;
+              if (v.abs() > 80) _stepCarousel(v < 0 ? 1 : -1);
+            },
+      child: Container(
+        width: 90,
+        height: 90,
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: filming ? null : _brand,
+          color: filming ? Colors.black45 : null,
+          boxShadow: filming
+              ? null
+              : [
+                  BoxShadow(
+                    color: ReemColors.primary.withValues(alpha: 0.5),
+                    blurRadius: 22,
+                    offset: const Offset(0, 5),
+                  ),
+                ],
+        ),
         child: Stack(
           alignment: Alignment.center,
           children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 4.5),
-              ),
-            ),
-            if (_isRecording || _paused)
+            if (filming)
               SizedBox(
                 width: 80,
                 height: 80,
@@ -2258,16 +2432,30 @@ class _UploadScreenState extends State<UploadScreen>
                   color: ReemColors.like,
                   backgroundColor: Colors.white24,
                 ),
+              )
+            else
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                ),
+                child: SizedBox.square(dimension: 80),
               ),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: _isRecording ? 32 : (_paused ? 50 : 64),
-              height: _isRecording ? 32 : (_paused ? 50 : 64),
-              decoration: BoxDecoration(
-                color: isPhoto ? Colors.white : ReemColors.like,
-                borderRadius: BorderRadius.circular(_isRecording ? 9 : 32),
+            if (!filming && _selected != 0)
+              _buildLookImage(_selected, 72)
+            else
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: _isRecording ? 32 : (_paused ? 50 : 72),
+                height: _isRecording ? 32 : (_paused ? 50 : 72),
+                decoration: BoxDecoration(
+                  color: isPhoto ? Colors.white : ReemColors.like,
+                  border: isPhoto && !filming
+                      ? Border.all(color: Colors.black26, width: 2)
+                      : null,
+                  borderRadius: BorderRadius.circular(_isRecording ? 9 : 36),
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -2308,44 +2496,51 @@ class _UploadScreenState extends State<UploadScreen>
               alignment: Alignment.centerLeft,
               child: _buildGalleryButton(),
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!widget.storyMode)
-                  tab(
-                    'LIVE',
-                    _bottomTab == 0,
-                    (_isRecording || _paused)
-                        ? null
-                        : () => setState(() => _bottomTab = 0),
-                  ),
-                tab(
-                  'CAMERA',
-                  _bottomTab == 1,
-                  () => setState(() => _bottomTab = 1),
+            // Petit écran : les onglets rétrécissent au lieu de passer sur la galerie
+            Padding(
+              padding: const EdgeInsets.only(left: 50),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!widget.storyMode)
+                      tab(
+                        'LIVE',
+                        _bottomTab == 0,
+                        (_isRecording || _paused)
+                            ? null
+                            : () => setState(() => _bottomTab = 0),
+                      ),
+                    tab(
+                      'CAMERA',
+                      _bottomTab == 1,
+                      () => setState(() => _bottomTab = 1),
+                    ),
+                    if (!widget.storyMode)
+                      tab(
+                        'CREATE',
+                        false,
+                        (_isRecording || _paused)
+                            ? null
+                            : () => _openGallery(multi: true),
+                      ),
+                    if (!widget.storyMode)
+                      tab(
+                        'VENDRE',
+                        false,
+                        (_isRecording || _paused)
+                            ? null
+                            : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const SellProductScreen(),
+                                  ),
+                                ),
+                      ),
+                  ],
                 ),
-                if (!widget.storyMode)
-                  tab(
-                    'CREATE',
-                    false,
-                    (_isRecording || _paused)
-                        ? null
-                        : () => _openGallery(multi: true),
-                  ),
-                if (!widget.storyMode)
-                  tab(
-                    'VENDRE',
-                    false,
-                    (_isRecording || _paused)
-                        ? null
-                        : () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const SellProductScreen(),
-                              ),
-                            ),
-                  ),
-              ],
+              ),
             ),
           ],
         ),

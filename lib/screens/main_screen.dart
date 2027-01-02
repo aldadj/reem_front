@@ -1,14 +1,10 @@
-
 import 'package:flutter/material.dart';
 
 import 'splash_screen.dart';
 
-void main() {
-  WidgetsFlutterBinding.ensureInitialized();
+void main() => runApp(const ReemApp());
 
-  runApp(const ReemApp());
-}
-
+/// Racine de l'application : titre, thème et premier écran.
 class ReemApp extends StatelessWidget {
   const ReemApp({super.key});
 
@@ -17,9 +13,8 @@ class ReemApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'REEM',
-      theme: ThemeData(
-        useMaterial3: true,
-      ),
+      // Material 3 est déjà actif par défaut dans Flutter.
+      theme: ThemeData(),
       home: const SplashScreen(),
     );
   }
